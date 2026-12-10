@@ -1,12 +1,19 @@
 """How noisy the model-backed evals are: the same eval run K times, so a real change can be told from luck.
 
     python3 -m evals.noise run <eval> -k 10 [--url http://127.0.0.1:11434] [--model qwen3:4b-instruct]
+    python3 -m evals.noise report evals/local/noise/<eval>.jsonl [--seed 0]
 
 Replays one eval's written lines K times through a throwaway kernel against the model at --url, and appends one
 JSON record per run to evals/local/noise/<eval>.jsonl (gitignored). A record holds counts and metric values per
 case, the model, its temperature, and the sha256 of the fixtures and of the character file: never a line or a
 reply. Every metric is scored by code; no model judges anything. It loads a model into the same Ollama: never
 while Sage is live.
+
+The report needs no model and may run any time. Per metric it prints the mean over the runs, the spread (standard
+deviation) from run to run, a bootstrap 95% interval of the mean, and the minimum detectable effect (MDE): how
+far apart two versions must truly be, each run K (or 2K) times on these cases, for the comparison to find it 8
+times in 10 at the 5% level. A measured difference smaller than the MDE is luck until more runs say otherwise.
+The same records and seed print the same report.
 
 The evals are the written fixtures only (never evals/local/, a journal or a recording): first_run and run_5b
 (conversation quality), body_commands (spoken commands to body plans).
@@ -16,7 +23,9 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import os
+import random
 import shutil
 import statistics
 import sys
@@ -119,6 +128,34 @@ def run(name: str, k: int, url: str, model: str, out) -> None:
               file=sys.stderr)
 
 
+# A paired comparison, each side run K times on these cases: the difference a two-sided test at 5% finds 8 times in 10.
+Z = statistics.NormalDist().inv_cdf(0.975) + statistics.NormalDist().inv_cdf(0.8)
+
+
+def report(records: list[dict], seed: int = 0, n_boot: int = 2000) -> list[dict]:
+    """Per metric over the runs: mean, spread (sd) across runs, the percentile bootstrap 95% interval of the mean
+    (runs resampled; the cases are fixed), and the minimum detectable paired difference at K and at 2K runs."""
+    k, rows = len(records), []
+    for metric in records[0]["metrics"]:
+        values = [record["metrics"][metric]["value"] for record in records]
+        sd, rng = statistics.stdev(values), random.Random(seed)
+        means = [statistics.fmean(rng.choices(values, k=k)) for _ in range(n_boot)]
+        low, *_, high = statistics.quantiles(means, n=40, method="inclusive")  # the 2.5th and 97.5th percentiles
+        rows.append({"metric": metric, "runs": k,
+                     "cases": sum(v is not None for v in records[0]["metrics"][metric]["cases"]),
+                     "mean": statistics.fmean(values), "sd": sd, "ci": (low, high),
+                     "mde_k": Z * sd * math.sqrt(2 / k), "mde_2k": Z * sd * math.sqrt(1 / k)})
+    return rows
+
+
+def table(rows: list[dict]) -> str:
+    cells = [["metric", "cases", "mean", "sd", "95% CI", "MDE at K", "MDE at 2K"]] + [
+        [r["metric"], str(r["cases"]), f"{r['mean']:.3f}", f"{r['sd']:.3f}", f"[{r['ci'][0]:.3f}, {r['ci'][1]:.3f}]",
+         f"{r['mde_k']:.3f}", f"{r['mde_2k']:.3f}"] for r in rows]
+    widths = [max(len(row[i]) for row in cells) for i in range(len(cells[0]))]
+    return "\n".join("  ".join(c.ljust(w) for c, w in zip(row, widths, strict=True)).rstrip() for row in cells)
+
+
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -127,8 +164,17 @@ def main(argv=None) -> None:
     one.add_argument("-k", type=int, required=True, help="how many runs")
     one.add_argument("--url", default=live.URL)
     one.add_argument("--model", default=live.MODEL)
+    read = commands.add_parser("report")
+    read.add_argument("records", help="what run wrote: evals/local/noise/<eval>.jsonl")
+    read.add_argument("--seed", type=int, default=0, help="of the bootstrap")
     args = parser.parse_args(argv)
-    run(args.eval, args.k, args.url, args.model, HERE / "local" / "noise" / f"{args.eval}.jsonl")
+    if args.command == "run":
+        return run(args.eval, args.k, args.url, args.model, HERE / "local" / "noise" / f"{args.eval}.jsonl")
+    records = [json.loads(line) for line in Path(args.records).read_text().splitlines() if line.strip()]
+    first = records[0]
+    print(f"{first['eval']}: {len(records)} runs of {first['cases']} cases, model {first['model']} at temperature "
+          f"{first['temperature']}, seed {args.seed}\nfixtures {first['fixtures_sha256'][:12]} character "
+          f"{first['character_sha256'][:12]}\n{table(report(records, args.seed))}")
 
 
 if __name__ == "__main__":

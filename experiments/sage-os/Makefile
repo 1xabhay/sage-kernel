@@ -6,7 +6,7 @@ RUST_FILES = find core sage wasm routines -name "*.rs"
 OSV_IMAGE := ghcr.io/google/osv-scanner:v2.2.3@sha256:fca9be4446310094be881b63f6862879282647f121ad3326e91dd90afbf8ef50
 # One build cache per worktree, so parallel builds never wait on each other.
 TARGET_VOLUME ?= sage-os-target-$(notdir $(CURDIR))
-.PHONY: test lock up down wasm routines eval fmt lint vuln secrets imports
+.PHONY: test sim lock up down wasm routines eval fmt lint vuln secrets imports
 
 # The kernel on 127.0.0.1:8786. Needs SAGE_DEVICES (and SAGE_OWNERS) in the environment or .env.
 up:
@@ -29,6 +29,11 @@ RUST = COPYFILE_DISABLE=1 tar --no-xattrs -c $(wildcard $(or $(2),$(SOURCES))) |
 # Unit tests and the golden vectors.
 test:
 	$(call RUST,cargo test --locked)
+
+# The seeded simulator over the core alone (core/tests/sim.rs), which `make test` also runs.
+# SAGE_SIM_SEED=7 make sim runs one seed; SAGE_SIM_SEEDS=100000 make sim runs more.
+sim:
+	$(call RUST,SAGE_SIM_SEED=$(SAGE_SIM_SEED) SAGE_SIM_SEEDS=$(SAGE_SIM_SEEDS) cargo test --locked -q -p sage-core --test sim)
 
 # Live evals against a real model (evals/local/cases.json): a table, and an entry appended to evals/local/LEDGER.md.
 # SAGE_MODEL=qwen2.5:7b make eval compares a model; SAGE_EVAL_CASE=recall runs one case and records nothing.

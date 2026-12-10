@@ -1,6 +1,6 @@
 """The word alignment's rules, on hand-written scores and tokenizer pieces. Loads no model.
 
-    cd services && make test-align
+Run with `make test-align` in services.
 """
 import unittest
 
@@ -106,10 +106,12 @@ class WordSpansTest(unittest.TestCase):
         self.assertEqual(align.word_spans(["▁Hello", "▁there"], "Hello there"), [0, 1])
 
     def test_a_word_in_several_pieces(self):
-        self.assertEqual(align.word_spans(["▁kett", "le", "▁boil", "ing"], "kettle boiling"), [0, 0, 1, 1])
+        self.assertEqual(align.word_spans(["▁kett", "le", "▁boil", "ing"], "kettle boiling"),
+                         [0, 0, 1, 1])
 
     def test_punctuation_pieces_stay_with_their_word(self):
-        self.assertEqual(align.word_spans(["▁Hello", ",", "▁there", "."], "Hello, there."), [0, 0, 1, 1])
+        self.assertEqual(align.word_spans(["▁Hello", ",", "▁there", "."], "Hello, there."),
+                         [0, 0, 1, 1])
 
     def test_digits(self):
         self.assertEqual(align.word_spans(["▁", "2", "5", "▁birds"], "25 birds"), [0, 0, 0, 1])

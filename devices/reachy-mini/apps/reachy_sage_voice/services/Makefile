@@ -1,4 +1,4 @@
-.PHONY: test test-models test-research lint imports vuln secrets up down hygiene deploy up-tag
+.PHONY: test test-models test-research test-align lint imports vuln secrets up down hygiene deploy up-tag
 
 # Native runs keep the Hugging Face cache inside this folder.
 export HF_HOME := $(CURDIR)/.local/hf
@@ -12,7 +12,7 @@ endif
 export SAGE_SERVICES_TAG
 
 # What the commit gate and CI run of this folder: the tests that load no model.
-test: test-research
+test: test-research test-align
 
 # The STT and TTS contract tests load the real speech models, so never beside the live pet (make
 # sage-down first): by hand, nightly, and before a deploy.
@@ -23,6 +23,10 @@ test-models:
 # The web and Shazam are fakes.
 test-research:
 	uv run python -m unittest discover -s research -t research
+
+# The word alignment is numpy alone (test-models' discover of tts runs it again: harmless).
+test-align:
+	cd tts && uv run python -m unittest test_align
 
 # Each image installs only its own group, with hashes.
 lock:

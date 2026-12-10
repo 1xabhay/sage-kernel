@@ -24,8 +24,12 @@ demo-dry:
 
 # Up or down, and why: the robot's daemon, the kernel, STT, TTS, research and Ollama.
 # Exits nonzero if any is down. Stdlib only: plain python3, no app environment needed.
-status:
+status: nightly-last
 	python3 -I reachy_sage_voice/status.py
+
+# The last night of the speech-model tests (the kernel's make nightly-on): pass, fail or skipped.
+nightly-last:
+	@echo "nightly      $$(tail -n 1 "$(LOGS)/nightly.log" 2>/dev/null || echo "never ran")"
 
 # --- Deploy and release (README, "Deploy") ------------------------------------------------------
 # On this Mac the voice is a launchd LaunchAgent (KeepAlive) running a `git archive` export of one

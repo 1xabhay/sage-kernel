@@ -1,10 +1,13 @@
 """evals/noise.py: how far a model-backed eval moves from run to run, on a fake model whose replies vary."""
 
+import contextlib
 import hashlib
+import io
 import itertools
 import json
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -27,10 +30,16 @@ class VaryingOllama:
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson")
                 self.end_headers()
-                for piece, done in ((json.dumps({"reply": next(replies)}), False), ("", True)):
-                    self.wfile.write(json.dumps({"message": {"role": "assistant", "content": piece},
-                                                 "done": done}).encode() + b"\n")
-                    self.wfile.flush()
+                content = json.dumps({"reply": next(replies)})
+                # In two pieces, so a reply can be spoken over, and no faster than the kernel takes a device's events.
+                try:
+                    for piece in (content[:20], content[20:], ""):
+                        self.wfile.write(json.dumps({"message": {"role": "assistant", "content": piece},
+                                                     "done": not piece}).encode() + b"\n")
+                        self.wfile.flush()
+                        time.sleep(0.1)
+                except BrokenPipeError:
+                    pass  # spoken over: the kernel hung up
 
             def log_message(self, *args):
                 pass
@@ -51,7 +60,8 @@ class RunTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         out = Path(directory.name) / "noise" / "first_run.jsonl"
-        noise.run("first_run", 2, fake.url, "qwen3:fake", out)
+        with contextlib.redirect_stderr(io.StringIO()):  # its progress lines
+            noise.run("first_run", 2, fake.url, "qwen3:fake", out)
         records = [json.loads(line) for line in out.read_text().splitlines()]
         self.assertEqual([r["run"] for r in records], [0, 1])
         for record in records:

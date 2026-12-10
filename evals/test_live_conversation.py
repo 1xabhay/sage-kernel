@@ -89,7 +89,7 @@ class Session:
                "SAGE_DEVICES": f"reachy={TOKEN}", "SAGE_MODEL_URL": URL, "SAGE_MODEL": MODEL}
         cls.kernel = subprocess.Popen([sys.executable, "-m", "sage"], cwd=ROOT, env=env, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 10
-        while cls.call("GET", "/v1/effects")[0] != 401 and time.monotonic() < deadline:
+        while cls.call("GET", "/v1/effects")[0] == 0 and time.monotonic() < deadline:  # 0: nothing listens yet
             time.sleep(0.05)
         return cls.call("POST", "/v1/hello", {"protocols": [1], "manifest": manifest})[1]["sequence"]
 

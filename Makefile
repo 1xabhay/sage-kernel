@@ -191,7 +191,7 @@ else
 endif
 
 # Opt-in: live robot conversations, replayed through the kernel against real Ollama on the host.
-# SAGE_MODEL=phi4-mini make eval picks the model (default qwen3:1.7b).
+# SAGE_MODEL=phi4-mini make eval picks the model (default qwen3:4b-instruct).
 eval: test-image
 	$(TEST) run --rm -e SAGE_EVAL_MODEL_URL=http://host.docker.internal:11434 -e SAGE_MODEL conformance \
 	  python -m unittest discover -s evals -v

@@ -15,7 +15,7 @@ services:
       SAGE_DEVICES_FILE: ${SAGE_DEVICES_FILE:-}
       # Ollama's base URL (native /api/chat). The live model answers turns; the background one is not used yet.
       SAGE_MODEL_URL: ${SAGE_MODEL_URL:-http://host.docker.internal:11434}
-      SAGE_MODEL: ${SAGE_MODEL:-qwen3:1.7b}
+      SAGE_MODEL: ${SAGE_MODEL:-qwen3:4b-instruct}
       SAGE_BACKGROUND_MODEL: ${SAGE_BACKGROUND_MODEL:-qwen2.5:7b}
       SAGE_FRESH_SECONDS: ${SAGE_FRESH_SECONDS:-10}
       SAGE_GREET_AFTER_ABSENT_S: ${SAGE_GREET_AFTER_ABSENT_S:-300}

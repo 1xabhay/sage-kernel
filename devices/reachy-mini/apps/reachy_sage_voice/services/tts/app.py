@@ -152,10 +152,11 @@ def captioned_speech(req: CaptionedSpeech):
         yield audio, words_spoken(part, len(audio) / 2 / RATE, offset)
 
     def streamed(part, offset):
-        # ponytail: the sentence's length is a guess when its words go out: within a quarter for nine
-        # sayings in ten and never off by half (72 sayings, 2026-12-10; the voice is sampled, so one
-        # sentence said twice differs by a fifth); each next sentence starts from the real audio, so
-        # it never adds up. Send the words with the last frame instead if exact beats the 0.5-0.8 s it costs.
+        # ponytail: the sentence's length is a guess when its words go out: within a quarter for
+        # nine sayings in ten and never off by half (72 sayings, 2026-12-10; the voice is sampled,
+        # so one sentence said twice differs by a fifth); each next sentence starts from the real
+        # audio, so it never adds up. Send the words with the last frame instead if exact beats
+        # the 0.5-0.8 s it costs.
         guess = PAUSE_S + len("".join(part.split())) / LETTERS_PER_S
         for i, f in enumerate(frames(part, req.voice)):
             yield pcm16(f), [] if i else words_spoken(part, guess, offset)

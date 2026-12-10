@@ -52,3 +52,17 @@ def test_down_keeps_the_volumes():
         recipes = [line for line in (APP / project / "Makefile").read_text().splitlines()
                    if line.startswith("\t")]
         assert not [line for line in recipes if re.search(r"down\b.*(-v\b|--volumes)", line)]
+
+
+def dry_run(target: str) -> str:
+    done = subprocess.run(["make", "-n", "-C", str(APP / "services"), target],
+                          capture_output=True, text=True, check=True)
+    return done.stdout
+
+
+def test_the_services_commit_gate_loads_no_speech_model():
+    # The commit gate runs `make test`: with the STT and TTS models in it, every commit to this
+    # folder needed the live pet stopped. They run from test-models (nightly, and before a deploy).
+    assert "-s research" in dry_run("test")
+    assert "-s stt" not in dry_run("test") and "-s tts" not in dry_run("test")
+    assert "-s stt" in dry_run("test-models") and "-s tts" in dry_run("test-models")

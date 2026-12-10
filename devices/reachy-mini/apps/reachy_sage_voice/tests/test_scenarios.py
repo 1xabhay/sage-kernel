@@ -4,8 +4,9 @@ The harness (``pipecat.evals``, 1.15) wraps no pipeline: it is a client that tal
 WebSocket to a bot serving Pipecat's eval transport. So the bot here is the real ``SageProcessor``
 between that transport's two ends, on a loopback port, with a scripted kernel. In text mode a
 user line arrives as RTVI's ``send-text``: an interruption of whatever the bot was saying, then an
-``LLMMessagesAppendFrame``. It never passes the VAD, the turn end or the STT. The reply is read
-from the ``LLMTextFrame``s the processor gives the TTS.
+``LLMMessagesAppendFrame``. It never passes the VAD, the turn end or the STT; ``TextTurns`` makes
+it the final transcript the STT would have sent. The reply is read from the ``LLMTextFrame``s the
+processor gives the TTS.
 
 Not covered here: the robot's transport, speech both ways, the barge-in policy (``onset.py``; the
 interruption here is RTVI's own) and time to first audio. Those need the harness's audio mode,
@@ -22,8 +23,10 @@ from pipecat.evals.scenario import EvalScenarioFile
 from pipecat.evals.serializer import EvalSerializer
 from pipecat.evals.session import EvalSession
 from pipecat.evals.transport import EvalTransport, EvalTransportParams
+from pipecat.frames.frames import LLMMessagesAppendFrame, TranscriptionFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker
+from pipecat.processors.frame_processor import FrameProcessor
 from pipecat.workers.runner import WorkerRunner
 from test_sage_processor import FakeSession, completed, delta, emote, reply
 
@@ -50,6 +53,17 @@ class Kernel(FakeSession):
         return admitted
 
 
+class TextTurns(FrameProcessor):
+    """The harness's text turn as the STT's final transcript."""
+
+    async def process_frame(self, frame, direction):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, LLMMessagesAppendFrame):
+            frame = TranscriptionFrame(text=frame.messages[-1]["content"], user_id="you",
+                                       timestamp="")
+        await self.push_frame(frame, direction)
+
+
 async def play(scenario, session):
     """Serve the voice to the harness for one scenario; the harness ends it when done."""
     async def play_emote(name, sound):
@@ -64,6 +78,7 @@ async def play(scenario, session):
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(PipelineWorker(Pipeline([
         transport.input(),
+        TextTurns(),
         SageProcessor(session, play_emote, Playback(), hold_s=1.5),
         transport.output(),
     ]), idle_timeout_secs=None))

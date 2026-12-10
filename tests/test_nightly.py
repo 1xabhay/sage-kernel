@@ -67,7 +67,7 @@ class NightTests(unittest.TestCase):
         return nightly.night(run or self.machine, self.agents, "501", self.log, lines=lines, now=now,
                              sleep=lambda s: None)
 
-    def tests(self, answer):
+    def answering(self, answer):
         """The fake Mac, with `make test-models` answered by ``answer`` (called while Sage is down)."""
         def run(command, check=True):
             if command[-1] == "test-models":
@@ -81,7 +81,7 @@ class NightTests(unittest.TestCase):
         self.assertEqual((self.machine.running, self.machine.loaded), (self.everything, set(updown.JOBS)))
 
     def test_a_quiet_night_stops_sage_runs_the_tests_starts_it_again_and_logs_pass(self):
-        code = self.night(self.tests(lambda: SimpleNamespace(returncode=0, stdout="", stderr="")))
+        code = self.night(self.answering(lambda: SimpleNamespace(returncode=0, stdout="", stderr="")))
         ran = self.machine
         self.assertIn(" ".join(nightly.TESTS), ran.ran)
         self.assertLess(ran.index("launchctl bootout"), ran.index("test-models"))
@@ -92,7 +92,7 @@ class NightTests(unittest.TestCase):
 
     def test_a_failing_suite_still_starts_sage_again_and_the_log_names_it(self):
         echoed = "uv run python -m unittest discover -s stt -t stt\nuv run python -m unittest discover -s tts -t tts\n"
-        code = self.night(self.tests(lambda: SimpleNamespace(returncode=2, stdout=echoed, stderr="FAILED")))
+        code = self.night(self.answering(lambda: SimpleNamespace(returncode=2, stdout=echoed, stderr="FAILED")))
         self.assert_up()
         self.assertEqual(code, 1)
         self.assertRegex(self.log.read_text(), STAMP + r"fail tts \(\d+ s\)\n$")  # make stops at the first to fail
@@ -101,7 +101,7 @@ class NightTests(unittest.TestCase):
         def interrupted():
             raise KeyboardInterrupt
         with self.assertRaises(KeyboardInterrupt):
-            self.night(self.tests(interrupted))
+            self.night(self.answering(interrupted))
         self.assert_up()
         self.assertRegex(self.log.read_text(), STAMP + r"fail did not finish")
 
@@ -161,7 +161,7 @@ class NightlyAgentTests(unittest.TestCase):
         text = TEMPLATE.read_text()
         self.assertNotRegex(text, r"/Users/|/home/")
         job, upkeep = plistlib.loads(text.encode()), plistlib.loads((ROOT / "make" / "maintain.plist.in").read_bytes())
-        when = lambda plist: (plist["StartCalendarInterval"]["Hour"], plist["StartCalendarInterval"]["Minute"])  # noqa: E731
+        when = lambda plist: (plist["StartCalendarInterval"]["Hour"], plist["StartCalendarInterval"]["Minute"])
         self.assertGreater(when(job), when(upkeep))  # the backup and its drill first, with the kernel up
         self.assertNotIn("KeepAlive", job)
         self.assertNotIn("RunAtLoad", job)

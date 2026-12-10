@@ -30,6 +30,19 @@ def recipe(target: str) -> str:
 
 @unittest.skipUnless((ROOT / "compose.yaml").exists(), "checks the source tree; the image ships without it")
 class DeployTests(unittest.TestCase):
+    def test_the_default_model_is_the_one_the_live_pet_runs_everywhere_it_is_named(self):
+        # The model the evals and their bars were measured on. One name, in every place a newcomer meets it.
+        named = {
+            "compose.yaml": r"SAGE_MODEL: \$\{SAGE_MODEL:-([^}]+)\}",
+            ".env.example": r"^SAGE_MODEL=(\S+)$",
+            "README.md": r"^ollama pull (\S+)\s+# the default live-turn model",
+            "Makefile": r"make eval picks the model \(default ([^)]+)\)",
+            "evals/test_live_conversation.py": r'os\.environ\.get\("SAGE_MODEL", "([^"]+)"\)',
+        }
+        for file, pattern in named.items():
+            with self.subTest(file=file):
+                self.assertEqual(re.findall(pattern, (ROOT / file).read_text(), re.MULTILINE), ["qwen3:4b-instruct"])
+
     def test_every_published_port_binds_to_loopback_only(self):
         ports = re.findall(r'^\s+- "([^"]+)"$', service("kernel").split("ports:", 1)[-1].split(":\n", 1)[0],
                            re.MULTILINE)

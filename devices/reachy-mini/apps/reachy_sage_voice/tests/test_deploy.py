@@ -170,6 +170,61 @@ def test_the_pocket_agent_renders_for_this_checkout(tmp_path):
         assert subprocess.run(["plutil", "-lint", "-s", str(out)]).returncode == 0
 
 
+FAKE = """#!/bin/sh
+# Every tool pocket-on runs, as one script: it logs its name and arguments, and keeps launchd's
+# state in a file. The TTS answers on its port only while its agent is loaded.
+here="@TOOLS@"
+name="$(basename "$0")"
+echo "$name $*" >> "$here/ran"
+case "$name $*" in
+  launchctl\\ bootstrap*) touch "$here/loaded" ;;
+  launchctl\\ bootout*) rm -f "$here/loaded" ;;
+  curl*) [ -f "$here/loaded" ] && echo '{"ready": true}' ;;
+  python*unittest*) [ ! -f "$here/tests-fail" ] ;;
+esac
+"""
+
+
+def pocket(tmp_path: Path, monkeypatch, tests_pass: bool):
+    """Run pocket-on in a copy of the services' Makefile, every tool it runs a fake; what ran.
+
+    The label and the port are not the live TTS's either, should a real tool ever be reached.
+    """
+    services, tools = tmp_path / "services", tmp_path / "tools"
+    for folder in (services / "tts", services / ".venv" / "bin", tools):
+        folder.mkdir(parents=True)
+    for name in ("Makefile", "pocket.plist.in"):
+        shutil.copy(APP / "services" / name, services / name)
+    for tool in (*(tools / name for name in ("uv", "curl", "launchctl", "docker")),
+                 services / ".venv" / "bin" / "python"):
+        tool.write_text(FAKE.replace("@TOOLS@", str(tools)))
+        tool.chmod(0o755)
+    if not tests_pass:
+        (tools / "tests-fail").touch()
+    monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
+    done = make(services, tmp_path, "pocket-on", "POCKET_LABEL=ai.sage.test-pocket", "POCKET_PORT=1",
+                f"COLIMA={tools}/docker --context colima")
+    return done, (tools / "ran").read_text().splitlines()
+
+
+def test_pocket_on_runs_the_tts_tests_before_it_starts_the_agent(tmp_path, monkeypatch):
+    done, ran = pocket(tmp_path, monkeypatch, tests_pass=True)
+    assert done.returncode == 0, done.stderr
+    tests = next(i for i, line in enumerate(ran) if "unittest" in line and "test_app" in line)
+    # After the old TTS is stopped, so never two copies of the model; before the new one starts.
+    assert ran.index("docker --context colima stop reachy-sage-voice-tts-1") < tests
+    assert next(i for i, line in enumerate(ran) if "bootout" in line) < tests
+    assert tests < next(i for i, line in enumerate(ran) if "bootstrap" in line)
+
+
+def test_pocket_on_with_failing_tts_tests_starts_nothing_and_says_how_to_get_a_voice_back(
+        tmp_path, monkeypatch):
+    done, ran = pocket(tmp_path, monkeypatch, tests_pass=False)
+    assert done.returncode != 0
+    assert not [line for line in ran if "bootstrap" in line]
+    assert "pocket-off" in done.stderr
+
+
 # The nightly speech-model tests (the root's make nightly-on): make status shows the last night
 
 

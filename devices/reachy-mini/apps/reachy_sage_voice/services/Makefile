@@ -1,4 +1,4 @@
-.PHONY: test test-research lint imports vuln secrets up down hygiene deploy up-tag
+.PHONY: test test-models test-research lint imports vuln secrets up down hygiene deploy up-tag
 
 # Native runs keep the Hugging Face cache inside this folder.
 export HF_HOME := $(CURDIR)/.local/hf
@@ -11,12 +11,16 @@ SAGE_SERVICES_TAG := $(or $(shell docker inspect -f '{{.Config.Image}}' reachy-s
 endif
 export SAGE_SERVICES_TAG
 
-test:
+# What the commit gate and CI run of this folder: the tests that load no model.
+test: test-research
+
+# The STT and TTS contract tests load the real speech models, so never beside the live pet (make
+# sage-down first): by hand, nightly, and before a deploy.
+test-models:
 	uv run python -m unittest discover -s stt -t stt
 	uv run python -m unittest discover -s tts -t tts
-	uv run python -m unittest discover -s research -t research
 
-# The tests that load no model (the web and Shazam are fakes): what CI runs of this folder.
+# The web and Shazam are fakes.
 test-research:
 	uv run python -m unittest discover -s research -t research
 

@@ -9,6 +9,8 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-23
+
 ### Added
 
 - The pet's character is a file: its name and the near-misses of it, the persona, the examples, the notes
@@ -161,6 +163,7 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/1xabhay/sage-kernel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/1xabhay/sage-kernel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/1xabhay/sage-kernel/releases/tag/v0.1.0

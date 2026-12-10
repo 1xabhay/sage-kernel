@@ -145,5 +145,26 @@ class ReportTests(unittest.TestCase):
                 self.assertIn(word, printed("7"))
 
 
+class FrozenTests(unittest.TestCase):
+    def test_records_of_different_fixtures_are_refused_by_hash(self):
+        mixed = records({"engages": [1, 0, 0, 0]}, {"engages": [1, 1, 0, 0]}) + records({"engages": [0, 0, 0, 0]},
+                                                                                         fixtures="e" * 64)
+        with self.assertRaisesRegex(ValueError, "fixtures_sha256") as refused:
+            noise.report(mixed)
+        self.assertIn("f" * 64, str(refused.exception))
+        self.assertIn("e" * 64, str(refused.exception))
+
+    def test_records_of_another_model_temperature_or_character_are_refused_too(self):
+        for key, other in (("model", "other"), ("temperature", 0.4), ("character_sha256", "d" * 64), ("eval", "big")):
+            mixed = records({"engages": [1, 0, 0, 0]}, {"engages": [1, 1, 0, 0]})
+            mixed[1][key] = other
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                noise.report(mixed)
+
+    def test_one_run_alone_has_no_spread_to_report(self):
+        with self.assertRaisesRegex(ValueError, "2 runs"):
+            noise.report(records({"engages": [1, 0, 0, 0]}))
+
+
 if __name__ == "__main__":
     unittest.main()

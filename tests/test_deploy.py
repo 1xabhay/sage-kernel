@@ -354,6 +354,12 @@ class ReleaseTests(unittest.TestCase):
                 result = run(sys.executable, script, "--self-test")
                 self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_every_release_tag_has_a_changelog_section(self):
+        changelog = (ROOT / "CHANGELOG.md").read_text()
+        for tag in run("git", "tag", "--list", "v*", "kernel/v*").stdout.split():
+            with self.subTest(tag=tag):
+                self.assertIn(f"\n## [{tag.rpartition('v')[2]}]", changelog)
+
     def test_the_kernel_meets_the_project_conventions(self):
         result = run(sys.executable, "make/conventions.py", "--strict", ".")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

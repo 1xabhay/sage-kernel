@@ -29,6 +29,12 @@ def spans(scores, **kw):
             for w in align.stamps([str(i) for i in range(scores.shape[1])], run(scores, **kw), 0.0)]
 
 
+class HeadsTest(unittest.TestCase):
+    def test_the_two_heads_the_spike_measured_most_diagonal(self):
+        # bench/LEDGER.md, "Voice word timings": L3H8 and L2H0, (layer, head) from 0.
+        self.assertEqual(align.HEADS, ((3, 8), (2, 0)))
+
+
 class AlignerTest(unittest.TestCase):
     def test_a_clean_diagonal_gives_each_word_its_frames(self):
         self.assertEqual(spans(diagonal(3)), [(0.0, 0.24), (0.24, 0.48), (0.48, 0.72)])

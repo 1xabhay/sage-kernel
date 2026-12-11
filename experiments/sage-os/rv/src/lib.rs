@@ -223,8 +223,27 @@ impl Machine {
 /// A machine with `size` bytes of memory holding a static ELF32 RISC-V executable: each
 /// loadable segment at its address, the rest zero, `pc` at the entry point. `None` for any
 /// other file, or one that does not fit.
-pub fn load_elf(_size: usize, _elf: &[u8]) -> Option<Machine> {
-    None
+pub fn load_elf(size: usize, elf: &[u8]) -> Option<Machine> {
+    let word = |at: u32| Some(u32::from_le_bytes(elf.get(span(at, 4))?.try_into().ok()?));
+    let half = |at: u32| Some(word(at)? & 0xffff);
+    // The magic, then 32-bit and little-endian; e_machine 243 is RISC-V.
+    if elf.get(..6)? != b"\x7fELF\x01\x01" || half(18)? != 243 {
+        return None;
+    }
+    let mut m = Machine::new(size);
+    m.pc = word(24)?;
+    // e_phnum program headers of e_phentsize bytes each, from e_phoff.
+    for i in 0..half(44)? {
+        let field = |at: u32| word(word(28)?.wrapping_add(i * half(42)?).wrapping_add(at));
+        // PT_LOAD: p_filesz bytes from p_offset go to p_vaddr, and p_memsz bytes must fit there.
+        if field(0)? == 1 {
+            let (vaddr, filesz) = (field(8)?, field(16)?);
+            m.mem.get(span(vaddr, field(20)?))?;
+            let to = m.mem.get_mut(span(vaddr, filesz))?;
+            to.copy_from_slice(elf.get(span(field(4)?, filesz))?);
+        }
+    }
+    Some(m)
 }
 
 /// A jump target, which must be a multiple of four: there are no two-byte instructions.

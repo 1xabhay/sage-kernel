@@ -220,6 +220,13 @@ impl Machine {
     }
 }
 
+/// A machine with `size` bytes of memory holding a static ELF32 RISC-V executable: each
+/// loadable segment at its address, the rest zero, `pc` at the entry point. `None` for any
+/// other file, or one that does not fit.
+pub fn load_elf(_size: usize, _elf: &[u8]) -> Option<Machine> {
+    None
+}
+
 /// A jump target, which must be a multiple of four: there are no two-byte instructions.
 fn aligned(target: u32) -> Result<u32, Fault> {
     if target.is_multiple_of(4) {

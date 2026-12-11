@@ -1,4 +1,5 @@
-//! The first program: ten hand-assembled words that write "hi\n" and exit.
+//! The first program: ten hand-assembled words that write "hi\n" and exit, run from address 0
+//! and then from an ELF file built here by hand.
 //!
 //! The words come from the assembler in `common`, so that is checked first, against encodings
 //! worked out by hand from the format tables of the RISC-V unprivileged specification
@@ -7,7 +8,7 @@
 mod common;
 
 use common::*;
-use rv::Halt;
+use rv::{Halt, load_elf};
 
 #[test]
 fn the_assembler_matches_the_specification() {
@@ -46,4 +47,68 @@ fn hand_assembled_program_writes_and_exits() {
     let (mut m, mut io) = (machine(&hello()), Io::default());
     assert_eq!(m.run(&mut io, 100), Ok(Halt::Exit(0)));
     assert_eq!(io.output, b"hi\n");
+}
+
+/// A static ELF32 executable with one segment: the 52-byte file header, one 32-byte program
+/// header, then the segment's bytes.
+fn elf(vaddr: u32, segment: &[u8]) -> Vec<u8> {
+    let len = segment.len() as u32;
+    let headers = [
+        2 | 243 << 16, // e_type: executable; e_machine: RISC-V
+        1,             // e_version
+        vaddr,         // e_entry
+        52,            // e_phoff
+        0,             // e_shoff
+        0,             // e_flags
+        52 | 32 << 16, // e_ehsize; e_phentsize
+        1,             // e_phnum; e_shentsize
+        0,             // e_shnum; e_shstrndx
+        1,             // p_type: PT_LOAD
+        84,            // p_offset
+        vaddr,         // p_vaddr
+        vaddr,         // p_paddr
+        len,           // p_filesz
+        len,           // p_memsz
+        5,             // p_flags: read and execute
+        4,             // p_align
+    ];
+    // e_ident: the magic, 32-bit, little-endian, version 1, then padding to 16 bytes.
+    let ident = b"\x7fELF\x01\x01\x01\0\0\0\0\0\0\0\0\0";
+    [ident, bytes(&headers).as_slice(), segment].concat()
+}
+
+#[test]
+fn an_elf_file_loads_at_its_address_and_runs() {
+    // 0x10000 is where the RISC-V linker puts a static program unless told otherwise.
+    let file = elf(0x10000, &bytes(&hello()));
+    let (mut m, mut io) = (load_elf(0x20000, &file).unwrap(), Io::default());
+    assert_eq!(m.pc, 0x10000);
+    assert_eq!(m.run(&mut io, 100), Ok(Halt::Exit(0)));
+    assert_eq!(io.output, b"hi\n");
+}
+
+#[test]
+fn a_file_that_is_not_a_riscv_elf32_or_does_not_fit_is_refused() {
+    let good = elf(0x10000, &bytes(&hello()));
+    assert_eq!(good.len(), 84 + 40);
+    // Memory that ends where the segment starts.
+    assert!(load_elf(0x10000, &good).is_none());
+    // Cut short anywhere.
+    for len in 0..good.len() {
+        assert!(load_elf(0x20000, &good[..len]).is_none(), "{len} bytes");
+    }
+    // A 64-bit file, a big-endian one, and one for x86-64 (machine 62).
+    for (at, byte) in [(4, 2), (5, 2), (18, 62)] {
+        let mut bad = good.clone();
+        bad[at] = byte;
+        assert!(load_elf(0x20000, &bad).is_none(), "byte {at}");
+    }
+    // No header byte makes the loader panic, whatever it holds.
+    for at in 0..84 {
+        for byte in [0, 0x7f, 0xff] {
+            let mut bad = good.clone();
+            bad[at] = byte;
+            let _ = load_elf(0x20000, &bad);
+        }
+    }
 }

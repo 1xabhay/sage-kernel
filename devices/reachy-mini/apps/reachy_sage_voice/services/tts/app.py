@@ -28,6 +28,8 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 RATE = 24000
+FRAME = 1920  # samples in one of Pocket's 80 ms frames
+VOICED_RMS = 0.01  # a frame louder than this is speech: the first word opens on the first one
 VOICE = "azelma"
 TEMPERATURE = 0.6  # Kyutai's evals preferred 0.3; the owner chose 0.6
 # How long azelma takes over a sentence, measured: about 0.9 s of pauses plus 21 letters a second.
@@ -184,6 +186,35 @@ def frames(text, voice):
                 pass
 
 
+def token_words(words):
+    """For each token Pocket was prompted with, the index of the word it is part of.
+
+    Pocket says the text it prepared (first letter capital, an end mark added), so the tokens are
+    matched to their own decoded text and only the number of words to the sentence's.
+    """
+    tokenizer = _model.flow_lm.conditioner.tokenizer.tokenizer
+    ids = _tap.prompts[0]
+    said = tokenizer.decode(ids)
+    spans = align.word_spans([tokenizer.id_to_token(i) for i in ids], said)
+    if spans is None:
+        raise ValueError("the tokens do not spell the words")
+    if len(said.split()) != len(words):
+        raise ValueError("another number of words was prompted")
+    return spans
+
+
+def frame_scores(audio, spans):
+    """For each 80 ms frame of a chunk: its score for every word, and whether it is voiced."""
+    if len(_tap.prompts) != 1:  # over about 50 tokens Pocket splits a text and prompts each part
+        raise ValueError(f"{len(_tap.prompts)} prompts")
+    if len(audio) % FRAME:
+        raise ValueError("a chunk is not whole frames")
+    if len(_tap.rows) < len(audio) // FRAME:
+        raise ValueError("the score rows ran out")
+    return [(np.bincount(spans, _tap.rows.popleft()), np.sqrt((frame ** 2).mean()) > VOICED_RMS)
+            for frame in audio.reshape(-1, FRAME)]
+
+
 def words_spoken(sentence, seconds, offset):
     """[{word, start_time, end_time}] for each word of the sentence as written.
 
@@ -213,14 +244,30 @@ def captioned_speech(req: CaptionedSpeech):
         yield audio, words_spoken(part, len(audio) / 2 / RATE, offset)
 
     def streamed(part, offset):
-        # ponytail: the sentence's length is a guess when its words go out: within a quarter for
-        # nine sayings in ten and never off by half (72 sayings, 2026-12-10; the voice is sampled,
-        # so one sentence said twice differs by a fifth); each next sentence starts from the real
-        # audio, so it never adds up. Send the words with the last frame instead if exact beats
-        # the 0.5-0.8 s it costs.
-        guess = PAUSE_S + len("".join(part.split())) / LETTERS_PER_S
-        for i, f in enumerate(frames(part, req.voice)):
-            yield pcm16(f), [] if i else words_spoken(part, guess, offset)
+        # Each word goes out with the chunk it starts in, where Pocket's attention opens it
+        # (align.py); its end is not known yet, so the chunk's end stands for it.
+        # ponytail: a chunk waits for the next one, so that the words the audio never reached
+        # (none in 376 measured) go out with the last: one frame's making (about 20 ms) later
+        # for the first audio. Send them on a line with no audio instead, once the voice is
+        # shown to take one.
+        words, spans, held, end = part.split(), None, None, offset
+        walker = align.Aligner(len(words))
+
+        def stamps(events):
+            return [{"word": words[w], "start_time": round(offset + s, 3),
+                     "end_time": round(end, 3)} for kind, w, s in events if kind == "start"]
+
+        for f in frames(part, req.voice):
+            audio = f.numpy()
+            end += len(audio) / RATE
+            spans = spans or token_words(words)
+            now = stamps([e for scores, voiced in frame_scores(audio, spans)
+                          for e in walker.feed(scores, voiced)])
+            if held:
+                yield held
+            held = pcm16(f), now
+        if held:
+            yield held[0], held[1] + stamps(walker.finish(end - offset))
 
     def chunks(each):
         offset = 0.0

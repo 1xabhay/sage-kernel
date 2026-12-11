@@ -79,30 +79,124 @@ impl Machine {
         Err(Fault::Limit)
     }
 
-    /// Runs the instruction at `pc`.
+    /// Runs the instruction at `pc`. `Ok(None)` means the program goes on.
     pub fn step(&mut self, host: &mut dyn Host) -> Result<Option<Halt>, Fault> {
         let pc = self.pc;
         let w = self.load(pc, 4).map_err(|_| Fault::Fetch(pc))?;
-        let rd = ((w >> 7) & 31) as usize;
+        let (rd, f3, f7) = (((w >> 7) & 31) as usize, (w >> 12) & 7, w >> 25);
+        // The values of rs1 and rs2.
         let a = self.regs[((w >> 15) & 31) as usize];
+        let b = self.regs[((w >> 20) & 31) as usize];
+        // The immediates, sign-extended from bit 31 of the word.
+        let sign = |shift: u32| ((w as i32 >> 31) << shift) as u32;
         let imm_i = (w as i32 >> 20) as u32;
+        let imm_s = (imm_i & !31) | ((w >> 7) & 31);
+        let imm_b = sign(12) | ((w << 4) & 0x800) | ((w >> 20) & 0x7e0) | ((w >> 7) & 0x1e);
+        let imm_j = sign(20) | (w & 0xf_f000) | ((w >> 9) & 0x800) | ((w >> 20) & 0x7fe);
+        let illegal = Err(Fault::Illegal(w));
+        let mut next = pc.wrapping_add(4);
         match w & 0x7f {
+            // LUI, AUIPC.
+            0x37 => self.regs[rd] = w & 0xffff_f000,
             0x17 => self.regs[rd] = pc.wrapping_add(w & 0xffff_f000),
-            0x13 => self.regs[rd] = a.wrapping_add(imm_i),
-            0x73 => {
+            // JAL, JALR.
+            0x6f => {
+                next = aligned(pc.wrapping_add(imm_j))?;
+                self.regs[rd] = pc.wrapping_add(4);
+            }
+            0x67 if f3 == 0 => {
+                next = aligned(a.wrapping_add(imm_i) & !1)?;
+                self.regs[rd] = pc.wrapping_add(4);
+            }
+            // BEQ, BNE, BLT, BGE, BLTU, BGEU.
+            0x63 => {
+                let taken = match f3 {
+                    0 => a == b,
+                    1 => a != b,
+                    4 => (a as i32) < b as i32,
+                    5 => a as i32 >= b as i32,
+                    6 => a < b,
+                    7 => a >= b,
+                    _ => return illegal,
+                };
+                if taken {
+                    next = aligned(pc.wrapping_add(imm_b))?;
+                }
+            }
+            // LB, LH, LW, LBU, LHU.
+            0x03 => {
+                let addr = a.wrapping_add(imm_i);
+                self.regs[rd] = match f3 {
+                    0 => self.load(addr, 1)? as i8 as u32,
+                    1 => self.load(addr, 2)? as i16 as u32,
+                    2 => self.load(addr, 4)?,
+                    4 => self.load(addr, 1)?,
+                    5 => self.load(addr, 2)?,
+                    _ => return illegal,
+                };
+            }
+            // SB, SH, SW.
+            0x23 if f3 < 3 => {
+                let (addr, len) = (a.wrapping_add(imm_s), 1 << f3);
+                let to = self.mem.get_mut(span(addr, len));
+                to.ok_or(Fault::Store(addr))?
+                    .copy_from_slice(&b.to_le_bytes()[..len as usize]);
+            }
+            // ADDI, SLTI, SLTIU, XORI, ORI, ANDI, SLLI, SRLI, SRAI.
+            0x13 => {
+                self.regs[rd] = match (f3, f7) {
+                    (0, _) => a.wrapping_add(imm_i),
+                    (2, _) => ((a as i32) < imm_i as i32) as u32,
+                    (3, _) => (a < imm_i) as u32,
+                    (4, _) => a ^ imm_i,
+                    (6, _) => a | imm_i,
+                    (7, _) => a & imm_i,
+                    (1, 0) => a << (imm_i & 31),
+                    (5, 0) => a >> (imm_i & 31),
+                    (5, 0x20) => (a as i32 >> (imm_i & 31)) as u32,
+                    _ => return illegal,
+                };
+            }
+            // ADD, SUB, SLL, SLT, SLTU, XOR, SRL, SRA, OR, AND. A shift uses the low five bits of rs2.
+            0x33 => {
+                self.regs[rd] = match (f7, f3) {
+                    (0, 0) => a.wrapping_add(b),
+                    (0x20, 0) => a.wrapping_sub(b),
+                    (0, 1) => a << (b & 31),
+                    (0, 2) => ((a as i32) < b as i32) as u32,
+                    (0, 3) => (a < b) as u32,
+                    (0, 4) => a ^ b,
+                    (0, 5) => a >> (b & 31),
+                    (0x20, 5) => (a as i32 >> (b & 31)) as u32,
+                    (0, 6) => a | b,
+                    (0, 7) => a & b,
+                    _ => return illegal,
+                };
+            }
+            // FENCE: one hart and no devices, so memory is always in order.
+            0x0f if f3 == 0 => {}
+            // ECALL, with Linux's arguments: a0 the descriptor, a1 the buffer, a2 its length.
+            0x73 if w == 0x73 => {
                 let (fd, addr, len) = (self.regs[10], self.regs[11], self.regs[12]);
-                match self.regs[17] {
+                self.regs[10] = match self.regs[17] {
+                    63 => {
+                        let buf = self.mem.get_mut(span(addr, len));
+                        host.read(fd, buf.ok_or(Fault::Store(addr))?) as u32
+                    }
                     64 => {
-                        let buf = self.mem.get(span(addr, len)).ok_or(Fault::Load(addr))?;
-                        self.regs[10] = host.write(fd, buf) as u32;
+                        let buf = self.mem.get(span(addr, len));
+                        host.write(fd, buf.ok_or(Fault::Load(addr))?) as u32
                     }
                     93 => return Ok(Some(Halt::Exit(fd))),
                     n => return Err(Fault::Call(n)),
-                }
+                };
             }
-            _ => return Err(Fault::Illegal(w)),
+            // EBREAK.
+            0x73 if w == 0x0010_0073 => return Ok(Some(Halt::Break)),
+            _ => return illegal,
         }
-        self.pc = pc.wrapping_add(4);
+        self.regs[0] = 0;
+        self.pc = next;
         Ok(None)
     }
 
@@ -110,6 +204,15 @@ impl Machine {
     fn load(&self, addr: u32, len: u32) -> Result<u32, Fault> {
         let bytes = self.mem.get(span(addr, len)).ok_or(Fault::Load(addr))?;
         Ok(bytes.iter().rev().fold(0, |v, b| v << 8 | *b as u32))
+    }
+}
+
+/// A jump target, which must be a multiple of four: there are no two-byte instructions.
+fn aligned(target: u32) -> Result<u32, Fault> {
+    if target.is_multiple_of(4) {
+        Ok(target)
+    } else {
+        Err(Fault::Misaligned(target))
     }
 }
 

@@ -13,6 +13,7 @@ words go out with a sentence's first frame, timed over how long the sentence sho
 The voice is azelma (VCTK p303, CC BY 4.0) at temperature 0.6: the owner's choice, 2026-10-23.
 """
 import base64
+import collections
 import functools
 import json
 import os
@@ -20,6 +21,7 @@ import re
 import threading
 from contextlib import asynccontextmanager
 
+import align
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response, StreamingResponse
@@ -34,6 +36,51 @@ PAUSE_S, LETTERS_PER_S = 0.9, 21
 # non-commercial; the rest are unverified. Check tts-voices' card before adding one.
 VOICES = (VOICE,)
 _model = None
+_tap = None
+# The tap is on the one shared model, so one generation at a time, captioned or plain.
+_generating = threading.Lock()
+
+
+class Tap:
+    """Each audio frame's attention to the text's tokens: the mean of align.HEADS, one row a frame.
+
+    Pocket's conditioner runs once per model step: with the text's ids when it is prompted, with
+    none at an audio frame. The rotary embedding every layer shares then runs once per layer, on
+    that step's new queries and keys alone, so the keys of the prompt step are exactly the
+    text's. A row is whole before its frame's audio comes out, and one more follows the last
+    frame (the step that stops makes no audio). Measured: bench/LEDGER.md, "Voice word timings".
+    """
+
+    def __init__(self, model):
+        """Hook the model for as long as it lives."""
+        self.keys, self.prompt, self.layer, self.heads = [], False, 0, []
+        self.start()
+        model.flow_lm.conditioner.register_forward_hook(self._text)
+        model.flow_lm.transformer.rope.register_forward_hook(self._rope)
+
+    def start(self):
+        """Forget the generation before: prompts is each prompted text's ids, rows the frames'."""
+        self.prompts, self.rows = [], collections.deque()
+
+    def _text(self, _module, args, _out):
+        ids = args[0][0].tolist()
+        self.prompt, self.layer, self.heads = bool(ids), 0, []
+        if ids:
+            self.prompts.append(ids)
+            self.keys = []
+
+    def _rope(self, _module, _args, out):
+        q, k = (np.asarray(x)[0] for x in out)  # (steps, heads, 64) each, after the rotation
+        layer, self.layer = self.layer, self.layer + 1
+        if self.prompt:
+            self.keys.append(k)
+        elif len(q) == 1 and layer < len(self.keys):
+            for head in (h for at, h in align.HEADS if at == layer):
+                scores = self.keys[layer][:, head] @ q[0, head] / q.shape[-1] ** 0.5
+                scores = np.exp(scores - scores.max())
+                self.heads.append(scores / scores.sum())
+                if len(self.heads) == len(align.HEADS):
+                    self.rows.append(np.mean(self.heads, axis=0))
 
 
 def fetch():
@@ -44,11 +91,14 @@ def fetch():
 
 
 def load():
-    """Load Pocket's English model at the owner's temperature."""
+    """Load Pocket's English model at the owner's temperature, tapped."""
+    global _tap
     from pocket_tts import TTSModel
 
     # int8 halves the time in the Colima image (real-time factor 0.68 to 0.47); natively, no gain.
-    return TTSModel.load_model(temp=TEMPERATURE, quantize=True)
+    model = TTSModel.load_model(temp=TEMPERATURE, quantize=True)
+    _tap = Tap(model)
+    return model
 
 
 @functools.cache
@@ -115,12 +165,23 @@ def pcm16(audio):
 
 
 def frames(text, voice):
-    """Pocket's audio frames for the text; a closed stream (the listener cut in) stops generating."""
+    """Pocket's audio frames for the text, one generation at a time; a closed stream (the listener
+    cut in) stops generating.
+
+    ponytail: a second request waits for the first to end (Pocket ran them side by side, each
+    slower). A lock per tap, and a model per lock, if two voices ever speak at once.
+    """
     stop = threading.Event()
-    try:
-        yield from _model.generate_audio_stream(state(voice), text, stop=stop)
-    finally:
-        stop.set()
+    with _generating:
+        _tap.start()
+        stream = _model.generate_audio_stream(state(voice), text, stop=stop)
+        try:
+            for frame in stream:  # not yield from: a close must leave the stream open to drain
+                yield frame
+        finally:
+            stop.set()
+            for _ in stream:  # Pocket's own threads end here, before the next generation's rows
+                pass
 
 
 def words_spoken(sentence, seconds, offset):

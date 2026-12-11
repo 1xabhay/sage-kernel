@@ -24,9 +24,10 @@ test-models:
 test-research:
 	uv run python -m unittest discover -s research -t research
 
-# The word alignment is numpy alone (test-models' discover of tts runs it again: harmless).
+# The word alignment is numpy alone, and the timings' tests fake the model (test-models' discover of
+# tts runs both again: harmless).
 test-align:
-	cd tts && uv run python -m unittest test_align
+	cd tts && uv run python -m unittest test_align test_timings
 
 # Each image installs only its own group, with hashes.
 lock:

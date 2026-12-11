@@ -2049,17 +2049,25 @@ name = "reachy-mini-testbench"
 version = "0.1.0"
 source = { editable = "apps/reachy_mini_testbench" }
 dependencies = [
+    { name = "fastapi" },
     { name = "numpy" },
     { name = "opencv-python" },
+    { name = "pydantic" },
     { name = "reachy-mini" },
+    { name = "requests" },
+    { name = "scipy" },
     { name = "soundfile" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "fastapi" },
     { name = "numpy", specifier = ">=2.2.5" },
     { name = "opencv-python", specifier = "<=5.0" },
+    { name = "pydantic", specifier = ">=2.12.5" },
     { name = "reachy-mini", specifier = ">=1.10.0" },
+    { name = "requests", specifier = ">=2.33.0" },
+    { name = "scipy", specifier = ">=1.15.3" },
     { name = "soundfile" },
 ]
 

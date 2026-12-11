@@ -11,6 +11,14 @@ and every protocol change is listed under **Protocol**.
 
 ### Added
 
+- `python3 -m evals.noise`: a written eval run K times against a model, one record of counts and metric
+  values per run, and a report of each metric's mean, run-to-run spread, bootstrap 95% interval and minimum
+  detectable difference. How to run and read it: [evals/README.md](evals/README.md).
+
+## [0.3.0] - 2026-11-23
+
+### Added
+
 - The pet's character is a file: its name and the near-misses of it, the persona, the examples, the notes
   to the model and the fixed spoken lines moved from `sage/policy.py` to `sage/character.json`.
   `SAGE_CHARACTER` names another file, read once at start; one missing a key, or with a key of the wrong
@@ -161,6 +169,7 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/1xabhay/sage-kernel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/1xabhay/sage-kernel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/1xabhay/sage-kernel/releases/tag/v0.1.0

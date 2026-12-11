@@ -1,15 +1,17 @@
 RUST_IMAGE := rust:1.99.1-slim-bookworm@sha256:a24e292b4af7bdee351a31d3a6379972a5652f0ea22a1b6d6883324ac4f5097c
-SOURCES := Cargo.toml Cargo.lock core sage wasm vectors routines rv
+SOURCES := Cargo.toml Cargo.lock core sage wasm vectors routines rv guest
 # Only `make eval` streams evals/ (the owner's live speech in evals/local); tests never do.
 EVAL_SOURCES := $(SOURCES) evals
-RUST_FILES = find core sage wasm routines rv -name "*.rs"
+RUST_FILES = find core sage wasm routines rv guest -name "*.rs"
 # sage-core as a bare RISC-V program (guest/), which rv's guest test runs inside the machine.
 GUEST_TARGET := riscv32im-unknown-none-elf
 GUEST_ELF := /target/$(GUEST_TARGET)/guest/sage-guest
+GUEST_BUILD := rustup target add $(GUEST_TARGET) >/dev/null 2>&1 && \
+	cargo build --locked -q -p sage-guest --target $(GUEST_TARGET) --profile guest
 OSV_IMAGE := ghcr.io/google/osv-scanner:v2.2.3@sha256:fca9be4446310094be881b63f6862879282647f121ad3326e91dd90afbf8ef50
 # One build cache per worktree, so parallel builds never wait on each other.
 TARGET_VOLUME ?= sage-os-target-$(notdir $(CURDIR))
-.PHONY: test sim lock up down wasm routines eval fmt lint vuln secrets imports
+.PHONY: test sim lock up down wasm guest routines eval fmt lint vuln secrets imports
 
 # The kernel on 127.0.0.1:8786. Needs SAGE_DEVICES (and SAGE_OWNERS) in the environment or .env.
 up:
@@ -32,7 +34,8 @@ RUST = COPYFILE_DISABLE=1 tar --no-xattrs -c $(wildcard $(or $(2),$(SOURCES))) |
 # Unit tests and the golden vectors. First the core built alone, where serde_json sorts object keys
 # (the workspace build keeps their order, for the binary): its bytes must be the same both ways.
 test:
-	$(call RUST,cargo test --locked -q -p sage-core --test order && SAGE_GUEST=$(GUEST_ELF) cargo test --locked)
+	$(call RUST,cargo test --locked -q -p sage-core --test order && $(GUEST_BUILD) && \
+	  SAGE_GUEST=$(GUEST_ELF) cargo test --locked)
 
 # The seeded simulator over the core alone (core/tests/sim.rs), which `make test` also runs.
 # SAGE_SIM_SEED=7 make sim runs one seed; SAGE_SIM_SEEDS=100000 make sim runs more.
@@ -56,6 +59,10 @@ wasm:
 	  cargo build --locked -q -p sage-wasm --target wasm32-unknown-unknown --profile wasm && \
 	  f=/target/wasm32-unknown-unknown/wasm/sage_wasm.wasm && \
 	  echo "sage_wasm.wasm: $$(wc -c < $$f) bytes / $$(gzip -9 -c $$f | wc -c) gzipped")
+
+# sage-core for the rv machine: a static ELF file, linked by rust-lld. It stays in the build volume.
+guest:
+	$(call RUST,$(GUEST_BUILD) && echo "sage-guest: $$(wc -c < $(GUEST_ELF)) bytes")
 
 # rustfmt the code in place: the formatted files are streamed back out.
 fmt:

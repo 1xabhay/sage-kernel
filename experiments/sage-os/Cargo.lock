@@ -269,6 +269,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sage-guest"
+version = "0.1.0"
+dependencies = [
+ "sage-core",
+]
+
+[[package]]
 name = "sage-routines"
 version = "0.1.0"
 dependencies = [

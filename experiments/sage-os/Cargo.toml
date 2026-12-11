@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "sage", "wasm", "routines", "rv"]
+members = ["core", "sage", "wasm", "routines", "rv", "guest"]
 resolver = "3"
 
 # The browser build: as small as it can be.
@@ -10,3 +10,7 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# The bare RISC-V build: small too, and it must abort on panic (nothing can unwind there).
+[profile.guest]
+inherits = "wasm"

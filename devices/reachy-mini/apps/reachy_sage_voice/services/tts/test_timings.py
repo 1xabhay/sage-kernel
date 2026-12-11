@@ -153,6 +153,63 @@ class StreamedTimingsTest(unittest.TestCase):
         self.assertEqual(starts(lines)[3:], [("Good", 1.04), ("night.", 1.12)])
 
 
+class FallbackTest(unittest.TestCase):
+    """A sentence that cannot be aligned is timed by the letters' guess, and says why once."""
+
+    GUESS = app.words_spoken(HELLO, app.PAUSE_S + 17 / app.LETTERS_PER_S, 0.0)
+
+    def fallen(self, script, reason, text=HELLO, more=None, **kw):
+        with self.assertLogs("tts", "WARNING") as logs:
+            lines, _ = caption(text, {HELLO: script, **(more or {})}, **kw)
+        self.assertEqual(len(logs.records), 1, logs.output)  # once a sentence
+        said = logs.records[0].getMessage()
+        self.assertIn(reason, said)
+        self.assertLess(len(said), 100)
+        for word in HELLO.split():
+            self.assertNotIn(word.strip(",.").lower(), said.lower())  # no sentence text
+        return lines
+
+    def test_tokens_that_do_not_spell_their_text(self):
+        lower = Tokenizer()
+        lower.decode = lambda ids: Tokenizer().decode(ids).lower()
+        lines = self.fallen(SAID, "do not spell", tokenizer=lower)
+        self.assertEqual(lines[0]["timestamps"], self.GUESS)  # as before: all on the first chunk
+        self.assertFalse(any(line["timestamps"] for line in lines[1:]))
+
+    def test_another_number_of_words_prompted(self):
+        lines = self.fallen([[0, 1, 2], (LOUD, [0]), (LOUD, [1]), 1], "number of words")
+        self.assertEqual(lines[0]["timestamps"], self.GUESS)
+
+    def test_a_second_prompt_of_a_text_pocket_split(self):
+        script = [HELLO_IDS, (LOUD, [0]), NIGHT_IDS, (LOUD, [0]), (LOUD, [1]), 2]
+        lines = self.fallen(script, "2 prompts")
+        self.assertEqual(starts([lines[0]]), [("Hello", 0.0)])  # what was aligned stays
+        self.assertEqual(lines[1]["timestamps"], self.GUESS[1:])  # the rest, by the guess
+        self.assertEqual(lines[2]["timestamps"], [])
+
+    def test_a_chunk_that_is_not_whole_frames(self):
+        lines = self.fallen([HELLO_IDS, (LOUD[:1000], [0]), (LOUD, [1]), 1], "whole frames")
+        self.assertEqual(lines[0]["timestamps"], self.GUESS)
+
+    def test_no_row_for_a_frame(self):
+        lines = self.fallen([HELLO_IDS, (LOUD, []), (LOUD, [])], "rows ran out")
+        self.assertEqual(lines[0]["timestamps"], self.GUESS)
+
+    def test_the_guess_for_the_words_left_never_starts_before_the_chunk_it_goes_out_with(self):
+        # 2.4 s on the first word, past where the guess puts the others; then the rows stop.
+        lines = self.fallen([HELLO_IDS, *[(LOUD, [0])] * 30, (LOUD, [])], "rows ran out")
+        self.assertEqual(lines[-1]["timestamps"], [
+            {"word": "there,", "start_time": 2.4, "end_time": 2.4},
+            {"word": "friend.", "start_time": 2.4, "end_time": 2.4}])
+        self.assertEqual([w for w, _ in starts(lines)], HELLO.split())
+
+    def test_only_that_sentence_falls_back(self):
+        night = [NIGHT_IDS, (LOUD, [0]), (LOUD, [1]), 2]
+        lines = self.fallen([[0, 1, 2], (LOUD, [0]), (LOUD, [1]), 1], "number of words",
+                            text=f"{HELLO} {NIGHT}", more={NIGHT: night})
+        self.assertEqual(starts(lines)[3:], [("Good", 0.16), ("night.", 0.24)])
+
+
 class TapTest(unittest.TestCase):
     def setUp(self):
         self.model = mock.Mock()

@@ -1,7 +1,10 @@
-"""The tap on Pocket's attention and the one generation at a time, on a fake model. Loads no model.
+"""The streamed words' timings, the tap on Pocket's attention they come from and the one
+generation at a time, all on a fake model. Loads no model.
 
 Run with `make test-align` in services.
 """
+import base64
+import json
 import threading
 import time
 import unittest
@@ -10,9 +13,18 @@ from unittest import mock
 import align
 import app
 import numpy as np
+from fastapi.testclient import TestClient
 
 LAYERS, HEADS, WIDTH = 6, 16, 64
 rng = np.random.default_rng(0)
+FRAME = 1920  # samples: 80 ms at 24 kHz
+LOUD, QUIET = np.full(FRAME, 0.1, "float32"), np.zeros(FRAME, "float32")
+PIECES = ["▁Hello", "▁there", ",", "▁friend", ".", "▁Good", "▁night"]  # a token's id is its place
+HELLO, HELLO_IDS = "Hello there, friend.", [0, 1, 2, 3, 4]
+NIGHT, NIGHT_IDS = "Good night.", [5, 6, 4]
+# Two quiet frames, then each word's frames, two more quiet ones, and the row with no audio.
+SAID = [HELLO_IDS, *[(QUIET, [0])] * 2, *[(LOUD, [0])] * 3, (LOUD, [1]), (LOUD, [2]),
+        *[(LOUD, [3])] * 2, (LOUD, [4]), *[(QUIET, [4])] * 2, 4]
 
 
 def step(tap, ids, q, k):
@@ -35,6 +47,110 @@ def frame(tap, keys, token):
     for layer, head in align.HEADS:
         q[layer, 0, head] = 50 * keys[layer, token, head]
     step(tap, [], q, rng.normal(size=q.shape))
+
+
+class Tokenizer:
+    """Pocket's tokenizer, as far as the service uses it."""
+
+    def id_to_token(self, i):
+        return PIECES[i]
+
+    def decode(self, ids):
+        return "".join(PIECES[i] for i in ids).replace("▁", " ").strip()
+
+
+def pocket(scripts):
+    """A generate_audio_stream that plays each text's script, feeding the tap as the hooks would.
+
+    In a script a list is a prompt's ids, (audio, tokens) a chunk and the token each of its
+    frames attends to, and a number a row with no audio.
+    """
+    def generate(state, text, stop):
+        for item in scripts[text]:
+            if isinstance(item, list):
+                app._tap.prompts.append(item)
+                tokens = np.eye(len(item))
+            elif isinstance(item, int):
+                app._tap.rows.append(tokens[item])
+            else:
+                app._tap.rows.extend(tokens[t] for t in item[1])
+                yield mock.Mock(numpy=mock.Mock(return_value=item[0]))
+    return generate
+
+
+def caption(text, scripts, tokenizer=None):
+    """The lines POST /dev/captioned_speech streams for the text, and the tap after it."""
+    model = mock.Mock(generate_audio_stream=pocket(scripts))
+    model.flow_lm.conditioner.tokenizer.tokenizer = tokenizer or Tokenizer()
+    with mock.patch.object(app, "_model", model), mock.patch.object(app, "state", lambda v: None), \
+            mock.patch.object(app, "_tap", app.Tap(mock.Mock())) as tap:
+        r = TestClient(app.app).post("/dev/captioned_speech", json={"input": text})  # no lifespan
+    assert r.status_code == 200, r.text
+    return [json.loads(line) for line in r.text.splitlines()], tap
+
+
+def starts(lines):
+    """[(word, start)] in the order sent."""
+    return [(t["word"], t["start_time"]) for line in lines for t in line["timestamps"]]
+
+
+def seconds(line):
+    return len(base64.b64decode(line["audio"])) / 2 / app.RATE
+
+
+class StreamedTimingsTest(unittest.TestCase):
+    def test_starts_come_from_the_rows_not_the_guess(self):
+        with self.assertNoLogs("tts"):
+            lines, _ = caption(HELLO, {HELLO: SAID})
+        self.assertEqual(starts(lines), [("Hello", 0.16), ("there,", 0.4), ("friend.", 0.56)])
+
+    def test_each_start_goes_out_with_the_chunk_it_is_in(self):
+        lines, _ = caption(HELLO, {HELLO: SAID})
+        self.assertEqual(len(lines), 12)
+        before = 0.0
+        for line in lines:
+            for t in line["timestamps"]:
+                self.assertLessEqual(before, t["start_time"])
+                self.assertLess(t["start_time"], before + seconds(line))
+                self.assertEqual(t["end_time"], round(before + seconds(line), 3))  # provisional
+            before += seconds(line)
+
+    def test_the_wire_is_as_the_client_reads_it_and_no_audio_is_lost(self):
+        lines, _ = caption(HELLO, {HELLO: SAID})
+        for line in lines:
+            self.assertEqual(set(line), {"audio", "audio_format", "timestamps"})
+            for t in line["timestamps"]:
+                self.assertEqual(set(t), {"word", "start_time", "end_time"})
+        audio = b"".join(base64.b64decode(line["audio"]) for line in lines)
+        self.assertEqual(audio, b"".join(app.pcm16(mock.Mock(numpy=lambda a=a: a))
+                                         for a, _ in SAID[1:-1]))
+
+    def test_the_row_after_the_last_frame_is_left_unread(self):
+        # It attends to the last word, never opened in the audio: that word still starts at the
+        # audio's end, and the row is not taken for a frame's.
+        with self.assertNoLogs("tts"):
+            lines, tap = caption(HELLO, {HELLO: [HELLO_IDS, (LOUD, [0]), (LOUD, [1]), 3]})
+        self.assertEqual(starts(lines), [("Hello", 0.0), ("there,", 0.08), ("friend.", 0.16)])
+        self.assertEqual(len(tap.rows), 1)
+
+    def test_words_the_audio_never_reached_go_out_with_the_last_chunk(self):
+        lines, _ = caption(HELLO, {HELLO: [HELLO_IDS, (LOUD, [0]), (LOUD, [0]), 0]})
+        self.assertEqual([[t["word"] for t in line["timestamps"]] for line in lines],
+                         [["Hello"], ["there,", "friend."]])
+        self.assertEqual(lines[1]["timestamps"][0], {"word": "there,", "start_time": 0.16,
+                                                     "end_time": 0.16})
+
+    def test_a_chunk_of_several_frames_takes_a_row_for_each(self):
+        three = np.concatenate([LOUD] * 3)
+        lines, _ = caption(HELLO, {HELLO: [HELLO_IDS, (three, [0, 1, 3]), (LOUD, [4]), 4]})
+        self.assertEqual([starts([line]) for line in lines],
+                         [[("Hello", 0.0), ("there,", 0.08), ("friend.", 0.16)], []])
+        self.assertEqual({t["end_time"] for t in lines[0]["timestamps"]}, {0.24})
+
+    def test_the_next_sentence_starts_after_the_audio_before_it(self):
+        night = [NIGHT_IDS, (QUIET, [0]), (LOUD, [0]), (LOUD, [1]), 2]
+        lines, _ = caption(f"{HELLO} {NIGHT}", {HELLO: SAID, NIGHT: night})
+        self.assertEqual(starts(lines)[3:], [("Good", 1.04), ("night.", 1.12)])
 
 
 class TapTest(unittest.TestCase):

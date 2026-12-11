@@ -13,7 +13,8 @@ The report needs no model and may run any time. Per metric it prints the mean ov
 deviation) from run to run, a bootstrap 95% interval of the mean, and the minimum detectable effect (MDE): how
 far apart two versions must truly be, each run K (or 2K) times on these cases, for the comparison to find it 8
 times in 10 at the 5% level. A measured difference smaller than the MDE is luck until more runs say otherwise.
-The same records and seed print the same report.
+The same records and seed print the same report. Records whose fixtures differ by hash are refused, with the
+hashes: a fixture, once measured, is frozen. So are records of another model, temperature or character file.
 
 The evals are the written fixtures only (never evals/local/, a journal or a recording): first_run and run_5b
 (conversation quality), body_commands (spoken commands to body plans).
@@ -131,10 +132,19 @@ def run(name: str, k: int, url: str, model: str, out) -> None:
 # A paired comparison, each side run K times on these cases: the difference a two-sided test at 5% finds 8 times in 10.
 Z = statistics.NormalDist().inv_cdf(0.975) + statistics.NormalDist().inv_cdf(0.8)
 
+# What every record of one report shares: the frozen fixtures first, then what else was measured.
+SAME = ("fixtures_sha256", "eval", "model", "temperature", "character_sha256")
+
 
 def report(records: list[dict], seed: int = 0, n_boot: int = 2000) -> list[dict]:
     """Per metric over the runs: mean, spread (sd) across runs, the percentile bootstrap 95% interval of the mean
     (runs resampled; the cases are fixed), and the minimum detectable paired difference at K and at 2K runs."""
+    for key in SAME:
+        seen = sorted({str(record[key]) for record in records})
+        if len(seen) > 1:
+            raise ValueError(f"These records differ in {key} and are never mixed in one report: {', '.join(seen)}")
+    if len(records) < 2:
+        raise ValueError("A spread needs at least 2 runs")
     k, rows = len(records), []
     for metric in records[0]["metrics"]:
         values = [record["metrics"][metric]["value"] for record in records]
@@ -172,9 +182,13 @@ def main(argv=None) -> None:
         return run(args.eval, args.k, args.url, args.model, HERE / "local" / "noise" / f"{args.eval}.jsonl")
     records = [json.loads(line) for line in Path(args.records).read_text().splitlines() if line.strip()]
     first = records[0]
+    try:
+        rows = report(records, args.seed)
+    except ValueError as refused:
+        sys.exit(str(refused))
     print(f"{first['eval']}: {len(records)} runs of {first['cases']} cases, model {first['model']} at temperature "
           f"{first['temperature']}, seed {args.seed}\nfixtures {first['fixtures_sha256'][:12]} character "
-          f"{first['character_sha256'][:12]}\n{table(report(records, args.seed))}")
+          f"{first['character_sha256'][:12]}\n{table(rows)}")
 
 
 if __name__ == "__main__":

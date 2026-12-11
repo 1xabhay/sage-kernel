@@ -1,7 +1,7 @@
 # Reachy Mini device apps (devices/reachy-mini): the workspace's, the Sage voice app's, its services' and
 # the simulator's tests and gates (`make lint imports vuln test`; `secrets` is the root CI's): no robot,
 # no GPU, no models. The STT and TTS contract tests load the speech models, so they run on the Mac only
-# (`make -C services test`); of the services, CI runs the research tests, which need none.
+# (`make -C services test-models`); of the services, CI runs the research tests, which need none.
 name: reachy
 
 on:

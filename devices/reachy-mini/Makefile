@@ -28,7 +28,7 @@ up down:
 hygiene: lint imports vuln secrets test
 
 # Every test here that needs no speech model: each app's, the voice against the real kernel, and the
-# robot-side files. The STT and TTS contract tests load theirs: make -C $(VOICE)/services test.
+# robot-side files. The STT and TTS contract tests load theirs: make -C $(VOICE)/services test-models.
 VOICE := apps/reachy_sage_voice
 test-all: test
 	for app in $(APPS); do $(MAKE) -C $$app test || exit 1; done

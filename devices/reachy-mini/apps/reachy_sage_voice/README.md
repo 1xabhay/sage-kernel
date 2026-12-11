@@ -280,7 +280,8 @@ cd ../reachy_sim && uv run pytest -q tests/test_device.py
 
 ```sh
 make test                # the app's tests: no robot, no network, no GPU
-make -C services test    # the STT and TTS contract tests (loads the real models), and research's (offline)
+make -C services test    # the services' tests that load no model (research's, offline)
+make -C services test-models   # the STT and TTS contract tests: they load the real models, so stop the pet first
 make hygiene             # lint, imports, vuln (uv audit; audit-ignore.txt says why each is ignored), secrets, test
 ```
 

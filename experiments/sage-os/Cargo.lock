@@ -280,7 +280,6 @@ name = "sage-wasm"
 version = "0.1.0"
 dependencies = [
  "sage-core",
- "serde",
  "serde_json",
 ]
 

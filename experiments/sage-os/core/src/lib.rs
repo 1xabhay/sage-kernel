@@ -8,11 +8,13 @@
 //! The model proposes (`Input::Decided`), the kernel decides (tiers, schemas, approval),
 //! bodies act (`Fact::Effect`, `Fact::Stop`) and report (`Input::Result`).
 
+mod call;
 pub mod memory;
 mod prompt;
 mod schema;
 pub mod speech;
 
+pub use call::call;
 pub use prompt::{Message, Mind, Prompt, compile, summary_format, summary_prompt};
 
 use serde::{Deserialize, Serialize};

@@ -1,11 +1,36 @@
 # Pull requests for new action and base-image releases; both are pinned by digest, so updates are explicit.
+# The audit reads every lockfile, so a pull request per lockfile never passes: uv security updates arrive
+# as one, and actions as one. The Python minor is pinned on purpose, so docker never proposes another.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: uv
+    directories:
+      - /bench
+      - /bench/expressive
+      - /devices/common/sage_device
+      - /devices/reachy-mini
+      - /devices/reachy-mini/apps/reachy_sage_voice
+      - /devices/reachy-mini/apps/reachy_sage_voice/services
+      - /devices/reachy-mini/apps/reachy_sim
+      - /experiments/music-telling
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]

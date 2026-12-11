@@ -330,7 +330,7 @@ class DependabotTests(unittest.TestCase):
         locks = run("git", "ls-files", "-co", "--exclude-standard", "uv.lock", "*/uv.lock")
         holders = sorted("/" + str(Path(lock).parent) for lock in locks.stdout.split())
         self.assertIn("/devices/reachy-mini", holders)
-        listed = re.search(r"^    directories:\n((?:      - .*\n)+)", dependabot("uv"), re.M)
+        listed = re.search(r"(?m)^    directories:\n((?:      - .*\n)+)", dependabot("uv"))
         self.assertIsNotNone(listed, "the uv entry has no directories list")
         self.assertEqual(sorted(re.findall(r"- (\S+)", listed[1])), holders)
 

@@ -170,6 +170,19 @@ impl Machine {
                     (0x20, 5) => (a as i32 >> (b & 31)) as u32,
                     (0, 6) => a | b,
                     (0, 7) => a & b,
+                    // MUL, then MULH, MULHSU, MULHU: the high half of the 64-bit product.
+                    (1, 0) => a.wrapping_mul(b),
+                    (1, 1) => ((a as i32 as i64 * b as i32 as i64) >> 32) as u32,
+                    (1, 2) => ((a as i32 as i64 * b as i64) >> 32) as u32,
+                    (1, 3) => ((a as u64 * b as u64) >> 32) as u32,
+                    // DIV, DIVU, REM, REMU. None traps: by zero the quotient is all ones and
+                    // the remainder the dividend, and MIN / -1 wraps to MIN, remainder 0.
+                    (1, 4) if b == 0 => u32::MAX,
+                    (1, 4) => (a as i32).wrapping_div(b as i32) as u32,
+                    (1, 5) => a.checked_div(b).unwrap_or(u32::MAX),
+                    (1, 6) if b == 0 => a,
+                    (1, 6) => (a as i32).wrapping_rem(b as i32) as u32,
+                    (1, 7) => a.checked_rem(b).unwrap_or(a),
                     _ => return illegal,
                 };
             }

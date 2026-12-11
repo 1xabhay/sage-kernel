@@ -36,6 +36,19 @@ make sage-up     # starts the VM and the containers, waits until they are health
 Neither builds, deploys or removes anything. After `sage-down`, Sage stays down across a reboot;
 after `sage-up`, a reboot brings it back (the `ai.sage.up` login job runs `make sage-up`).
 
+The voice services' STT and TTS tests load the real speech models, so they never run beside the
+live pet. `make nightly-on` installs the `ai.sage.nightly` job: at 04:45, once the bot's log has
+been quiet for 15 minutes, it stops Sage, runs the tests and starts Sage again, whatever they did:
+
+```sh
+make -C devices/reachy-mini/apps/reachy_sage_voice/services test-models   # what the job runs
+make -C devices/reachy-mini/apps/reachy_sage_voice status                 # shows the last night's line
+```
+
+If you speak while it waits, or Sage is already down, it skips the night. Each night adds one line
+to `~/Library/Logs/reachy-sage/nightly.log`: `pass`, `fail <suite>` or `skipped <why>`.
+`make nightly-off` removes the job.
+
 ## Journal
 
 The journal is the agent's memory: the `kernel-data` volume of the compose project `sage-kernel`.

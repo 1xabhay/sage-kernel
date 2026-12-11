@@ -54,7 +54,7 @@ Run on the Mac only, never in CI:
   runs whenever `HF_HOME` is set, as `make` sets it.
 - `services test-docker`: the only run inside the sealed images, and the only one of the TTS image.
   The services' `deploy` target tests the new STT and research images before it switches to them; the
-  TTS runs natively (`pocket-on`) and nothing tests it on the way up.
+  TTS runs natively, and `pocket-on` runs its contract tests before it starts the agent.
 - `make eval` (kernel) and the voice app's `eval-voice-*` targets: they need a model or recordings.
 
 ## Experiments

@@ -202,8 +202,8 @@ def pocket(tmp_path: Path, monkeypatch, tests_pass: bool):
     if not tests_pass:
         (tools / "tests-fail").touch()
     monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
-    done = make(services, tmp_path, "pocket-on", "POCKET_LABEL=ai.sage.test-pocket", "POCKET_PORT=1",
-                f"COLIMA={tools}/docker --context colima")
+    done = make(services, tmp_path, "pocket-on", "POCKET_LABEL=ai.sage.test-pocket",
+                "POCKET_PORT=1", f"COLIMA={tools}/docker --context colima")
     return done, (tools / "ran").read_text().splitlines()
 
 

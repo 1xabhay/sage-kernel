@@ -855,9 +855,13 @@ pub fn step(state: &State, input: &Input, now: f64) -> Result<Vec<Fact>, Refusal
             if let Err(message) = check_manifest(manifest) {
                 return refuse("invalid", message);
             }
+            let mut manifest = manifest.clone();
+            for tool in &mut manifest.tools {
+                tool.input_schema = sorted(tool.input_schema.take());
+            }
             tx.emit(Fact::Hello {
                 device: device.clone(),
-                manifest: manifest.clone(),
+                manifest,
             });
         }
         Input::Gone { device } => {
@@ -1229,6 +1233,14 @@ impl Tx {
     }
 
     fn decided(&mut self, turn: u64, calls: &[Call], prompt: &str, spoken: usize, now: f64) {
+        let calls: Vec<Call> = calls
+            .iter()
+            .map(|call| Call {
+                tool: call.tool.clone(),
+                input: sorted(call.input.clone()),
+            })
+            .collect();
+        let calls = &calls[..];
         let Some(t) = self.s.turns.get(&turn).filter(|t| t.thinking).cloned() else {
             // Stopped meanwhile: recorded, nothing delivered.
             self.emit(Fact::Decided {
@@ -1386,6 +1398,21 @@ impl Tx {
         let mut calls = calls.to_vec();
         calls[index].input = json!({ "text": fixed });
         Guarded::Fixed(calls)
+    }
+}
+
+/// `value` with every object's keys in order. serde_json keeps the order keys arrived in when
+/// its `preserve_order` feature is on (the binary turns it on) and sorts them when it is off
+/// (the core alone, wasm32, no standard library). Every JSON value that enters a fact or a
+/// prompt passes through here, so their bytes are the same either way.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let pairs: BTreeMap<_, _> = map.into_iter().map(|(k, v)| (k, sorted(v))).collect();
+            Value::Object(pairs.into_iter().collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
     }
 }
 

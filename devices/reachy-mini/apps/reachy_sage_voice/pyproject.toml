@@ -83,6 +83,7 @@ extend = "../../pyproject.toml"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D101", "D102", "D103", "D105", "D107"]
+"services/tts/test_align.py" = ["D101", "D102"]  # as in tests/: the names say it
 
 [tool.ruff.lint.isort]
 known-first-party = ["reachy_sage_voice"]

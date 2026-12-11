@@ -55,8 +55,9 @@ jobs:
       - run: make -C robot test
 
   voice-services:
-    # The voice's local services: their own lock's audit, and the research contract tests (the web
-    # and Shazam are fakes). Lint and imports are the voice app's, which cover this folder.
+    # The voice's local services: their own lock's audit, and the tests that load no model (research's,
+    # where the web and Shazam are fakes, and the word alignment's). Lint and imports are the voice
+    # app's, which cover this folder.
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -69,7 +70,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv sync --locked --no-default-groups --group research
-      - run: make vuln test-research
+      - run: make vuln test
 
   reachy-sim:
     runs-on: ubuntu-latest

@@ -17,8 +17,8 @@ HYGIENE = ["lint", "imports", "vuln", "secrets", "test"]
 IN_CI = [t for t in HYGIENE if t != "secrets"]
 VOICE = "devices/reachy-mini/apps/reachy_sage_voice"
 # The services' lint and imports are the voice app's (their Makefile hands them up, and the app's
-# cover the folder), and their `test` loads the speech models: CI runs the tests that need none.
-IN_CI_FOR = {f"{VOICE}/services": ["vuln", "test-research"]}
+# cover the folder); their `test` loads no speech model (those are `test-models`, never in CI).
+IN_CI_FOR = {f"{VOICE}/services": ["vuln", "test"]}
 PROJECTS = sorted(
     str(Path(f).parent)
     for f in subprocess.run(

@@ -46,7 +46,7 @@ make -C devices/reachy-mini/apps/reachy_sim lint
 
 CI (`.github/workflows/reachy.yml`, on pull requests and on pushes to `main` and `live`) runs
 `make lint imports vuln test` for the workspace, `sage_device`, the voice app and the sim, plus the
-voice app's `integration`, the robot tests, and the services' `vuln` and `test-research`.
+voice app's `integration`, the robot tests, and the services' `vuln` and `test` (no speech model).
 `devices/reachy-mini/tests/test_conventions.py` fails if a project under `devices/` drops out.
 
 Run on the Mac only, never in CI:

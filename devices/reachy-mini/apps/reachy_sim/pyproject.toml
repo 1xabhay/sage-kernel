@@ -5,7 +5,7 @@ description = "Pollen's MuJoCo simulator of Reachy Mini as a test layer: no robo
 requires-python = ">=3.12"
 dependencies = [
     # The robot SDK version the pet runs on, with its MuJoCo backend (mujoco==3.3.0).
-    "reachy-mini[mujoco]==1.10.0",
+    "reachy-mini[mujoco]==1.14.0",
 ]
 
 [dependency-groups]

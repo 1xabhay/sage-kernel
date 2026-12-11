@@ -25,7 +25,7 @@ BACKOFF_S, MAX_BACKOFF_S = 1.0, 10.0
 
 def backoff(attempt: int) -> float:
     """Seconds to wait after ``attempt`` + 1 failed connections in a row."""
-    return min(BACKOFF_S * 2 ** attempt, MAX_BACKOFF_S)
+    return min(BACKOFF_S * 2 ** min(attempt, 32), MAX_BACKOFF_S)  # 2 ** 1024 fits no float
 
 
 def beam(robot: str, get: Callable = urllib.request.urlopen, write: Callable = chip.ssh_write,

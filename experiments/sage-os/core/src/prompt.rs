@@ -5,7 +5,7 @@
 //! the journal shows exactly which part changed. Only a summary starts a conversation's
 //! prompt afresh: its memory snapshot, then the summary and its last replies.
 
-use crate::{Conversation, Entry, SEND, State, send_schema};
+use crate::{Conversation, Entry, SEND, State, send_schema, sorted};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -132,7 +132,10 @@ fn tools(state: &State) -> Vec<Value> {
                         skip it to stay quiet.",
         "inputSchema": send_schema(),
     });
-    std::iter::once(send).chain(seen.into_values()).collect()
+    std::iter::once(send)
+        .chain(seen.into_values())
+        .map(sorted)
+        .collect()
 }
 
 fn render(entry: &Entry, offset: i64) -> Message {

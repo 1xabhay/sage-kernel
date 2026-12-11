@@ -1,5 +1,6 @@
-"""The streamed words' timings, the tap on Pocket's attention they come from and the one
-generation at a time, all on a fake model. Loads no model.
+"""The streamed words' timings, on a fake model. Loads no model.
+
+With them the tap on Pocket's attention they come from, and the one generation at a time.
 
 Run with `make test-align` in services.
 """
@@ -19,7 +20,8 @@ LAYERS, HEADS, WIDTH = 6, 16, 64
 rng = np.random.default_rng(0)
 FRAME = 1920  # samples: 80 ms at 24 kHz
 LOUD, QUIET = np.full(FRAME, 0.1, "float32"), np.zeros(FRAME, "float32")
-PIECES = ["▁Hello", "▁there", ",", "▁friend", ".", "▁Good", "▁night"]  # a token's id is its place
+# A token's id is its place here.
+PIECES = ["▁Hello", "▁there", ",", "▁friend", ".", "▁Good", "▁night"]
 HELLO, HELLO_IDS = "Hello there, friend.", [0, 1, 2, 3, 4]
 NIGHT, NIGHT_IDS = "Good night.", [5, 6, 4]
 # Two quiet frames, then each word's frames, two more quiet ones, and the row with no audio.
@@ -60,7 +62,7 @@ class Tokenizer:
 
 
 def pocket(scripts):
-    """A generate_audio_stream that plays each text's script, feeding the tap as the hooks would.
+    """Return a generate_audio_stream that plays each text's script, feeding the tap as hooks do.
 
     In a script a list is a prompt's ids, (audio, tokens) a chunk and the token each of its
     frames attends to, and a number a row with no audio.
@@ -79,7 +81,7 @@ def pocket(scripts):
 
 
 def caption(text, scripts, tokenizer=None):
-    """The lines POST /dev/captioned_speech streams for the text, and the tap after it."""
+    """Return the lines POST /dev/captioned_speech streams for the text, and the tap after it."""
     model = mock.Mock(generate_audio_stream=pocket(scripts))
     model.flow_lm.conditioner.tokenizer.tokenizer = tokenizer or Tokenizer()
     with mock.patch.object(app, "_model", model), mock.patch.object(app, "state", lambda v: None), \
@@ -95,6 +97,7 @@ def starts(lines):
 
 
 def seconds(line):
+    """Return how long the line's audio plays."""
     return len(base64.b64decode(line["audio"])) / 2 / app.RATE
 
 
@@ -156,7 +159,7 @@ class StreamedTimingsTest(unittest.TestCase):
 class FallbackTest(unittest.TestCase):
     """A sentence that cannot be aligned is timed by the letters' guess, and says why once."""
 
-    GUESS = app.words_spoken(HELLO, app.PAUSE_S + 17 / app.LETTERS_PER_S, 0.0)
+    GUESS = app.words_spoken(HELLO, app.PAUSE_S + 18 / app.LETTERS_PER_S, 0.0)  # 18 letters
 
     def fallen(self, script, reason, text=HELLO, more=None, **kw):
         with self.assertLogs("tts", "WARNING") as logs:

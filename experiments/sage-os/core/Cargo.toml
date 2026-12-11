@@ -6,6 +6,7 @@ description = "The pure Sage kernel: no clock, file, network or thread. Builds f
 license = "MIT"
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
+# No standard library: the core also runs on a bare machine (guest/).
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 # float_roundtrip: a time read back from the journal is the number that was written.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", default-features = false, features = ["alloc", "float_roundtrip"] }

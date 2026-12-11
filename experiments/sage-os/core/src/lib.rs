@@ -8,6 +8,9 @@
 //! The model proposes (`Input::Decided`), the kernel decides (tiers, schemas, approval),
 //! bodies act (`Fact::Effect`, `Fact::Stop`) and report (`Input::Result`).
 
+#![cfg_attr(not(test), no_std)]
+extern crate alloc;
+
 mod call;
 pub mod memory;
 mod prompt;
@@ -17,9 +20,16 @@ pub mod speech;
 pub use call::call;
 pub use prompt::{Message, Mind, Prompt, compile, summary_format, summary_prompt};
 
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::{
+    borrow::ToOwned,
+    format,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
 
 /// The one built-in tool: the only way to speak. Anything else the model writes is private.
 pub const SEND: &str = "send";
@@ -828,7 +838,7 @@ impl State {
                         }],
                     };
                     let kept = c.said().into_iter().map(send); // the last replies, word for word
-                    c.history = std::iter::once(Entry::Summary {
+                    c.history = core::iter::once(Entry::Summary {
                         text: summary.clone(),
                     })
                     .chain(kept)
@@ -1141,7 +1151,7 @@ pub fn step(state: &State, input: &Input, now: f64) -> Result<Vec<Fact>, Refusal
                 let after = memory::revise(
                     profile,
                     &gone,
-                    &[&added[..], std::slice::from_ref(&fact)].concat(),
+                    &[&added[..], core::slice::from_ref(&fact)].concat(),
                 );
                 if after != before && memory::fits(&after) {
                     added.push(fact);
@@ -1177,7 +1187,7 @@ struct Tx {
 
 impl Tx {
     fn emit(&mut self, fact: Fact) {
-        self.s = std::mem::take(&mut self.s).apply(&fact);
+        self.s = core::mem::take(&mut self.s).apply(&fact);
         self.facts.push(fact);
     }
 

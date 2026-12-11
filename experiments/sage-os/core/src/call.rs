@@ -8,6 +8,8 @@
 // ponytail: replays the whole journal per call; keep a State on the caller's side if journals grow long.
 
 use crate::{Fact, Input, Mind, Policy, Prompt, Refusal, State, compile, step};
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]

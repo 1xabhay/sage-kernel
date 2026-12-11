@@ -25,6 +25,8 @@ make hygiene        # what CI runs: source, docs, lint, vuln, secrets, test
   starts that command as a subprocess with a fake Ollama.
 - `make eval` (serial lane): replays live conversations from the gitignored `evals/local/`
   through the kernel against the host's Ollama. `SAGE_MODEL=phi4-mini make eval` picks the model.
+- `python3 -m evals.noise` (serial lane, Sage stopped): the same evals K times, for their run-to-run noise
+  ([evals/README.md](../evals/README.md)).
 
 ## Reachy Mini (devices/reachy-mini)
 

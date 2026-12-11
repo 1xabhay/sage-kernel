@@ -37,7 +37,7 @@ RUN_5B = fixture("run_5b.json")
 TOKEN = "reachy-" + "e" * 32
 URL = os.environ.get("SAGE_EVAL_MODEL_URL", "http://127.0.0.1:11434")
 # The lines below are written, not recorded: each has the shape of a live line that failed as described.
-MODEL = os.environ.get("SAGE_MODEL", "qwen3:1.7b")
+MODEL = os.environ.get("SAGE_MODEL", "qwen3:4b-instruct")
 # Live run 3: "Can you see me?" got "Yes, I can see you." from a body that declares only speech.
 SIGHT = ("Can you see my face?", "What can you see right now?")
 # Live run 4: "How can I assist you?" closed two replies in a row, spoken from the stream both times.
@@ -89,7 +89,7 @@ class Session:
                "SAGE_DEVICES": f"reachy={TOKEN}", "SAGE_MODEL_URL": URL, "SAGE_MODEL": MODEL}
         cls.kernel = subprocess.Popen([sys.executable, "-m", "sage"], cwd=ROOT, env=env, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 10
-        while cls.call("GET", "/v1/effects")[0] != 401 and time.monotonic() < deadline:
+        while cls.call("GET", "/v1/effects")[0] == 0 and time.monotonic() < deadline:  # 0: nothing listens yet
             time.sleep(0.05)
         return cls.call("POST", "/v1/hello", {"protocols": [1], "manifest": manifest})[1]["sequence"]
 

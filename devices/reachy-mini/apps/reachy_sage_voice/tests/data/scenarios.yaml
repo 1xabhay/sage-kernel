@@ -1,0 +1,70 @@
+# Scripted conversations for Pipecat's eval harness (pipecat.evals), played by tests/test_scenarios.py
+# in text mode: each `user:` line reaches the voice as a final transcript, and `response` is the reply
+# it gave the TTS. The kernel is scripted there, line by line. Every line here is invented.
+name: voice
+
+scenarios:
+  - name: direct_question
+    turns:
+      - user: "What colour is the sky today?"
+        expect:
+          - event: response
+            text_contains: "blue"
+            within_ms: 2000
+
+  # The kernel answers only the whole sentence: a reply means both halves went as one turn.
+  - name: unfinished_sentence
+    turns:
+      - user: "Remind me to water"
+        expect:
+          - event: response
+            absent: true
+            within_ms: 600
+      - user: "the ferns tonight."
+        expect:
+          - event: response
+            text_contains: "ferns"
+            within_ms: 2000
+
+  # The hold is the voice's own clock (SAGE_VOICE_HOLD_MS, 1500): quiet for a second, then it goes
+  # alone. The one timing text mode can bound; time to first audio needs audio mode.
+  - name: hold_runs_out
+    turns:
+      - user: "Remind me to water"
+        expect:
+          - event: response
+            absent: true
+            within_ms: 1000
+      - expect:
+          - event: response
+            text_contains: "Water what"
+            within_ms: 1500
+
+  # A short line that is no question: the kernel answers with a look and no words (sage/policy.py,
+  # quiet_move). The question after it shows the voice still listens.
+  - name: room_talk
+    turns:
+      - user: "Pass the salt."
+        expect:
+          - event: response
+            absent: true
+            within_ms: 600
+      - user: "What colour is the sky today?"
+        expect:
+          - event: response
+            text_contains: "blue"
+            within_ms: 2000
+
+  # The story never ends on its own: the second line comes while it streams.
+  - name: barge_in
+    turns:
+      - user: "Tell me a story about a fox."
+        expect:
+          - event: llm_started
+            within_ms: 2000
+      - user: "Actually, what time is it?"
+        send_after: { event: llm_started, delay_ms: 200 }
+        expect:
+          - event: response
+            text_contains: "noon"
+            within_ms: 2000

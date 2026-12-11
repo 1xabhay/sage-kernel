@@ -170,6 +170,19 @@ def test_the_pocket_agent_renders_for_this_checkout(tmp_path):
         assert subprocess.run(["plutil", "-lint", "-s", str(out)]).returncode == 0
 
 
+# The nightly speech-model tests (the root's make nightly-on): make status shows the last night
+
+
+def test_status_shows_the_last_night_of_the_speech_model_tests(tmp_path):
+    assert re.search(r"(?m)^status: nightly-last$", (APP / "Makefile").read_text())
+    assert "never ran" in make(APP, tmp_path, "nightly-last").stdout
+    log = tmp_path / "Library/Logs/reachy-sage/nightly.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("2026-12-09T09:52:10Z pass (431 s)\n2026-12-10T09:51:02Z fail tts (388 s)\n")
+    done = make(APP, tmp_path, "nightly-last")
+    assert done.stdout == "nightly      2026-12-10T09:51:02Z fail tts (388 s)\n", done.stderr
+
+
 # make env
 
 

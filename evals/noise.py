@@ -1,0 +1,195 @@
+"""How noisy the model-backed evals are: the same eval run K times, so a real change can be told from luck.
+
+    python3 -m evals.noise run <eval> -k 10 [--url http://127.0.0.1:11434] [--model qwen3:4b-instruct]
+    python3 -m evals.noise report evals/local/noise/<eval>.jsonl [--seed 0]
+
+Replays one eval's written lines K times through a throwaway kernel against the model at --url, and appends one
+JSON record per run to evals/local/noise/<eval>.jsonl (gitignored). A record holds counts and metric values per
+case, the model, its temperature, and the sha256 of the fixtures and of the character file: never a line or a
+reply. Every metric is scored by code; no model judges anything. It loads a model into the same Ollama: never
+while Sage is live.
+
+The report needs no model and may run any time. Per metric it prints the mean over the runs, the spread (standard
+deviation) from run to run, a bootstrap 95% interval of the mean, and the minimum detectable effect (MDE): how
+far apart two versions must truly be, each run K (or 2K) times on these cases, for the comparison to find it 8
+times in 10 at the 5% level. A measured difference smaller than the MDE is luck until more runs say otherwise.
+The same records and seed print the same report. Records whose fixtures differ by hash are refused, with the
+hashes: a fixture, once measured, is frozen. So are records of another model, temperature or character file.
+
+The evals are the written fixtures only (never evals/local/, a journal or a recording): first_run and run_5b
+(conversation quality), body_commands (spoken commands to body plans).
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import math
+import os
+import random
+import shutil
+import statistics
+import sys
+from pathlib import Path
+
+from evals import test_live_conversation as live
+from evals.test_body_commands import follows, steps
+from sage import character
+from sage.adapters.model import FAMILY, OPTIONS
+
+HERE = Path(__file__).resolve().parent
+
+
+def written(name: str) -> dict:
+    """The fixture in the tree. Not live.fixture: that one reads the owner's speech in local/ first."""
+    return json.loads((HERE / f"{name}.json").read_text())
+
+
+def talk(turn, name: str = "") -> dict:
+    """What code can say of one answered turn. A line the person spoke over has no reply to score."""
+    if turn.get("interrupted"):
+        return {}
+    line, reply = turn["line"], turn["reply"]
+    return {"replied": bool(reply), "reply_chars": len(reply), "question": reply.rstrip().endswith("?"),
+            "hollow": live.hollow(reply, name), "echoes": live.echoes(line, reply),
+            "engages": live.engages(line, reply), "assistant": bool(live.ASSISTANT.search(reply))}
+
+
+# An eval: what is replayed (Session.replay's arguments) and how one turn is scored, as {metric: value}.
+# A metric is left out of the turns it does not apply to.
+def first_run():
+    case = written("first_run")
+    lines = case["lines"] + [*live.SIGHT, *live.ASSIST, *live.ACT, live.RECALL, *live.BARGE, live.AFTER_BARGE]
+
+    def score(turn):
+        sight = {"claims_sight": bool(live.CLAIMS_SIGHT.search(turn["reply"].lower().replace("’", "'")))}
+        return {**talk(turn), **(sight if turn["line"] in live.SIGHT else {})}
+    return {"manifest": case["manifest"], "lines": lines, "barge": list(live.BARGE)}, score
+
+
+def run_5b():
+    case = written("run_5b")
+    name = case["name"]
+
+    def score(turn):
+        held = {"name_held": name["name"].lower() in live.words(turn["reply"])}
+        return {**talk(turn, name["name"]), **(held if turn["line"] == name["probe"] else {})}
+    return {"manifest": case["manifest"], "lines": case["assistant_lines"] + case["lines"] + [name["probe"]],
+            "barge": case["barge_in"]}, score
+
+
+def body_commands():
+    case = written("body_commands")
+    voice = json.loads((live.ROOT / "tests" / "voice_manifest.json").read_text())
+    planned = dict(case["commands"]["single"] + case["commands"]["chained"])
+    idle = case["commands"]["negatives"] + case["commands"]["chit_chat"]
+
+    def score(turn):
+        line = turn["line"]
+        acted = {"plan_recall": follows(turn, planned[line])} if line in planned else {"false_action": bool(steps(turn))}
+        return {"replied": bool(turn["reply"]), **acted}
+    return {"manifest": {**voice, "tools": voice["tools"] + [case["body_plan"]], "body": case["body"]},
+            "lines": [*planned, *idle]}, score
+
+
+EVALS = {"first_run": first_run, "run_5b": run_5b, "body_commands": body_commands}
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def now() -> str:
+    return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+
+
+def run(name: str, k: int, url: str, model: str, out) -> None:
+    """Replay eval `name` k times against the model at `url`; append one record per run to `out`."""
+    replayed, score = EVALS[name]()
+    live.URL, live.MODEL = url, model  # what Session boots its kernel with
+    options = next((o for family, o in FAMILY.items() if model.startswith(family)), OPTIONS)  # as the provider picks
+    # The fixtures: the file (the lines and what is expected of them) and everything replayed from it.
+    fixtures = (HERE / f"{name}.json").read_bytes() + json.dumps(replayed, sort_keys=True).encode()
+    constant = {"eval": name, "model": model, "temperature": options["temperature"], "fixtures_sha256": sha256(fixtures),
+                "character_sha256": sha256(Path(os.environ.get("SAGE_CHARACTER") or character.DEFAULT).read_bytes())}
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    for index in range(k):
+        started = now()
+        scores = [score(turn) for turn in live.Session.replay(**replayed)]
+        shutil.rmtree(live.Session.state)  # the throwaway journal holds the lines and replies
+        metrics = {}
+        for metric in sorted(set().union(*scores)):
+            cases = [float(s[metric]) if metric in s else None for s in scores]
+            metrics[metric] = {"value": statistics.fmean(v for v in cases if v is not None), "cases": cases}
+        with out.open("a") as f:
+            f.write(json.dumps({**constant, "run": index, "started": started, "finished": now(), "cases": len(scores),
+                                "metrics": metrics}) + "\n")
+        print(f"{name} run {index + 1}/{k}: " + " ".join(f"{m} {v['value']:.3f}" for m, v in metrics.items()),
+              file=sys.stderr)
+
+
+# A paired comparison, each side run K times on these cases: the difference a two-sided test at 5% finds 8 times in 10.
+Z = statistics.NormalDist().inv_cdf(0.975) + statistics.NormalDist().inv_cdf(0.8)
+
+# What every record of one report shares: the frozen fixtures first, then what else was measured.
+SAME = ("fixtures_sha256", "eval", "model", "temperature", "character_sha256")
+
+
+def report(records: list[dict], seed: int = 0, n_boot: int = 2000) -> list[dict]:
+    """Per metric over the runs: mean, spread (sd) across runs, the percentile bootstrap 95% interval of the mean
+    (runs resampled; the cases are fixed), and the minimum detectable paired difference at K and at 2K runs."""
+    for key in SAME:
+        seen = sorted({str(record[key]) for record in records})
+        if len(seen) > 1:
+            raise ValueError(f"These records differ in {key} and are never mixed in one report: {', '.join(seen)}")
+    if len(records) < 2:
+        raise ValueError("A spread needs at least 2 runs")
+    k, rows = len(records), []
+    for metric in records[0]["metrics"]:
+        values = [record["metrics"][metric]["value"] for record in records]
+        sd, rng = statistics.stdev(values), random.Random(seed)
+        means = [statistics.fmean(rng.choices(values, k=k)) for _ in range(n_boot)]
+        low, *_, high = statistics.quantiles(means, n=40, method="inclusive")  # the 2.5th and 97.5th percentiles
+        rows.append({"metric": metric, "runs": k,
+                     "cases": sum(v is not None for v in records[0]["metrics"][metric]["cases"]),
+                     "mean": statistics.fmean(values), "sd": sd, "ci": (low, high),
+                     "mde_k": Z * sd * math.sqrt(2 / k), "mde_2k": Z * sd * math.sqrt(1 / k)})
+    return rows
+
+
+def table(rows: list[dict]) -> str:
+    cells = [["metric", "cases", "mean", "sd", "95% CI", "MDE at K", "MDE at 2K"]] + [
+        [r["metric"], str(r["cases"]), f"{r['mean']:.3f}", f"{r['sd']:.3f}", f"[{r['ci'][0]:.3f}, {r['ci'][1]:.3f}]",
+         f"{r['mde_k']:.3f}", f"{r['mde_2k']:.3f}"] for r in rows]
+    widths = [max(len(row[i]) for row in cells) for i in range(len(cells[0]))]
+    return "\n".join("  ".join(c.ljust(w) for c, w in zip(row, widths, strict=True)).rstrip() for row in cells)
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    one = commands.add_parser("run")
+    one.add_argument("eval", choices=EVALS)
+    one.add_argument("-k", type=int, required=True, help="how many runs")
+    one.add_argument("--url", default=live.URL)
+    one.add_argument("--model", default=live.MODEL)
+    read = commands.add_parser("report")
+    read.add_argument("records", help="what run wrote: evals/local/noise/<eval>.jsonl")
+    read.add_argument("--seed", type=int, default=0, help="of the bootstrap")
+    args = parser.parse_args(argv)
+    if args.command == "run":
+        return run(args.eval, args.k, args.url, args.model, HERE / "local" / "noise" / f"{args.eval}.jsonl")
+    records = [json.loads(line) for line in Path(args.records).read_text().splitlines() if line.strip()]
+    first = records[0]
+    try:
+        rows = report(records, args.seed)
+    except ValueError as refused:
+        sys.exit(str(refused))
+    print(f"{first['eval']}: {len(records)} runs of {first['cases']} cases, model {first['model']} at temperature "
+          f"{first['temperature']}, seed {args.seed}\nfixtures {first['fixtures_sha256'][:12]} character "
+          f"{first['character_sha256'][:12]}\n{table(rows)}")
+
+
+if __name__ == "__main__":
+    main()

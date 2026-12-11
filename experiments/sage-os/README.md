@@ -19,6 +19,8 @@ sage/      the binary: a journal file, the device protocol over HTTP
 routines/  sage-routines: a device that posts due routines as messages (below)
 wasm/      sage-core for a browser tab with no server: JSON in, JSON out (`make wasm`)
 vectors/   golden cases any implementation must pass (JSON, language-neutral)
+rv/        a RISC-V RV32IM user-mode machine, the first step of running the core on
+           a real instruction set; nothing else uses it yet (rv/README.md)
 ```
 
 Measured on 2026-10-20 (Mac, Colima, `qwen3:1.7b`): a 2.5 MB binary, 752 KiB of

@@ -1,8 +1,8 @@
 RUST_IMAGE := rust:1.99.1-slim-bookworm@sha256:a24e292b4af7bdee351a31d3a6379972a5652f0ea22a1b6d6883324ac4f5097c
-SOURCES := Cargo.toml Cargo.lock core sage wasm vectors routines
+SOURCES := Cargo.toml Cargo.lock core sage wasm vectors routines rv
 # Only `make eval` streams evals/ (the owner's live speech in evals/local); tests never do.
 EVAL_SOURCES := $(SOURCES) evals
-RUST_FILES = find core sage wasm routines -name "*.rs"
+RUST_FILES = find core sage wasm routines rv -name "*.rs"
 OSV_IMAGE := ghcr.io/google/osv-scanner:v2.2.3@sha256:fca9be4446310094be881b63f6862879282647f121ad3326e91dd90afbf8ef50
 # One build cache per worktree, so parallel builds never wait on each other.
 TARGET_VOLUME ?= sage-os-target-$(notdir $(CURDIR))

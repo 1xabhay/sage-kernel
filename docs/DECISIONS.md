@@ -40,7 +40,7 @@ than adding a new one; record the date when its status changes.
 | One loop, small vocabularies: sense → event → decide (silence allowed) → authorized effects | Lead |
 | Docker for the local environment + a Makefile for every task (`up`, `check`, `conformance`, `lint`, `imports`, `vuln`, `hygiene`) | Owner |
 | Kernel on the Mac in Docker (Colima); the pet on the Mac too | Owner |
-| Python kernel is the reference; Rust only after v1 has been frozen and stable for two slices and there is a real need, and it must pass the HTTP conformance suite | Owner |
+| Python kernel is the reference. The Rust kernel proceeds now as an experiment, aimed at running on a real instruction set in an emulator (2026-12-10; before: only after v1 had been frozen and stable for two slices); it replaces nothing until it passes the HTTP conformance suite | Owner |
 | Stdlib HTTP server instead of the charter's FastAPI/asyncio, until a measured need | Lead (differs from the charter) |
 | Long-polling over plain HTTP + JSON instead of WebSockets or SSE | Lead |
 | No outbox table: deliveries are derived from the journal; the journal sequence is the cursor | Lead |

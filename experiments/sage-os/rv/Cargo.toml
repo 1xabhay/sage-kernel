@@ -4,3 +4,8 @@ version = "0.1.0"
 edition = "2024"
 description = "A RISC-V RV32IM user-mode machine. no_std, no dependencies."
 license = "MIT"
+
+# The guest test compares the machine's answers with the core's own.
+[dev-dependencies]
+sage-core = { path = "../core" }
+serde_json = "1"

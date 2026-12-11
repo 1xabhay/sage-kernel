@@ -3,6 +3,9 @@ SOURCES := Cargo.toml Cargo.lock core sage wasm vectors routines rv
 # Only `make eval` streams evals/ (the owner's live speech in evals/local); tests never do.
 EVAL_SOURCES := $(SOURCES) evals
 RUST_FILES = find core sage wasm routines rv -name "*.rs"
+# sage-core as a bare RISC-V program (guest/), which rv's guest test runs inside the machine.
+GUEST_TARGET := riscv32im-unknown-none-elf
+GUEST_ELF := /target/$(GUEST_TARGET)/guest/sage-guest
 OSV_IMAGE := ghcr.io/google/osv-scanner:v2.2.3@sha256:fca9be4446310094be881b63f6862879282647f121ad3326e91dd90afbf8ef50
 # One build cache per worktree, so parallel builds never wait on each other.
 TARGET_VOLUME ?= sage-os-target-$(notdir $(CURDIR))
@@ -29,7 +32,7 @@ RUST = COPYFILE_DISABLE=1 tar --no-xattrs -c $(wildcard $(or $(2),$(SOURCES))) |
 # Unit tests and the golden vectors. First the core built alone, where serde_json sorts object keys
 # (the workspace build keeps their order, for the binary): its bytes must be the same both ways.
 test:
-	$(call RUST,cargo test --locked -q -p sage-core --test order && cargo test --locked)
+	$(call RUST,cargo test --locked -q -p sage-core --test order && SAGE_GUEST=$(GUEST_ELF) cargo test --locked)
 
 # The seeded simulator over the core alone (core/tests/sim.rs), which `make test` also runs.
 # SAGE_SIM_SEED=7 make sim runs one seed; SAGE_SIM_SEEDS=100000 make sim runs more.

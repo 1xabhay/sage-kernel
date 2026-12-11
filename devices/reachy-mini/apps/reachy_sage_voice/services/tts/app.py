@@ -6,9 +6,10 @@ stream of raw 16-bit little-endian mono PCM at 24 kHz. Here the body streams eac
 Pocket decodes it, so the first audio plays while the rest is synthesised.
 
 POST /dev/captioned_speech (Kokoro-FastAPI's path and shape) adds when each word is spoken, so
-an interrupted voice knows what was heard. Pocket times no words: each sentence's audio is shared
-among its words by their length (words_spoken). Streamed, it also comes frame by frame, so the
-words go out with a sentence's first frame, timed over how long the sentence should take.
+an interrupted voice knows what was heard. Streamed, it also comes frame by frame, and each word
+goes out with the frame it starts in: Pocket's attention to its text says which (Tap, align.py).
+A sentence that cannot be timed so, and the reply that is not streamed, share the sentence's audio
+among its words by their length (words_spoken).
 
 The voice is azelma (VCTK p303, CC BY 4.0) at temperature 0.6: the owner's choice, 2026-10-23.
 """
@@ -222,10 +223,11 @@ def frame_scores(audio, spans):
 def words_spoken(sentence, seconds, offset):
     """[{word, start_time, end_time}] for each word of the sentence as written.
 
-    ponytail: Pocket times no words, so each word gets a share of the sentence's audio by its
-    length, trailing pause included: a long word or a number ("25") said faster or slower than its
-    letters is misplaced by up to a word or two. Forced alignment (or a timed fork of Pocket) if
-    interruptions show the wrong words heard."""
+    ponytail: the guess, for what the attention cannot time (streamed's fallback) and the reply
+    that is not streamed: each word gets a share of the sentence's audio by its length, trailing
+    pause included, so a long word or a number ("25") said faster or slower than its letters is
+    misplaced by up to a word or two. The aligner's own ends for the unstreamed reply if anything
+    comes to read them."""
     words = sentence.split()
     ends = np.cumsum([len(w) for w in words]) / sum(len(w) for w in words) * seconds
     starts = np.concatenate([[0.0], ends[:-1]])

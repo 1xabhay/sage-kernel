@@ -2,7 +2,7 @@
 
 For every audio frame the caller gives one score per word (the attention of that frame to the
 word's text tokens) and whether the frame is voiced; the words are walked in order, one frame at a
-time, with no lookahead. Nothing uses this yet: app.py still guesses (words_spoken).
+time, with no lookahead. app.py's streamed captions feed it from a tap on the model.
 
 The method is pocket-tts-timestamped's (MIT): https://github.com/dpm63/pocket-tts-timestamped
 """

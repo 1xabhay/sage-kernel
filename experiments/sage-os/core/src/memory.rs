@@ -4,7 +4,8 @@
 //! sees. The profile is always in the prompt, the log's best lines are, and the rest is
 //! found with `search`.
 
-use crate::prompt::clock;
+use crate::prompt::{clock, floor};
+use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
 
 /// The profile in the prompt: at most this many facts...
 pub const MAX_FACTS: usize = 100;
@@ -82,7 +83,7 @@ pub fn snapshot(profile: &str, log: &str, now: f64) -> String {
         size += f.len() + 1;
         shown.push(format!("- {f}"));
     }
-    let today = (now / 86_400.0).floor() as i64;
+    let today = floor(now / 86_400.0);
     let mut events: Vec<(usize, i64, &str)> = log
         .lines()
         .filter_map(fact)

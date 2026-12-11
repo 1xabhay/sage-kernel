@@ -8,16 +8,28 @@
 //! The model proposes (`Input::Decided`), the kernel decides (tiers, schemas, approval),
 //! bodies act (`Fact::Effect`, `Fact::Stop`) and report (`Input::Result`).
 
+#![cfg_attr(not(test), no_std)]
+extern crate alloc;
+
+mod call;
 pub mod memory;
 mod prompt;
 mod schema;
 pub mod speech;
 
+pub use call::call;
 pub use prompt::{Message, Mind, Prompt, compile, summary_format, summary_prompt};
 
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::{
+    borrow::ToOwned,
+    format,
+    string::{String, ToString},
+    vec,
+    vec::Vec,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
 
 /// The one built-in tool: the only way to speak. Anything else the model writes is private.
 pub const SEND: &str = "send";
@@ -826,7 +838,7 @@ impl State {
                         }],
                     };
                     let kept = c.said().into_iter().map(send); // the last replies, word for word
-                    c.history = std::iter::once(Entry::Summary {
+                    c.history = core::iter::once(Entry::Summary {
                         text: summary.clone(),
                     })
                     .chain(kept)
@@ -855,9 +867,13 @@ pub fn step(state: &State, input: &Input, now: f64) -> Result<Vec<Fact>, Refusal
             if let Err(message) = check_manifest(manifest) {
                 return refuse("invalid", message);
             }
+            let mut manifest = manifest.clone();
+            for tool in &mut manifest.tools {
+                tool.input_schema = sorted(tool.input_schema.take());
+            }
             tx.emit(Fact::Hello {
                 device: device.clone(),
-                manifest: manifest.clone(),
+                manifest,
             });
         }
         Input::Gone { device } => {
@@ -1135,7 +1151,7 @@ pub fn step(state: &State, input: &Input, now: f64) -> Result<Vec<Fact>, Refusal
                 let after = memory::revise(
                     profile,
                     &gone,
-                    &[&added[..], std::slice::from_ref(&fact)].concat(),
+                    &[&added[..], core::slice::from_ref(&fact)].concat(),
                 );
                 if after != before && memory::fits(&after) {
                     added.push(fact);
@@ -1171,7 +1187,7 @@ struct Tx {
 
 impl Tx {
     fn emit(&mut self, fact: Fact) {
-        self.s = std::mem::take(&mut self.s).apply(&fact);
+        self.s = core::mem::take(&mut self.s).apply(&fact);
         self.facts.push(fact);
     }
 
@@ -1229,6 +1245,14 @@ impl Tx {
     }
 
     fn decided(&mut self, turn: u64, calls: &[Call], prompt: &str, spoken: usize, now: f64) {
+        let calls: Vec<Call> = calls
+            .iter()
+            .map(|call| Call {
+                tool: call.tool.clone(),
+                input: sorted(call.input.clone()),
+            })
+            .collect();
+        let calls = &calls[..];
         let Some(t) = self.s.turns.get(&turn).filter(|t| t.thinking).cloned() else {
             // Stopped meanwhile: recorded, nothing delivered.
             self.emit(Fact::Decided {
@@ -1386,6 +1410,21 @@ impl Tx {
         let mut calls = calls.to_vec();
         calls[index].input = json!({ "text": fixed });
         Guarded::Fixed(calls)
+    }
+}
+
+/// `value` with every object's keys in order. serde_json keeps the order keys arrived in when
+/// its `preserve_order` feature is on (the binary turns it on) and sorts them when it is off
+/// (the core alone, wasm32, no standard library). Every JSON value that enters a fact or a
+/// prompt passes through here, so their bytes are the same either way.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let pairs: BTreeMap<_, _> = map.into_iter().map(|(k, v)| (k, sorted(v))).collect();
+            Value::Object(pairs.into_iter().collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
     }
 }
 

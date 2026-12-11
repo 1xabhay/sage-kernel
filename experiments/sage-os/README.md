@@ -20,7 +20,9 @@ routines/  sage-routines: a device that posts due routines as messages (below)
 wasm/      sage-core for a browser tab with no server: JSON in, JSON out (`make wasm`)
 vectors/   golden cases any implementation must pass (JSON, language-neutral)
 rv/        a RISC-V RV32IM user-mode machine, the first step of running the core on
-           a real instruction set; nothing else uses it yet (rv/README.md)
+           a real instruction set (rv/README.md)
+guest/     sage-core as a bare RISC-V program for that machine: one JSON request in,
+           one JSON answer out (`make guest`); the vectors run in it, byte for byte
 ```
 
 Measured on 2026-10-20 (Mac, Colima, `qwen3:1.7b`): a 2.5 MB binary, 752 KiB of
@@ -79,6 +81,7 @@ left out are found with the `search_memory` tool, which the binary offers as its
 ```sh
 make test   # unit tests, golden vectors, the simulator and HTTP tests, in Docker (rust 1.99.1, pinned)
 make sim    # the simulator alone (below)
+make guest  # sage-core as a RISC-V ELF file, in the build volume; `make test` builds and runs it
 make up     # the kernel on 127.0.0.1:8786; needs SAGE_DEVICES and SAGE_OWNERS in .env
 make down
 make lock   # after changing dependencies

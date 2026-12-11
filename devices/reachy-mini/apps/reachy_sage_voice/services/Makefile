@@ -129,6 +129,8 @@ native-tts:
 # 2026-11-05 with 2 of the VM's 4 CPUs busy: native real-time factor 0.28, no underruns; Colima 0.62,
 # gaps up to 325 ms (those located were in a reply's first frames), and 0.8 GB of a 4 GB VM.
 # It runs as a LaunchAgent (pocket.plist.in): launchd restarts it after a crash and at login.
+# Its contract tests run first, as deploy runs the STT's: in the agent's own environment, offline, once
+# every other TTS is stopped, so the model is never loaded twice. If they fail, nothing is started.
 COLIMA ?= docker --context colima
 POCKET_PORT ?= 8782
 POCKET_PID := .local/pocket-$(POCKET_PORT).pid
@@ -148,6 +150,8 @@ pocket-on: pocket-plist
 	-test -f $(POCKET_PID) && kill "$$(cat $(POCKET_PID))" && rm $(POCKET_PID)  # one started before launchd
 	while curl -sf -m 2 http://127.0.0.1:$(POCKET_PORT)/health >/dev/null; do sleep 1; done
 	-launchctl bootout $(POCKET_AGENT) 2>/dev/null
+	cd tts && HF_HUB_OFFLINE=1 ../.venv/bin/python -m unittest -q test_app \
+	  || { echo "make $@: the TTS tests fail: not started. make pocket-off brings the Docker TTS back." >&2; exit 1; }
 	launchctl bootstrap gui/$$(id -u) "$(POCKET_PLIST)"
 	until curl -sf -m 2 http://127.0.0.1:$(POCKET_PORT)/health | grep -q true; do sleep 1; done
 

@@ -1,6 +1,7 @@
 """How noisy the model-backed evals are: the same eval run K times, so a real change can be told from luck.
 
     python3 -m evals.noise run <eval> -k 10 [--url http://127.0.0.1:11434] [--model qwen3:4b-instruct]
+    python3 -m evals.noise run memory -k 5 --kernel <a checkout>      its records: memory-<kernel hash>.jsonl
     python3 -m evals.noise report evals/local/noise/<eval>.jsonl [--seed 0]
 
 Replays one eval's written lines K times through a throwaway kernel against the model at --url, and appends one
@@ -17,7 +18,9 @@ The same records and seed print the same report. Records whose fixtures differ b
 hashes: a fixture, once measured, is frozen. So are records of another model, temperature or character file.
 
 The evals are the written fixtures only (never evals/local/, a journal or a recording): first_run and run_5b
-(conversation quality), body_commands (spoken commands to body plans).
+(conversation quality), body_commands (spoken commands to body plans), memory, its control memory_off and
+memory_gate (what is remembered across sessions: evals/memory_bench.py). Only the memory evals take --kernel: the same cases
+against the kernel of another checkout, whose sources' hash is in each record and in the records' file name.
 """
 
 import argparse
@@ -32,6 +35,7 @@ import statistics
 import sys
 from pathlib import Path
 
+from evals import memory_bench
 from evals import test_live_conversation as live
 from evals.test_body_commands import follows, steps
 from sage import character
@@ -92,7 +96,21 @@ def body_commands():
             "lines": [*planned, *idle]}, score
 
 
-EVALS = {"first_run": first_run, "run_5b": run_5b, "body_commands": body_commands}
+def memory(off: bool = False):
+    return {"cases": memory_bench.FIXTURE["cases"], "off": off}, memory_bench.score
+
+
+def memory_off():
+    return memory(off=True)
+
+
+def memory_gate():
+    return {"cases": memory_bench.gate()}, memory_bench.gate_score
+
+
+EVALS = {"first_run": first_run, "run_5b": run_5b, "body_commands": body_commands, "memory": memory,
+         "memory_off": memory_off, "memory_gate": memory_gate}
+FILES = dict.fromkeys(("memory", "memory_off", "memory_gate"), "memory_bench")  # an eval's fixture file, where not its own name
 
 
 def sha256(data: bytes) -> str:
@@ -103,21 +121,34 @@ def now() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
 
 
-def run(name: str, k: int, url: str, model: str, out) -> None:
-    """Replay eval `name` k times against the model at `url`; append one record per run to `out`."""
+def sources(kernel) -> str:
+    """The sha256 of a checkout's kernel, file by file: which kernel a record measured, without naming a folder."""
+    return sha256(b"".join(path.relative_to(kernel).as_posix().encode() + path.read_bytes()
+                           for path in sorted(Path(kernel, "sage").rglob("*.py"))))
+
+
+def run(name: str, k: int, url: str, model: str, out, kernel=None) -> None:
+    """Replay eval `name` k times against the model at `url`; append one record per run to `out`.
+    `kernel`: the checkout whose kernel a memory eval starts, in place of this one's."""
     replayed, score = EVALS[name]()
     live.URL, live.MODEL = url, model  # what Session boots its kernel with
-    options = next((o for family, o in FAMILY.items() if model.startswith(family)), OPTIONS)  # as the provider picks
+    # ponytail: the temperature this checkout's provider picks; the hash of `kernel` covers one that picks another.
+    options = next((o for family, o in FAMILY.items() if model.startswith(family)), OPTIONS)
     # The fixtures: the file (the lines and what is expected of them) and everything replayed from it.
-    fixtures = (HERE / f"{name}.json").read_bytes() + json.dumps(replayed, sort_keys=True).encode()
+    fixtures = (HERE / f"{FILES.get(name, name)}.json").read_bytes() + json.dumps(replayed, sort_keys=True).encode()
+    its = Path(kernel, "sage", "character.json") if kernel else character.DEFAULT
     constant = {"eval": name, "model": model, "temperature": options["temperature"], "fixtures_sha256": sha256(fixtures),
-                "character_sha256": sha256(Path(os.environ.get("SAGE_CHARACTER") or character.DEFAULT).read_bytes())}
+                "character_sha256": sha256(Path(os.environ.get("SAGE_CHARACTER") or its).read_bytes()),
+                **({"kernel_sha256": sources(kernel)} if kernel else {})}
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     for index in range(k):
         started = now()
-        scores = [score(turn) for turn in live.Session.replay(**replayed)]
-        shutil.rmtree(live.Session.state)  # the throwaway journal holds the lines and replies
+        if name in FILES:  # a kernel per case, each journal removed as its case ends
+            scores = [score(case) for case in memory_bench.replay(**replayed, kernel=kernel)]
+        else:
+            scores = [score(turn) for turn in live.Session.replay(**replayed)]
+            shutil.rmtree(live.Session.state)  # the throwaway journal holds the lines and replies
         metrics = {}
         for metric in sorted(set().union(*scores)):
             cases = [float(s[metric]) if metric in s else None for s in scores]
@@ -133,14 +164,14 @@ def run(name: str, k: int, url: str, model: str, out) -> None:
 Z = statistics.NormalDist().inv_cdf(0.975) + statistics.NormalDist().inv_cdf(0.8)
 
 # What every record of one report shares: the frozen fixtures first, then what else was measured.
-SAME = ("fixtures_sha256", "eval", "model", "temperature", "character_sha256")
+SAME = ("fixtures_sha256", "eval", "model", "temperature", "character_sha256", "kernel_sha256")
 
 
 def report(records: list[dict], seed: int = 0, n_boot: int = 2000) -> list[dict]:
     """Per metric over the runs: mean, spread (sd) across runs, the percentile bootstrap 95% interval of the mean
     (runs resampled; the cases are fixed), and the minimum detectable paired difference at K and at 2K runs."""
     for key in SAME:
-        seen = sorted({str(record[key]) for record in records})
+        seen = sorted({str(record.get(key)) for record in records})  # kernel_sha256: None for this checkout's
         if len(seen) > 1:
             raise ValueError(f"These records differ in {key} and are never mixed in one report: {', '.join(seen)}")
     if len(records) < 2:
@@ -174,12 +205,16 @@ def main(argv=None) -> None:
     one.add_argument("-k", type=int, required=True, help="how many runs")
     one.add_argument("--url", default=live.URL)
     one.add_argument("--model", default=live.MODEL)
+    one.add_argument("--kernel", help="the memory evals: the checkout whose kernel is measured (default: this one)")
     read = commands.add_parser("report")
     read.add_argument("records", help="what run wrote: evals/local/noise/<eval>.jsonl")
     read.add_argument("--seed", type=int, default=0, help="of the bootstrap")
     args = parser.parse_args(argv)
     if args.command == "run":
-        return run(args.eval, args.k, args.url, args.model, HERE / "local" / "noise" / f"{args.eval}.jsonl")
+        if args.kernel and args.eval not in FILES:
+            parser.error("--kernel is for the memory evals")
+        file = args.eval + (f"-{sources(args.kernel)[:12]}" if args.kernel else "")
+        return run(args.eval, args.k, args.url, args.model, HERE / "local" / "noise" / f"{file}.jsonl", args.kernel)
     records = [json.loads(line) for line in Path(args.records).read_text().splitlines() if line.strip()]
     first = records[0]
     try:
@@ -188,7 +223,8 @@ def main(argv=None) -> None:
         sys.exit(str(refused))
     print(f"{first['eval']}: {len(records)} runs of {first['cases']} cases, model {first['model']} at temperature "
           f"{first['temperature']}, seed {args.seed}\nfixtures {first['fixtures_sha256'][:12]} character "
-          f"{first['character_sha256'][:12]}\n{table(rows)}")
+          f"{first['character_sha256'][:12]}"
+          + (f" kernel {first['kernel_sha256'][:12]}" if "kernel_sha256" in first else "") + f"\n{table(rows)}")
 
 
 if __name__ == "__main__":

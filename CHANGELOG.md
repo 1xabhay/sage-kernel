@@ -14,6 +14,10 @@ and every protocol change is listed under **Protocol**.
 - `python3 -m evals.noise`: a written eval run K times against a model, one record of counts and metric
   values per run, and a report of each metric's mean, run-to-run spread, bootstrap 95% interval and minimum
   detectable difference. How to run and read it: [evals/README.md](evals/README.md).
+- `python3 -m evals.noise run memory`: a memory benchmark of 48 scripted multi-session cases (recall in and
+  across sessions, time, updates, abstention, voice), scored by code as write, read and false-memory rates
+  per ability, against the kernel of any checkout (`--kernel`); `memory_off` is its no-memory control and
+  `memory_gate` what a missed "said to Sage" mark costs. [evals/README.md](evals/README.md).
 
 ### Changed
 

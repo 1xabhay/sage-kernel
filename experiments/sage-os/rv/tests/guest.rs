@@ -13,14 +13,19 @@
 //! builds the one, has the other in its image, and sets both.
 
 mod common;
+// The core's simulator, for its histories. Its own tests come with it and run here again.
+#[path = "../../core/tests/sim.rs"]
+mod sim;
 
 use common::Io;
 use rv::{Halt, load_elf};
+use sage_core::{Fact, State};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The guest links at 0x10000 and holds its code, a 1 MiB arena and a 256 KiB stack.
 const MEMORY: usize = 2 << 20;
@@ -196,4 +201,55 @@ fn every_vector_runs_inside_the_machine() {
             most.steps, most.arena, most.stack
         );
     }
+}
+
+/// The simulator's histories, where the vectors are only ten. Every input of a seed's history
+/// goes to the core here and in the machine, with the journal so far, and after each input
+/// that caused facts every thinking turn has its prompt compiled: each answer must be the
+/// same bytes. `make test` runs the first 5 seeds, and `make histories` 100 or those asked for.
+#[test]
+fn seeded_histories_answer_the_same_inside_the_machine() {
+    let (elf, seeds) = (guest(), sim::seeds(5));
+    let (mut most, mut requests, mut instructions) = (Cost::default(), 0, 0);
+    let mut spent = Duration::ZERO;
+    for seed in seeds.clone() {
+        let history = sim::run(seed, &mut BTreeSet::new()).unwrap();
+        let (mut journal, mut state) = (Vec::<Fact>::new(), State::new(sim::policy()));
+        for (i, (now, input)) in history.iter().enumerate() {
+            let mut ask = |request: Value| {
+                let request = request.to_string();
+                let here = sage_core::call(request.as_bytes());
+                let started = Instant::now();
+                let (there, cost) = inside(&elf, &request);
+                spent += started.elapsed();
+                assert_eq!(there, here, "seed {seed} step {i}");
+                (most, requests, instructions) =
+                    (most.max(cost), requests + 1, instructions + cost.steps);
+                serde_json::from_str::<Value>(&here).unwrap()
+            };
+            let step = json!({"op": "step", "policy": sim::policy(), "journal": journal, "input": input, "now": now});
+            // A refusal has no facts.
+            let Some(facts) = ask(step).get_mut("facts").map(Value::take) else {
+                continue;
+            };
+            let facts: Vec<Fact> = serde_json::from_value(facts).unwrap();
+            if facts.is_empty() {
+                continue;
+            }
+            state = facts.iter().fold(state, |s, f| s.apply(f));
+            journal.extend(facts);
+            for turn in state.thinking() {
+                ask(json!({"op": "compile", "policy": sim::policy(), "journal": journal, "turn": turn, "persona": "You are Sage."}));
+            }
+        }
+    }
+    println!(
+        "{} histories, {requests} requests: {instructions} instructions in {spent:?}, {:.0} million a second; \
+         one request at most {} instructions, {} bytes of arena, {} bytes of stack",
+        seeds.count(),
+        instructions as f64 / spent.as_secs_f64() / 1e6,
+        most.steps,
+        most.arena,
+        most.stack
+    );
 }

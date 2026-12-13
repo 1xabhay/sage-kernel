@@ -15,6 +15,14 @@ and every protocol change is listed under **Protocol**.
   values per run, and a report of each metric's mean, run-to-run spread, bootstrap 95% interval and minimum
   detectable difference. How to run and read it: [evals/README.md](evals/README.md).
 
+### Changed
+
+- The voice's local text to speech times each streamed word by Pocket TTS's own attention to its
+  text instead of the word's share of a guessed sentence length: a word goes out with the 80 ms
+  frame it starts in (starts within 160 ms of the recogniser's for 85% of words, against 30%;
+  `bench/LEDGER.md`, "Voice word timings"). A sentence that cannot be aligned keeps the guess and
+  logs why once. One generation runs at a time, and the first audio waits for the second frame.
+
 ## [0.3.0] - 2026-11-23
 
 ### Added

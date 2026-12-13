@@ -6,26 +6,32 @@ stream of raw 16-bit little-endian mono PCM at 24 kHz. Here the body streams eac
 Pocket decodes it, so the first audio plays while the rest is synthesised.
 
 POST /dev/captioned_speech (Kokoro-FastAPI's path and shape) adds when each word is spoken, so
-an interrupted voice knows what was heard. Pocket times no words: each sentence's audio is shared
-among its words by their length (words_spoken). Streamed, it also comes frame by frame, so the
-words go out with a sentence's first frame, timed over how long the sentence should take.
+an interrupted voice knows what was heard. Streamed, it also comes frame by frame, and each word
+goes out with the frame it starts in: Pocket's attention to its text says which (Tap, align.py).
+A sentence that cannot be timed so, and the reply that is not streamed, share the sentence's audio
+among its words by their length (words_spoken).
 
 The voice is azelma (VCTK p303, CC BY 4.0) at temperature 0.6: the owner's choice, 2026-10-23.
 """
 import base64
+import collections
 import functools
 import json
+import logging
 import os
 import re
 import threading
 from contextlib import asynccontextmanager
 
+import align
 import numpy as np
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 RATE = 24000
+FRAME = 1920  # samples in one of Pocket's 80 ms frames
+VOICED_RMS = 0.01  # a frame louder than this is speech: the first word opens on the first one
 VOICE = "azelma"
 TEMPERATURE = 0.6  # Kyutai's evals preferred 0.3; the owner chose 0.6
 # How long azelma takes over a sentence, measured: about 0.9 s of pauses plus 21 letters a second.
@@ -33,7 +39,54 @@ PAUSE_S, LETTERS_PER_S = 0.9, 21
 # Only azelma: Kyutai's card gives its source and licence. cosette (Expresso) and jean (EARS) are
 # non-commercial; the rest are unverified. Check tts-voices' card before adding one.
 VOICES = (VOICE,)
+log = logging.getLogger("tts")
+logging.basicConfig(format="%(name)s: %(message)s")
 _model = None
+_tap = None
+# The tap is on the one shared model, so one generation at a time, captioned or plain.
+_generating = threading.Lock()
+
+
+class Tap:
+    """Each audio frame's attention to the text's tokens: the mean of align.HEADS, one row a frame.
+
+    Pocket's conditioner runs once per model step: with the text's ids when it is prompted, with
+    none at an audio frame. The rotary embedding every layer shares then runs once per layer, on
+    that step's new queries and keys alone, so the keys of the prompt step are exactly the
+    text's. A row is whole before its frame's audio comes out, and one more follows the last
+    frame (the step that stops makes no audio). Measured: bench/LEDGER.md, "Voice word timings".
+    """
+
+    def __init__(self, model):
+        """Register the two hooks, for as long as the model lives."""
+        self.keys, self.prompt, self.layer, self.heads = [], False, 0, []
+        self.start()
+        model.flow_lm.conditioner.register_forward_hook(self._text)
+        model.flow_lm.transformer.rope.register_forward_hook(self._rope)
+
+    def start(self):
+        """Forget the generation before: prompts is each prompted text's ids, rows the frames'."""
+        self.prompts, self.rows = [], collections.deque()
+
+    def _text(self, _module, args, _out):
+        ids = args[0][0].tolist()
+        self.prompt, self.layer, self.heads = bool(ids), 0, []
+        if ids:
+            self.prompts.append(ids)
+            self.keys = []
+
+    def _rope(self, _module, _args, out):
+        q, k = (np.asarray(x)[0] for x in out)  # (steps, heads, 64) each, after the rotation
+        layer, self.layer = self.layer, self.layer + 1
+        if self.prompt:
+            self.keys.append(k)
+        elif len(q) == 1 and layer < len(self.keys):
+            for head in (h for at, h in align.HEADS if at == layer):
+                scores = self.keys[layer][:, head] @ q[0, head] / q.shape[-1] ** 0.5
+                scores = np.exp(scores - scores.max())
+                self.heads.append(scores / scores.sum())
+                if len(self.heads) == len(align.HEADS):
+                    self.rows.append(np.mean(self.heads, axis=0))
 
 
 def fetch():
@@ -44,11 +97,14 @@ def fetch():
 
 
 def load():
-    """Load Pocket's English model at the owner's temperature."""
+    """Load Pocket's English model at the owner's temperature, tapped."""
+    global _tap
     from pocket_tts import TTSModel
 
     # int8 halves the time in the Colima image (real-time factor 0.68 to 0.47); natively, no gain.
-    return TTSModel.load_model(temp=TEMPERATURE, quantize=True)
+    model = TTSModel.load_model(temp=TEMPERATURE, quantize=True)
+    _tap = Tap(model)
+    return model
 
 
 @functools.cache
@@ -115,21 +171,63 @@ def pcm16(audio):
 
 
 def frames(text, voice):
-    """Pocket's audio frames for the text; a closed stream (the listener cut in) stops generating."""
+    """Pocket's audio frames for the text; a closed stream (the listener cut in) stops generating.
+
+    One generation at a time.
+    ponytail: a second request waits for the first to end (Pocket ran them side by side, each
+    slower). A lock per tap, and a model per lock, if two voices ever speak at once.
+    """
     stop = threading.Event()
-    try:
-        yield from _model.generate_audio_stream(state(voice), text, stop=stop)
-    finally:
-        stop.set()
+    with _generating:
+        _tap.start()
+        stream = _model.generate_audio_stream(state(voice), text, stop=stop)
+        try:
+            # Not yield from: a close must leave the stream open to drain.
+            for frame in stream:  # noqa: UP028
+                yield frame
+        finally:
+            stop.set()
+            for _ in stream:  # Pocket's own threads end here, before the next generation's rows
+                pass
+
+
+def token_words(words):
+    """For each token Pocket was prompted with, the index of the word it is part of.
+
+    Pocket says the text it prepared (first letter capital, an end mark added), so the tokens are
+    matched to their own decoded text and only the number of words to the sentence's.
+    """
+    tokenizer = _model.flow_lm.conditioner.tokenizer.tokenizer
+    ids = _tap.prompts[0]
+    said = tokenizer.decode(ids)
+    spans = align.word_spans([tokenizer.id_to_token(i) for i in ids], said)
+    if spans is None:
+        raise ValueError("the tokens do not spell the words")
+    if len(said.split()) != len(words):
+        raise ValueError("another number of words was prompted")
+    return spans
+
+
+def frame_scores(audio, spans):
+    """For each 80 ms frame of a chunk: its score for every word, and whether it is voiced."""
+    if len(_tap.prompts) != 1:  # over about 50 tokens Pocket splits a text and prompts each part
+        raise ValueError(f"{len(_tap.prompts)} prompts")
+    if len(audio) % FRAME:
+        raise ValueError("a chunk is not whole frames")
+    if len(_tap.rows) < len(audio) // FRAME:
+        raise ValueError("the score rows ran out")
+    return [(np.bincount(spans, _tap.rows.popleft()), np.sqrt((frame ** 2).mean()) > VOICED_RMS)
+            for frame in audio.reshape(-1, FRAME)]
 
 
 def words_spoken(sentence, seconds, offset):
     """[{word, start_time, end_time}] for each word of the sentence as written.
 
-    ponytail: Pocket times no words, so each word gets a share of the sentence's audio by its
-    length, trailing pause included: a long word or a number ("25") said faster or slower than its
-    letters is misplaced by up to a word or two. Forced alignment (or a timed fork of Pocket) if
-    interruptions show the wrong words heard."""
+    ponytail: the guess, for what the attention cannot time (streamed's fallback) and the reply
+    that is not streamed: each word gets a share of the sentence's audio by its length, trailing
+    pause included, so a long word or a number ("25") said faster or slower than its letters is
+    misplaced by up to a word or two. The aligner's own ends for the unstreamed reply if anything
+    comes to read them."""
     words = sentence.split()
     ends = np.cumsum([len(w) for w in words]) / sum(len(w) for w in words) * seconds
     starts = np.concatenate([[0.0], ends[:-1]])
@@ -152,14 +250,42 @@ def captioned_speech(req: CaptionedSpeech):
         yield audio, words_spoken(part, len(audio) / 2 / RATE, offset)
 
     def streamed(part, offset):
-        # ponytail: the sentence's length is a guess when its words go out: within a quarter for
-        # nine sayings in ten and never off by half (72 sayings, 2026-12-10; the voice is sampled,
-        # so one sentence said twice differs by a fifth); each next sentence starts from the real
-        # audio, so it never adds up. Send the words with the last frame instead if exact beats
-        # the 0.5-0.8 s it costs.
-        guess = PAUSE_S + len("".join(part.split())) / LETTERS_PER_S
-        for i, f in enumerate(frames(part, req.voice)):
-            yield pcm16(f), [] if i else words_spoken(part, guess, offset)
+        # Each word goes out with the chunk it starts in, where Pocket's attention opens it
+        # (align.py); its end is not known yet, so the chunk's end stands for it. A sentence
+        # that cannot be aligned says why, once, and the words not yet sent go out by the letters'
+        # guess as before, none earlier than the chunk they go with.
+        # ponytail: a chunk waits for the next one, so that the words the audio never reached
+        # (none in 376 measured) go out with the last: one frame's making (about 20 ms) later
+        # for the first audio. Send them on a line with no audio instead, once the voice is
+        # shown to take one.
+        words, spans, held, end, sent = part.split(), None, None, offset, 0
+        walker = align.Aligner(len(words))
+        guess = PAUSE_S + len("".join(words)) / LETTERS_PER_S
+
+        def stamps(events):
+            return [{"word": words[w], "start_time": round(offset + s, 3),
+                     "end_time": round(end, 3)} for kind, w, s in events if kind == "start"]
+
+        for f in frames(part, req.voice):
+            audio, at, now = f.numpy(), round(end, 3), []
+            end += len(audio) / RATE
+            if walker:
+                try:
+                    spans = spans or token_words(words)
+                    now = stamps([e for scores, voiced in frame_scores(audio, spans)
+                                  for e in walker.feed(scores, voiced)])
+                    sent += len(now)
+                except ValueError as why:  # numpy's too, of a row that does not fit the tokens
+                    log.warning("word timings: a sentence by the letters' guess (%s)", why)
+                    walker = None
+                    now = [{"word": w["word"], "start_time": max(w["start_time"], at),
+                            "end_time": max(w["end_time"], at)}
+                           for w in words_spoken(part, guess, offset)[sent:]]
+            if held:
+                yield held
+            held = pcm16(f), now
+        if held:
+            yield held[0], held[1] + (stamps(walker.finish(end - offset)) if walker else [])
 
     def chunks(each):
         offset = 0.0

@@ -43,7 +43,7 @@ test: IMAGE = $(TEST_IMAGE)
 test:
 	docker build -q -t $(TEST_IMAGE) --build-arg RUST_IMAGE=$(RUST_IMAGE) - < Dockerfile.test >/dev/null
 	$(call RUST,cargo test --locked -q -p sage-core --test order && $(GUEST_BUILD) && $(RV_TESTS_BUILD) && \
-	  SAGE_GUEST=$(GUEST_ELF) RV_TESTS=$(RV_TESTS) cargo test --locked)
+	  SAGE_GUEST=$(GUEST_ELF) SAGE_QEMU=qemu-riscv32 RV_TESTS=$(RV_TESTS) cargo test --locked)
 
 # The seeded simulator over the core alone (core/tests/sim.rs), which `make test` also runs.
 # SAGE_SIM_SEED=7 make sim runs one seed; SAGE_SIM_SEEDS=100000 make sim runs more.

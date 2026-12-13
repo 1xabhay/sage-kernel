@@ -1,6 +1,9 @@
 # The image `make test` runs in: the Rust image, and the references the rv machine is checked against.
 ARG RUST_IMAGE
 FROM $RUST_IMAGE
+# QEMU's user-mode emulator, the second opinion on what the guest answers (rv/tests/guest.rs).
+RUN apt-get update && apt-get install -y --no-install-recommends qemu-user=1:7.2+dfsg-7+deb12u18+b3 \
+    && rm -rf /var/lib/apt/lists/*
 # The official RISC-V instruction tests (BSD licence), as source at one commit of
 # riscv-software-src/riscv-tests. rv/tests/riscv-tests/build.sh assembles them on every run.
 ADD --checksum=sha256:eb66940032d48333296fbd8214082f2e29b3ec9a727f7d3b46a6b32cc36f4eb2 \

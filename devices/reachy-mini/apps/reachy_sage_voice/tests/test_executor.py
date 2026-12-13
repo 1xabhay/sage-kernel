@@ -1578,7 +1578,7 @@ def test_what_was_heard_says_no_face_and_that_the_direction_is_not_this_voice(ca
         executor = alive(FakeMini(), doa=voice_at(math.radians(120), False), tracking=True)
         executor.face = lambda: Face(False, True, None, 0.0)
         executor.attend()
-        await asyncio.sleep(0.1)
+        await until(lambda: heard_lines(caplog))  # not a fixed sleep: a loaded suite is slower
     with caplog.at_level(logging.INFO, logger="reachy_sage_voice.executor"):
         asyncio.run(main())
     assert heard_lines(caplog) == ["heard: DoA 120 deg (speech_detected=False), head +0 deg from "

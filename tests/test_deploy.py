@@ -313,6 +313,45 @@ def run(*args: str, **kw) -> subprocess.CompletedProcess:
     return subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False, **kw)
 
 
+def dependabot(ecosystem: str) -> str:
+    """The text of one entry of .github/dependabot.yml (stdlib only, no YAML parser)."""
+    text = (ROOT / ".github/dependabot.yml").read_text()
+    match = re.search(rf"(?ms)^  - package-ecosystem: {ecosystem}\n(.*?)(?=^  - |\Z)", text)
+    if match is None:
+        raise AssertionError(f"dependabot.yml has no {ecosystem} entry")
+    return match.group(1)
+
+
+@unittest.skipUnless((ROOT / ".github").exists(), "checks the source tree; not in the image")
+class DependabotTests(unittest.TestCase):
+    """One advisory opens one pull request, and none proposes what is pinned on purpose."""
+
+    def test_the_uv_entry_lists_every_folder_that_holds_a_lockfile(self):
+        locks = run("git", "ls-files", "-co", "--exclude-standard", "uv.lock", "*/uv.lock")
+        holders = sorted("/" + str(Path(lock).parent) for lock in locks.stdout.split())
+        self.assertIn("/devices/reachy-mini", holders)
+        listed = re.search(r"(?m)^    directories:\n((?:      - .*\n)+)", dependabot("uv"))
+        self.assertIsNotNone(listed, "the uv entry has no directories list")
+        self.assertEqual(sorted(re.findall(r"- (\S+)", listed[1])), holders)
+
+    def test_uv_opens_security_updates_only_and_all_of_them_in_one_pull_request(self):
+        uv = dependabot("uv")
+        self.assertRegex(uv, r"(?m)^    open-pull-requests-limit: 0$")
+        self.assertRegex(
+            uv,
+            r"(?m)^    groups:\n      [\w-]+:\n        applies-to: security-updates\n"
+            r'        patterns: \["\*"\]$',
+        )
+
+    def test_docker_never_proposes_another_python_minor_or_major(self):
+        self.assertRegex((ROOT / "Dockerfile").read_text(), r"(?m)^FROM python:3\.12")
+        self.assertRegex(
+            dependabot("docker"),
+            r"(?m)^    ignore:\n      - dependency-name: python\n        update-types:"
+            r' \["version-update:semver-major", "version-update:semver-minor"\]$',
+        )
+
+
 @unittest.skipUnless((ROOT / "Makefile").exists(), "checks the source tree; the image ships without it")
 class ReleaseTests(unittest.TestCase):
     """One image per commit: built from git archive of a clean HEAD, tested, then deployed unchanged."""

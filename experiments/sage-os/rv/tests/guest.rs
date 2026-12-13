@@ -6,14 +6,20 @@
 //! one at a time with the journal so far, as a browser page would send them, and every turn
 //! a step leaves thinking has its prompt compiled.
 //!
-//! `SAGE_GUEST` is the guest's ELF file; `make test` builds it and sets the path.
+//! QEMU is the second opinion: `qemu-riscv32` runs the same file on the same requests, and
+//! its output and exit status must be this machine's.
+//!
+//! `SAGE_GUEST` is the guest's ELF file and `SAGE_QEMU` the qemu-riscv32 to run; `make test`
+//! builds the one, has the other in its image, and sets both.
 
 mod common;
 
 use common::Io;
 use rv::{Halt, load_elf};
 use serde_json::{Value, json};
+use std::io::Write;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 /// The guest links at 0x10000 and holds its code, a 1 MiB arena and a 256 KiB stack.
 const MEMORY: usize = 2 << 20;
@@ -65,7 +71,26 @@ fn inside(elf: &[u8], request: &str) -> (String, Cost) {
     (answer, cost)
 }
 
-/// Runs a vector's steps through the core here and in the machine. The dearest run's cost.
+/// QEMU's exit status and output for the guest on `request`.
+fn qemu(request: &str) -> (i32, String) {
+    let qemu = std::env::var("SAGE_QEMU").expect("SAGE_QEMU: run through `make test`");
+    let mut child = Command::new(qemu)
+        .arg(std::env::var("SAGE_GUEST").unwrap())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    // A guest that gives up before the end of its input closes the pipe: not an error here.
+    let _ = child.stdin.take().unwrap().write_all(request.as_bytes());
+    let out = child.wait_with_output().unwrap();
+    (
+        out.status.code().expect("an exit status, not a signal"),
+        String::from_utf8(out.stdout).unwrap(),
+    )
+}
+
+/// Runs a vector's steps through the core here, in the machine and under QEMU. The dearest run's cost.
 fn same_bytes(elf: &[u8], name: &str) -> Cost {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vectors")
@@ -78,6 +103,7 @@ fn same_bytes(elf: &[u8], name: &str) -> Cost {
         let here = sage_core::call(request.as_bytes());
         let (there, cost) = inside(elf, &request);
         assert_eq!(there, here, "{at}");
+        assert_eq!(qemu(&request), (0, there), "{at}, under QEMU");
         if cost.steps > most.steps {
             most = cost;
         }
@@ -120,9 +146,12 @@ fn vector_01_runs_inside_the_machine() {
 fn a_bad_request_is_refused_and_one_too_big_for_the_arena_exits_with_1() {
     let elf = guest();
     assert_eq!(inside(&elf, "nonsense").0, sage_core::call(b"nonsense"));
+    assert_eq!(qemu("nonsense"), (0, sage_core::call(b"nonsense")));
     // The panic handler: no answer, and a status that is not 0.
-    let (halt, answer, _) = ran(&elf, &" ".repeat(2 << 20));
+    let big = " ".repeat(2 << 20);
+    let (halt, answer, _) = ran(&elf, &big);
     assert_eq!((halt, answer.as_str()), (Halt::Exit(1), ""));
+    assert_eq!(qemu(&big), (1, String::new()));
 }
 
 #[test]

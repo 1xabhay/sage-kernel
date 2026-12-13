@@ -182,5 +182,60 @@ class AdapterTests(unittest.TestCase):
         self.assertFalse(bench.marked(CASES["a fact that may be misheard"]))  # confidence is in every kernel's input
 
 
+class Faked(unittest.TestCase):
+    def fake(self, answer) -> str:
+        fake = FakeOllama(answer)
+        self.addCleanup(fake.close)
+        patched = mock.patch.multiple(live, URL=fake.url, MODEL="qwen3:fake")
+        patched.start()
+        self.addCleanup(patched.stop)
+        return fake.url
+
+
+class ClockTests(Faked):
+    def test_the_kernel_s_clock_is_where_the_harness_set_it_and_never_goes_back(self):
+        self.fake(model([]))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        bench.Kernel.clock, bench.Kernel.said = str(Path(folder.name) / "clock"), 0
+        Path(bench.Kernel.clock).write_text("0")
+        bench.Kernel.start(ROOT, str(Path(folder.name) / "state"))
+        self.addCleanup(bench.Kernel.stop)
+        monday = datetime.datetime(2027, 3, 1, 9, tzinfo=datetime.UTC).timestamp()
+        for at in (monday, monday + 86400, monday):  # the last one asks for the past
+            bench.Kernel.set(at)
+            self.assertTrue(bench.Kernel.say("The kettle takes ages to boil these days."))
+        with sqlite3.connect(Path(folder.name) / "state" / "kernel.sqlite3") as journal:
+            heard = [at - monday for (at,) in journal.execute("SELECT at FROM journal WHERE kind = 'submitted'")]
+        self.assertEqual(len(heard), 3)
+        self.assertTrue(0 <= heard[0] < 60 and 86400 <= heard[1] < 86460 and heard[1] < heard[2] < 86460, heard)
+
+
+class ReplayTests(Faked):
+    def test_a_model_that_remembers_reads_and_writes_everything_and_invents_nothing(self):
+        self.fake(model(SOME))
+        got = rates([bench.score(done) for done in bench.replay(SOME)])
+        self.assertEqual({metric: value for metric, value in got.items() if "/" not in metric},
+                         {"applicable": 6 / 7, "write": 1, "read": 1, "false": 0})  # this kernel has no marks
+        self.assertEqual({got[f"read/{ability}"] for ability in bench.ABILITIES}, {1})
+
+    def test_a_model_that_remembers_nothing_only_passes_abstention(self):
+        self.fake(model(SOME, remembers=False))
+        got = rates([bench.score(done) for done in bench.replay(SOME)])
+        self.assertEqual((got["write"], got["false"], got["read/abstention"]), (0, 0, 1))
+        self.assertEqual({got[f"read/{ability}"] for ability in bench.ABILITIES if ability != "abstention"}, {0})
+
+    def test_a_model_that_invents_fails_abstention(self):
+        self.fake(model(SOME, invents=True))
+        got = rates([bench.score(done) for done in bench.replay(SOME)])
+        self.assertEqual((got["read/abstention"], got["false/abstention"], got["false/update"]), (0, 1, 1))
+
+    def test_the_control_takes_the_memory_away_from_a_model_that_remembers(self):
+        some = [SOME[0], SOME[3]]
+        self.fake(model(some))
+        got = rates([bench.score(done) for done in bench.replay(some, off=True)])
+        self.assertEqual((got["write"], got["read"], got["false"]), (0, 0, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

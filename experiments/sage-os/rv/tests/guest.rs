@@ -20,17 +20,34 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Instant;
 
 /// The guest links at 0x10000 and holds its code, a 1 MiB arena and a 256 KiB stack.
 const MEMORY: usize = 2 << 20;
 /// The dearest request in the vectors takes about 620,000 instructions.
 const LIMIT: u64 = 100_000_000;
 
-/// What one run cost: instructions, and bytes of the guest's arena (it leaves them in a1).
+/// The guest's stack, `STACK` in guest/src/main.rs.
+const STACK: usize = 256 << 10;
+
+/// What one run cost: instructions, bytes of the guest's arena (it leaves them in a1), and
+/// bytes of its stack.
 #[derive(Default, Clone, Copy)]
 struct Cost {
     steps: u64,
     arena: u32,
+    stack: usize,
+}
+
+impl Cost {
+    /// The most of each over two runs.
+    fn max(self, other: Cost) -> Cost {
+        Cost {
+            steps: self.steps.max(other.steps),
+            arena: self.arena.max(other.arena),
+            stack: self.stack.max(other.stack),
+        }
+    }
 }
 
 fn guest() -> Vec<u8> {
@@ -45,6 +62,13 @@ fn ran(elf: &[u8], request: &str) -> (Halt, String, Cost) {
         input: request.into(),
         output: vec![],
     };
+    // `_start` sets the stack pointer and jumps to main, so at its JAL the stack is the
+    // `STACK` bytes below sp. They are filled here, and those a run leaves alone it never used.
+    while m.mem[m.pc as usize] & 0x7f != 0x6f {
+        m.step(&mut io).unwrap();
+    }
+    let stack = m.regs[2] as usize - STACK..m.regs[2] as usize;
+    m.mem[stack.clone()].fill(0xa5);
     let mut steps = 0;
     let stop = loop {
         steps += 1;
@@ -56,12 +80,13 @@ fn ran(elf: &[u8], request: &str) -> (Halt, String, Cost) {
     let Ok(Some(halt)) = stop else {
         panic!("{stop:?} at pc {:#x} after {steps} instructions", m.pc);
     };
-    let arena = m.regs[11];
-    (
-        halt,
-        String::from_utf8(io.output).unwrap(),
-        Cost { steps, arena },
-    )
+    let unused = m.mem[stack].iter().take_while(|b| **b == 0xa5).count();
+    let cost = Cost {
+        steps,
+        arena: m.regs[11],
+        stack: STACK - unused,
+    };
+    (halt, String::from_utf8(io.output).unwrap(), cost)
 }
 
 /// The guest's answer to `request`.
@@ -90,7 +115,7 @@ fn qemu(request: &str) -> (i32, String) {
     )
 }
 
-/// Runs a vector's steps through the core here, in the machine and under QEMU. The dearest run's cost.
+/// Runs a vector's steps through the core here, in the machine and under QEMU. The most a run cost.
 fn same_bytes(elf: &[u8], name: &str) -> Cost {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vectors")
@@ -104,9 +129,7 @@ fn same_bytes(elf: &[u8], name: &str) -> Cost {
         let (there, cost) = inside(elf, &request);
         assert_eq!(there, here, "{at}");
         assert_eq!(qemu(&request), (0, there), "{at}, under QEMU");
-        if cost.steps > most.steps {
-            most = cost;
-        }
+        most = most.max(cost);
         serde_json::from_str::<Value>(&here).unwrap()
     };
     for (i, s) in case["steps"].as_array().unwrap().iter().enumerate() {
@@ -131,14 +154,15 @@ fn same_bytes(elf: &[u8], name: &str) -> Cost {
 #[test]
 fn vector_01_runs_inside_the_machine() {
     let elf = guest();
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let most = same_bytes(&elf, "01-turn.json");
     println!(
-        "guest: {} bytes; vector 01 in {:?}; its dearest request: {} instructions, {} bytes of arena",
+        "guest: {} bytes; vector 01 in {:?}; a request at most: {} instructions, {} bytes of arena, {} of stack",
         elf.len(),
         started.elapsed(),
         most.steps,
-        most.arena
+        most.arena,
+        most.stack
     );
 }
 
@@ -168,8 +192,8 @@ fn every_vector_runs_inside_the_machine() {
     for name in names {
         let most = same_bytes(&elf, &name);
         println!(
-            "{name}: at most {} instructions, {} bytes of arena",
-            most.steps, most.arena
+            "{name}: at most {} instructions, {} bytes of arena, {} of stack",
+            most.steps, most.arena, most.stack
         );
     }
 }

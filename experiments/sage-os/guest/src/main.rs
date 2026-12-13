@@ -21,7 +21,9 @@ mod bare {
     use core::arch::{asm, naked_asm};
     use core::ptr::addr_of_mut;
 
-    /// Not measured: far more than the vectors need, and an overrun is not caught.
+    /// Measured (rv/tests/guest.rs fills it and counts what a run leaves alone): no request of
+    /// the vectors or of the simulator's histories used more than 9,688 bytes, so this is
+    /// about 27 times that. An overrun is not caught.
     const STACK: usize = 256 << 10;
     /// Nothing is ever freed, so this bounds what one request may allocate in all. Measured
     /// over the ten vectors (rv/tests/guest.rs): the dearest request, 09-summary's last

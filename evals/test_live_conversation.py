@@ -77,6 +77,8 @@ def content(reply: str) -> list[str]:
 
 class Session:
     """A throwaway kernel (fresh temp state, random port) that replays lines as the robot sent them."""
+    # What is started, where, and with what more in its environment: this checkout's kernel, unless a subclass says.
+    root, command, extra = ROOT, (sys.executable, "-m", "sage"), {}
 
     @classmethod
     def boot(cls, manifest, state=None) -> int:
@@ -86,8 +88,8 @@ class Session:
             cls.port = probe.getsockname()[1]
         cls.state = state or tempfile.mkdtemp()
         env = {**os.environ, "SAGE_STATE_DIR": cls.state, "SAGE_DEVICE_PORT": str(cls.port),
-               "SAGE_DEVICES": f"reachy={TOKEN}", "SAGE_MODEL_URL": URL, "SAGE_MODEL": MODEL}
-        cls.kernel = subprocess.Popen([sys.executable, "-m", "sage"], cwd=ROOT, env=env, stderr=subprocess.DEVNULL)
+               "SAGE_DEVICES": f"reachy={TOKEN}", "SAGE_MODEL_URL": URL, "SAGE_MODEL": MODEL, **cls.extra}
+        cls.kernel = subprocess.Popen(cls.command, cwd=cls.root, env=env, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 10
         while cls.call("GET", "/v1/effects")[0] == 0 and time.monotonic() < deadline:  # 0: nothing listens yet
             time.sleep(0.05)
@@ -124,9 +126,10 @@ class Session:
                 "diverged": False}
 
     @classmethod
-    def call(cls, method, path, body=None):
+    def call(cls, method, path, body=None, marks=None):
         data = json.dumps(body).encode() if body is not None else None
-        headers = {"Authorization": f"Bearer {TOKEN}", **({"Content-Type": "application/json"} if data else {})}
+        headers = {"Authorization": f"Bearer {TOKEN}", **({"Content-Type": "application/json"} if data else {}),
+                   **(marks or {})}
         try:
             with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{cls.port}{path}", data, headers,
                                                                method=method), timeout=40) as response:
@@ -137,9 +140,11 @@ class Session:
             return 0, None
 
     @classmethod
-    def turn(cls, turn_id, line, since, interrupt=False):
+    def turn(cls, turn_id, line, since, interrupt=False, input=None, marks=None):
+        """`input`: the body's `input` for the line; `marks`: the headers the body marks it with (PROTOCOL.md)."""
         start, first, offset, reply, emote, streamed, calls = time.monotonic(), None, 0, None, None, "", {}
-        cls.call("POST", "/v1/events", {"kind": "submitted", "turn_id": turn_id, "text": line})
+        cls.call("POST", "/v1/events", {"kind": "submitted", "turn_id": turn_id, "text": line,
+                                        **({"input": input} if input else {})}, marks)
         while reply is None and time.monotonic() - start < 30:
             body = cls.call("GET", f"/v1/effects?since={since}&wait=5&offset={offset}")[1]
             for effect in body["effects"]:

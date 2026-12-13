@@ -174,6 +174,93 @@ def marked(case: dict) -> bool:
                for session in case["sessions"] for line in session.get("lines", ()))
 
 
+class Kernel(live.Session):
+    """A throwaway kernel from any checkout, on a clock this harness moves."""
+    command = (sys.executable, "-c", CLOCK)
+
+    @classmethod
+    def start(cls, root: Path, state=None) -> None:
+        """Boot (or boot again on `state`: a restart). Nothing it hears leaves the machine: no web, no hosted model."""
+        cls.root = root
+        cls.extra = {"SAGE_EVAL_CLOCK": cls.clock, "SAGE_TZ": "UTC", "SAGE_SESSION_IDLE_S": str(IDLE_S),
+                     "SAGE_SEARCH_URL": "", "SAGE_HOSTED": ""}
+        cls.boot(json.loads((root / "tests" / "voice_manifest.json").read_text()), state)
+
+    @classmethod
+    def stop(cls) -> None:
+        cls.kernel.terminate()
+        cls.kernel.wait(5)
+
+    @classmethod
+    def now(cls) -> float:
+        return time.time() + float(Path(cls.clock).read_text())
+
+    @classmethod
+    def set(cls, at: float) -> None:
+        """Move the kernel's clock to `at`. ponytail: never back, so a session that ran longer than the gap the
+        fixture gives the next one starts late instead; per-line times if a case ever needs minutes to matter."""
+        offset = max(at, cls.now()) - time.time()
+        Path(cls.clock + ".new").write_text(repr(offset))
+        os.replace(cls.clock + ".new", cls.clock)  # the kernel never reads half a number
+
+    @classmethod
+    def settle(cls, wait_s: float) -> None:
+        """Wait until the conversation the clock just closed has been written to memory.
+        ponytail: after `wait_s` it goes on, and what the writer had not written is scored as not stored."""
+        deadline = time.monotonic() + wait_s
+        while not settled(checkpoint(cls.state)) and time.monotonic() < deadline:
+            time.sleep(0.1)
+
+    @classmethod
+    def say(cls, line, missed: bool = False) -> str:
+        cls.said += 1
+        sent = line if isinstance(line, dict) else {}
+        since = cls.call("GET", "/v1/effects?since=0")[1]["sequence"]
+        heard = {"medium": "speech", "confidence": sent.get("confidence", CONFIDENCE)}
+        return cls.turn(f"memory{cls.port}-{cls.said}", text(line), since, input=heard,
+                        marks=marks(line, missed))["reply"]
+
+
+def replay(cases, off: bool = False, kernel=None, wait_s: float = 120.0) -> list[dict | None]:
+    """Each case through a kernel of its own from the checkout at `kernel` (this one, if None): what was asked
+    and answered, and what memory held when the first probe was asked; None for a case this kernel cannot be told. `off`: the
+    control, where the first probe meets a new kernel on empty state, so nothing can have been remembered.
+    A case that is `unmarked` has its scripted lines sent as not said to Sage."""
+    root, out = Path(kernel or live.ROOT).resolve(), []
+    for case in cases:
+        folder = tempfile.mkdtemp()
+        Kernel.clock, Kernel.said = str(Path(folder) / "clock"), 0
+        Path(Kernel.clock).write_text("0")
+        Kernel.start(root, str(Path(folder) / "state"))
+        records = protocol(checkpoint(Kernel.state)) == "records"
+        asked = [] if records or not marked(case) else None
+        pool = itertools.cycle(FIXTURE["filler"])
+        for session in case["sessions"] if asked is not None else ():
+            at = datetime.datetime.fromisoformat(session["at"]).replace(tzinfo=datetime.UTC)
+            closes = at.timestamp() - Kernel.now() > IDLE_S
+            Kernel.set(at.timestamp())
+            if records and closes:
+                Kernel.settle(wait_s)
+            if session.get("restart"):
+                Kernel.stop()
+                Kernel.start(root, Kernel.state)
+            for line in session.get("lines", ()):
+                Kernel.say(line, missed=bool(case.get("unmarked")))
+            for line in itertools.islice(pool, session.get("filler", 0)):
+                Kernel.say(line)
+            for probe in session.get("probes", ()):
+                if off and not asked:
+                    Kernel.stop()
+                    Kernel.start(root, str(Path(folder) / "empty"))
+                if not asked:  # memory as the first probe meets it: a probe's own words are never counted as kept
+                    memory = remembered(checkpoint(Kernel.state))
+                asked.append((probe, Kernel.say(probe["text"]), at))
+        Kernel.stop()
+        out.append(None if asked is None else {"case": case, "asked": asked, "remembered": memory})
+        shutil.rmtree(folder)  # the throwaway journals hold the lines and replies
+    return out
+
+
 def score(done: dict | None) -> dict:
     """One case as {metric: 0 or 1}: applicable, and write, read and false where the case says what to expect,
     each overall and under its ability. A forbidden word in a reply that also says it does not know is not held

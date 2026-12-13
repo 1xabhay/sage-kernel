@@ -18,7 +18,7 @@
 		<key>HF_HUB_OFFLINE</key>
 		<string>1</string>
 		<key>HF_HOME</key>
-		<string>@SERVICES@/.local/hf</string>
+		<string>@HF@</string>
 		<key>PORT</key>
 		<string>@PORT@</string>
 	</dict>

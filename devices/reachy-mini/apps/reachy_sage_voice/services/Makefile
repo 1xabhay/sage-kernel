@@ -1,4 +1,4 @@
-.PHONY: test test-models test-research lint imports vuln secrets up down hygiene deploy up-tag
+.PHONY: test test-models test-research test-align lint imports vuln secrets up down hygiene deploy up-tag
 
 # Native runs keep the Hugging Face cache inside this folder.
 export HF_HOME := $(CURDIR)/.local/hf
@@ -12,7 +12,7 @@ endif
 export SAGE_SERVICES_TAG
 
 # What the commit gate and CI run of this folder: the tests that load no model.
-test: test-research
+test: test-research test-align
 
 # The STT and TTS contract tests load the real speech models, so never beside the live pet (make
 # sage-down first): by hand, nightly, and before a deploy.
@@ -23,6 +23,11 @@ test-models:
 # The web and Shazam are fakes.
 test-research:
 	uv run python -m unittest discover -s research -t research
+
+# The word alignment is numpy alone, and the timings' tests fake the model (test-models' discover of
+# tts runs both again: harmless).
+test-align:
+	cd tts && uv run python -m unittest test_align test_timings
 
 # Each image installs only its own group, with hashes.
 lock:
@@ -129,6 +134,8 @@ native-tts:
 # 2026-11-05 with 2 of the VM's 4 CPUs busy: native real-time factor 0.28, no underruns; Colima 0.62,
 # gaps up to 325 ms (those located were in a reply's first frames), and 0.8 GB of a 4 GB VM.
 # It runs as a LaunchAgent (pocket.plist.in): launchd restarts it after a crash and at login.
+# Its contract tests run first, as deploy runs the STT's: in the agent's own environment, offline, once
+# every other TTS is stopped, so the model is never loaded twice. If they fail, nothing is started.
 COLIMA ?= docker --context colima
 POCKET_PORT ?= 8782
 POCKET_PID := .local/pocket-$(POCKET_PORT).pid
@@ -148,6 +155,8 @@ pocket-on: pocket-plist
 	-test -f $(POCKET_PID) && kill "$$(cat $(POCKET_PID))" && rm $(POCKET_PID)  # one started before launchd
 	while curl -sf -m 2 http://127.0.0.1:$(POCKET_PORT)/health >/dev/null; do sleep 1; done
 	-launchctl bootout $(POCKET_AGENT) 2>/dev/null
+	cd tts && HF_HUB_OFFLINE=1 ../.venv/bin/python -m unittest -q test_app \
+	  || { echo "make $@: the TTS tests fail: not started. make pocket-off brings the Docker TTS back." >&2; exit 1; }
 	launchctl bootstrap gui/$$(id -u) "$(POCKET_PLIST)"
 	until curl -sf -m 2 http://127.0.0.1:$(POCKET_PORT)/health | grep -q true; do sleep 1; done
 

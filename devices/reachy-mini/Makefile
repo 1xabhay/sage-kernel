@@ -34,7 +34,7 @@ test-all: test
 	for app in $(APPS); do $(MAKE) -C $$app test || exit 1; done
 	$(MAKE) -C $(VOICE) integration
 	$(MAKE) -C $(VOICE)/robot test
-	$(MAKE) -C $(VOICE)/services test-research
+	$(MAKE) -C $(VOICE)/services test
 
 hygiene-all: hygiene
 	for app in $(APPS); do $(MAKE) -C $$app hygiene || exit 1; done

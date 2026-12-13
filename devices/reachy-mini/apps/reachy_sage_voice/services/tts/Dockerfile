@@ -7,7 +7,7 @@ COPY requirements.lock ./
 # torch's CPU build lives on its own index (requirements.lock pins it by hash).
 RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes \
     --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.lock
-COPY app.py ./
+COPY app.py align.py ./
 RUN python -c "import app; app.fetch()"
 ENV HF_HUB_OFFLINE=1 HOME=/tmp
 COPY test_app.py ./

@@ -43,7 +43,7 @@ class LaneTests(unittest.TestCase):
         have = {path.parent.name for path in nightly.SERVICES.glob("*/test_*.py")}
         self.assertEqual(have - suites("test-research") - suites("test-models"), set())
         self.assertLessEqual({"stt", "tts"}, suites("test-models"))  # they load the speech models
-        self.assertRegex((nightly.SERVICES / "Makefile").read_text(), r"(?m)^test: test-research$")
+        self.assertRegex((nightly.SERVICES / "Makefile").read_text(), r"(?m)^test: test-research test-align$")  # neither loads a model
 
     def test_the_agent_runs_the_whole_models_target_so_a_suite_added_to_it_is_covered(self):
         self.assertEqual(nightly.TESTS, ["make", "-C", str(nightly.SERVICES), "test-models"])

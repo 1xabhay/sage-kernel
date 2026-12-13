@@ -1,0 +1,9 @@
+# The image `make test` runs in: the Rust image, and the references the rv machine is checked against.
+ARG RUST_IMAGE
+FROM $RUST_IMAGE
+# The official RISC-V instruction tests (BSD licence), as source at one commit of
+# riscv-software-src/riscv-tests. rv/tests/riscv-tests/build.sh assembles them on every run.
+ADD --checksum=sha256:eb66940032d48333296fbd8214082f2e29b3ec9a727f7d3b46a6b32cc36f4eb2 \
+    https://github.com/riscv-software-src/riscv-tests/archive/61d7d4863db26c864aeeb84c8381b614b762085e.tar.gz \
+    /riscv-tests.tar.gz
+RUN mkdir /riscv-tests && tar -xzf /riscv-tests.tar.gz -C /riscv-tests --strip-components=1

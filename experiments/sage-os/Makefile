@@ -8,6 +8,12 @@ GUEST_TARGET := riscv32im-unknown-none-elf
 GUEST_ELF := /target/$(GUEST_TARGET)/guest/sage-guest
 GUEST_BUILD := rustup target add $(GUEST_TARGET) >/dev/null 2>&1 && \
 	cargo build --locked -q -p sage-guest --target $(GUEST_TARGET) --profile guest
+# The official instruction tests rv must pass (rv/tests/official.rs), built in the test image.
+RV_TESTS := /target/riscv-tests
+RV_TESTS_BUILD := sh rv/tests/riscv-tests/build.sh /riscv-tests $(RV_TESTS)
+# `make test` runs in this image: the Rust image and what rv is checked against (Dockerfile.test).
+TEST_IMAGE := sage-os-test
+IMAGE = $(RUST_IMAGE)
 OSV_IMAGE := ghcr.io/google/osv-scanner:v2.2.3@sha256:fca9be4446310094be881b63f6862879282647f121ad3326e91dd90afbf8ef50
 # One build cache per worktree, so parallel builds never wait on each other.
 TARGET_VOLUME ?= sage-os-target-$(notdir $(CURDIR))
@@ -29,13 +35,15 @@ down:
 # $(1) runs in /src; $(2) overrides what is streamed in (default $(SOURCES)).
 RUST = COPYFILE_DISABLE=1 tar --no-xattrs -c $(wildcard $(or $(2),$(SOURCES))) | docker run --rm -i \
 	-v sage-os-cargo:/usr/local/cargo/registry -v $(TARGET_VOLUME):/target -e CARGO_TARGET_DIR=/target \
-	$(RUST_IMAGE) sh -c 'mkdir /src && cd /src && tar -x && $(1)'
+	$(IMAGE) sh -c 'mkdir /src && cd /src && tar -x && $(1)'
 
 # Unit tests and the golden vectors. First the core built alone, where serde_json sorts object keys
 # (the workspace build keeps their order, for the binary): its bytes must be the same both ways.
+test: IMAGE = $(TEST_IMAGE)
 test:
-	$(call RUST,cargo test --locked -q -p sage-core --test order && $(GUEST_BUILD) && \
-	  SAGE_GUEST=$(GUEST_ELF) cargo test --locked)
+	docker build -q -t $(TEST_IMAGE) --build-arg RUST_IMAGE=$(RUST_IMAGE) - < Dockerfile.test >/dev/null
+	$(call RUST,cargo test --locked -q -p sage-core --test order && $(GUEST_BUILD) && $(RV_TESTS_BUILD) && \
+	  SAGE_GUEST=$(GUEST_ELF) RV_TESTS=$(RV_TESTS) cargo test --locked)
 
 # The seeded simulator over the core alone (core/tests/sim.rs), which `make test` also runs.
 # SAGE_SIM_SEED=7 make sim runs one seed; SAGE_SIM_SEEDS=100000 make sim runs more.

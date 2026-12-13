@@ -237,5 +237,65 @@ class ReplayTests(Faked):
         self.assertEqual((got["write"], got["read"], got["false"]), (0, 0, 0))
 
 
+class NoiseTests(Faked):
+    def test_memory_runs_write_records_of_rates_and_no_text(self):
+        some = [CASES["a pet's name"], CASES["a sister never mentioned"], CASES["half of a phone call"]]
+        url = self.fake(model(some))
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        out = Path(directory.name) / "memory.jsonl"
+        with mock.patch.dict(bench.FIXTURE, {"cases": some}), contextlib.redirect_stderr(io.StringIO()):
+            noise.run("memory", 2, url, "qwen3:fake", out)
+            noise.run("memory_off", 1, url, "qwen3:fake", out.with_name("off.jsonl"), kernel=ROOT)
+        records = [json.loads(line) for line in out.read_text().splitlines()]
+        off, = (json.loads(line) for line in out.with_name("off.jsonl").read_text().splitlines())
+        self.assertEqual([(r["eval"], r["run"], r["cases"]) for r in records], [("memory", 0, 3), ("memory", 1, 3)])
+        self.assertNotIn("kernel_sha256", records[0])
+        self.assertEqual(off["kernel_sha256"], noise.sources(ROOT))
+        self.assertRegex(off["kernel_sha256"], r"^[0-9a-f]{64}$")
+        self.assertNotEqual(off["fixtures_sha256"], records[0]["fixtures_sha256"])  # the control is another eval
+        metrics = records[0]["metrics"]
+        self.assertEqual(metrics["applicable"], {"value": 2 / 3, "cases": [1.0, 1.0, 0.0]})
+        self.assertEqual(metrics["read/single_session"], {"value": 1.0, "cases": [1.0, None, None]})
+        self.assertEqual((metrics["write"]["value"], metrics["read"]["value"], metrics["false"]["value"]), (1, 1, 0))
+        self.assertEqual((off["metrics"]["write"]["value"], off["metrics"]["read/single_session"]["value"],
+                          off["metrics"]["read/abstention"]["value"]), (0, 0, 1))
+        rows = {row["metric"]: row for row in noise.report(records)}
+        self.assertEqual((rows["read"]["mean"], rows["read"]["cases"], rows["applicable"]["cases"]), (1, 2, 3))
+        written = (out.read_text() + out.with_name("off.jsonl").read_text()).lower()
+        for said in ("pumpernickel", "corwin", "kettle", "what is my cat called", UNSURE.lower(), str(ROOT).lower()):
+            with self.subTest(said=said):
+                self.assertNotIn(said, written)
+
+    def test_the_gate_cases_run_marked_and_unmarked_and_are_not_applicable_without_marks(self):
+        both = bench.gate()
+        half = len(both) // 2
+        self.assertGreaterEqual(half, 8)
+        self.assertEqual({"multi_session", "update"}, {case["ability"] for case in both})
+        self.assertEqual([case["name"] for case in both[:half]], [case["name"] for case in both[half:]])
+        self.assertEqual([bench.marked(case) for case in both], [False] * half + [True] * half)
+        done = {"case": both[half], "asked": [(both[half]["sessions"][-1]["probes"][0], "Linnea.", None)],
+                "remembered": []}
+        self.assertEqual(bench.gate_score(done), {"applicable": True, "write/unmarked": False, "read/unmarked": True})
+        self.assertEqual(bench.gate_score({**done, "case": both[0]})["read/marked"], True)
+        url = self.fake(model(both[:1]))  # this kernel has no marks: the unmarked half is never said to it
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        out = Path(directory.name) / "gate.jsonl"
+        with mock.patch.object(bench, "gate", lambda: [both[0], both[half]]), contextlib.redirect_stderr(io.StringIO()):
+            noise.run("memory_gate", 1, url, "qwen3:fake", out)
+        self.assertEqual(json.loads(out.read_text())["metrics"],
+                         {"applicable": {"value": 0.5, "cases": [1.0, 0.0]},
+                          "read/marked": {"value": 1.0, "cases": [1.0, None]},
+                          "write/marked": {"value": 1.0, "cases": [1.0, None]}})
+
+    def test_records_of_two_kernels_are_never_mixed_in_one_report(self):
+        one = {"eval": "memory", "model": "fake", "temperature": 0.7, "fixtures_sha256": "f" * 64,
+               "character_sha256": "c" * 64, "metrics": {"read": {"value": 1.0, "cases": [1.0]}}}
+        with self.assertRaisesRegex(ValueError, "kernel_sha256"):
+            noise.report([one, {**one, "kernel_sha256": "a" * 64}])
+        self.assertEqual(len(noise.report([{**one, "kernel_sha256": "a" * 64}] * 2)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

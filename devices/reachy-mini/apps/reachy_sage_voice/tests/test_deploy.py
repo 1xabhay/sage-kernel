@@ -218,7 +218,8 @@ def test_until_the_shared_cache_exists_the_checkouts_own_is_used(tmp_path):
 FAKE = """#!/bin/sh
 # Every tool pocket-on runs, as one script: it logs its name, its arguments, where it ran and the
 # model cache it was given, and keeps launchd's state in a file: the plist that is loaded. The TTS
-# answers on its port only while an agent is loaded, and never from an export named in `unhealthy`.
+# answers on its port while the Docker TTS is started, or an agent is loaded: but never from an
+# export named in `unhealthy`.
 here="@TOOLS@"
 name="$(basename "$0")"
 echo "$name $* | $PWD | ${HF_HOME:-}" >> "$here/ran"
@@ -227,8 +228,10 @@ case "$name $*" in
   launchctl\\ bootstrap*) cp "$3" "$here/loaded" ;;
   launchctl\\ bootout*) rm -f "$here/loaded" ;;
   launchctl\\ print*) [ -f "$here/loaded" ] ;;
-  curl*) [ -f "$here/loaded" ] && ! grep -qf "$here/unhealthy" "$here/loaded" 2>/dev/null \\
-    && echo '{"ready": true}' ;;
+  docker*\\ start\\ *) touch "$here/docker-tts" ;;
+  docker*\\ stop\\ *) rm -f "$here/docker-tts" ;;
+  curl*) { [ -f "$here/docker-tts" ] || { [ -f "$here/loaded" ] \\
+    && ! grep -qf "$here/unhealthy" "$here/loaded" 2>/dev/null; }; } && echo '{"ready": true}' ;;
   python*unittest*) echo "Ran 7 tests in 0.1s" >&2; [ ! -f "$here/tests-fail" ] ;;
 esac
 """
@@ -425,6 +428,26 @@ def test_a_tts_that_never_answers_is_replaced_by_the_agent_that_ran_before(tmp_p
     assert loaded(tmp_path) == f"{exported(tmp_path, good)}/tts"
     assert plistlib.loads(installed.read_bytes())["WorkingDirectory"] == loaded(tmp_path)
     assert len(deploys(tmp_path)) == 1 and good in deploys(tmp_path)[0]
+
+
+def test_pocket_off_unloads_an_exports_agent_and_brings_the_docker_tts_back(tmp_path, monkeypatch):
+    # pocket-off, and the root's make sage-up and sage-down, know the agent by its label and its
+    # plist in ~/Library/LaunchAgents, never by the folder it runs: an export changes nothing.
+    done, _ = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    installed = tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist"
+    assert installed.exists()
+    tools = tmp_path / "tools"
+    (tools / "ran").write_text("")
+    done = make(tmp_path / "repo" / PREFIX / "services", tmp_path, "pocket-off",
+                f"POCKET_LABEL={POCKET_LABEL}", "POCKET_PORT=1",
+                f"COLIMA={tools}/docker --context colima")
+    assert done.returncode == 0, done.stderr
+    ran = [line.split(" | ")[0] for line in (tools / "ran").read_text().splitlines()]
+    assert ran.index(f"launchctl bootout gui/{os.getuid()}/{POCKET_LABEL}") \
+        < ran.index("docker --context colima start reachy-sage-voice-tts-1")
+    assert not installed.exists() and not (tools / "loaded").exists()
+    assert exported(tmp_path).is_dir()  # the exports stay, for the next pocket-on
 
 
 # The nightly speech-model tests (the root's make nightly-on): make status shows the last night

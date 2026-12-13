@@ -332,6 +332,58 @@ def test_pocket_on_without_the_shared_cache_refuses_before_it_fetches_or_stops_a
     assert ran == [] and not (tmp_path / "repo" / ".deploy").exists()
 
 
+def deploys(tmp_path: Path) -> list[str]:
+    """The lines of the deploy log every deploy on this Mac adds to."""
+    log = tmp_path / "Library" / "Logs" / "reachy-sage" / "DEPLOYS.log"
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def test_pocket_on_refuses_a_dirty_tree(tmp_path, monkeypatch):
+    services = services_repo(tmp_path)
+    (services / "tts" / "app.py").write_text("# not committed\n")
+    done, ran = pocket(tmp_path, monkeypatch)
+    assert done.returncode != 0
+    assert "dirty" in done.stderr
+    assert ran == [] and not (tmp_path / "repo" / ".deploy" / "tts").exists()
+
+
+def test_pocket_on_adds_a_line_to_the_deploy_log_only_when_the_tts_runs(tmp_path, monkeypatch):
+    done, _ = pocket(tmp_path, monkeypatch, tests_pass=False)
+    assert done.returncode != 0 and deploys(tmp_path) == []
+    done, _ = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    (line,) = deploys(tmp_path)
+    stamp = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+    assert re.fullmatch(f"{stamp} deploy {head(tmp_path)} tts tests 7 pass", line)
+
+
+def test_pocket_on_keeps_the_last_three_exports_and_a_rollback_builds_nothing(
+        tmp_path, monkeypatch):
+    services, shas = services_repo(tmp_path), []
+    for n in range(4):
+        (services / "tts" / "app.py").write_text(f"# commit {n}\n")
+        git(tmp_path / "repo", "commit", "-qam", f"commit {n}")
+        shas.append(head(tmp_path))
+        done, _ = pocket(tmp_path, monkeypatch)
+        assert done.returncode == 0, done.stderr
+    kept = lambda: {path.name for path in exported(tmp_path).parent.iterdir()}  # noqa: E731
+    assert kept() == set(shas[1:])
+
+    done, ran = pocket(tmp_path, monkeypatch, f"SHA={shas[1]}")  # the rollback: the oldest kept
+    assert done.returncode == 0, done.stderr
+    assert not [line for line in ran if line.startswith(("uv ", "python app.py fetch"))]
+    assert at(ran, "unittest -q test_app") < at(ran, "launchctl bootstrap")  # still tested first
+    plist = plistlib.loads(
+        (tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist").read_bytes())
+    assert plist["WorkingDirectory"] == f"{exported(tmp_path, shas[1])}/tts"
+    assert deploys(tmp_path)[-1].endswith(f" deploy {shas[1]} tts tests 7 pass")
+    # The export rolled back to is the newest again: the next deploy removes the oldest, not it.
+    (services / "tts" / "app.py").write_text("# one more\n")
+    git(tmp_path / "repo", "commit", "-qam", "one more")
+    assert pocket(tmp_path, monkeypatch)[0].returncode == 0
+    assert kept() == {shas[1], shas[3], head(tmp_path)}
+
+
 # The nightly speech-model tests (the root's make nightly-on): make status shows the last night
 
 

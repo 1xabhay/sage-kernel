@@ -23,6 +23,15 @@ and every protocol change is listed under **Protocol**.
   `bench/LEDGER.md`, "Voice word timings"). A sentence that cannot be aligned keeps the guess and
   logs why once. One generation runs at a time, and the first audio waits for the second frame.
 
+### Fixed
+
+- **Protocol:** the `stop` effect delivered for a Stop naming a turn carries that turn's `turn_id` (a
+  bare Stop's stays null). The Reachy voice body ignores a stop naming a turn it has since replaced:
+  the kernel's answer to the body's own stop of a short line no longer ends the question that followed.
+- The Reachy voice's status shows the motion link up again in a session after one that lost it,
+  and the motion runner logs one line at each yield: how far a listening reflex went and what was left
+  on the robot. These three ran on the live robot and were missing from `main`.
+
 ## [0.3.0] - 2026-11-23
 
 ### Added

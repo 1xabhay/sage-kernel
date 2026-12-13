@@ -17,6 +17,10 @@ DIRTY := $(shell git status --porcelain --untracked-files=no 2>/dev/null)
 TEST_TAG := $(if $(DIRTY),dev-$(LANE),$(SHA))
 # Tests use their own compose project, never the live one: see compose.test.yaml.
 TEST := SAGE_TAG=$(TEST_TAG) docker compose -p sage-kernel-test-$(LANE) -f compose.test.yaml
+# compose run --rm removes the container and leaves the project's network, one per lane, until Docker has no
+# subnet left. A test run removes its own on the way out: pass, fail or interrupt. Never a down, which would
+# stop another run in this lane; a network still in use stays, and the last run out removes it.
+TEST_RUN = trap 'docker network rm -f sage-kernel-test-$(LANE)_default > /dev/null' EXIT; $(TEST) run --rm
 LIVE := sage-kernel-kernel-1
 DEPLOY_LOG ?= $(HOME)/Library/Logs/reachy-sage/DEPLOYS.log
 # Every project in the monorepo.
@@ -206,14 +210,14 @@ test: unit conformance
 check: test
 
 unit: test-image
-	$(TEST) run --rm conformance python -m unittest discover -s tests -v
+	$(TEST_RUN) conformance python -m unittest discover -s tests -v
 
 # Device protocol v1, black-box over HTTP, in Docker on Python 3.12 (compose.test.yaml)
 # (its `conformance` service runs this suite). Setting SAGE_KERNEL_CMD runs on the host instead,
 # against that kernel, for fast iteration.
 conformance: $(if $(SAGE_KERNEL_CMD),,test-image)
 ifneq ($(and $(wildcard compose.test.yaml),$(if $(SAGE_KERNEL_CMD),,yes)),)
-	$(TEST) run --rm conformance python -m unittest discover -s conformance -v
+	$(TEST_RUN) conformance python -m unittest discover -s conformance -v
 else
 	$(PYTHON) -m unittest discover -s conformance -v
 endif
@@ -221,7 +225,7 @@ endif
 # Opt-in: live robot conversations, replayed through the kernel against real Ollama on the host.
 # SAGE_MODEL=phi4-mini make eval picks the model (default qwen3:4b-instruct).
 eval: test-image
-	$(TEST) run --rm -e SAGE_EVAL_MODEL_URL=http://host.docker.internal:11434 -e SAGE_MODEL conformance \
+	$(TEST_RUN) -e SAGE_EVAL_MODEL_URL=http://host.docker.internal:11434 -e SAGE_MODEL conformance \
 	  python -m unittest discover -s evals -v
 
 # Source-tree checks on the host (sealed containers, ignore files, hooks, no machine names, the core's

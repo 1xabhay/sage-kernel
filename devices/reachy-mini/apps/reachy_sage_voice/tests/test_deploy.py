@@ -216,50 +216,101 @@ def test_until_the_shared_cache_exists_the_checkouts_own_is_used(tmp_path):
 
 
 FAKE = """#!/bin/sh
-# Every tool pocket-on runs, as one script: it logs its name and arguments, and keeps launchd's
-# state in a file. The TTS answers on its port only while its agent is loaded.
+# Every tool pocket-on runs, as one script: it logs its name, its arguments, where it ran and the
+# model cache it was given, and keeps launchd's state in a file: the plist that is loaded. The TTS
+# answers on its port only while an agent is loaded.
 here="@TOOLS@"
 name="$(basename "$0")"
-echo "$name $*" >> "$here/ran"
+echo "$name $* | $PWD | ${HF_HOME:-}" >> "$here/ran"
 case "$name $*" in
-  launchctl\\ bootstrap*) touch "$here/loaded" ;;
+  uv\\ sync*) mkdir -p .venv/bin && cp "$0" .venv/bin/python ;;
+  launchctl\\ bootstrap*) cp "$3" "$here/loaded" ;;
   launchctl\\ bootout*) rm -f "$here/loaded" ;;
+  launchctl\\ print*) [ -f "$here/loaded" ] ;;
   curl*) [ -f "$here/loaded" ] && echo '{"ready": true}' ;;
-  python*unittest*) [ ! -f "$here/tests-fail" ] ;;
+  python*unittest*) echo "Ran 7 tests in 0.1s" >&2; [ ! -f "$here/tests-fail" ] ;;
 esac
 """
+POCKET_LABEL = "ai.sage.test-pocket"
 
 
-def pocket(tmp_path: Path, monkeypatch, tests_pass: bool):
-    """Run pocket-on in a copy of the services' Makefile, every tool it runs a fake; what ran.
+def pocket(tmp_path: Path, monkeypatch, *args: str, tests_pass: bool = True, cached: bool = True):
+    """Run pocket-on in a throwaway repo of the services, every tool it runs a fake; what ran.
 
     The label and the port are not the live TTS's either, should a real tool ever be reached.
     """
-    services, tools = tmp_path / "services", tmp_path / "tools"
-    for folder in (services / "tts", services / ".venv" / "bin", tools):
-        folder.mkdir(parents=True)
-    for name in ("Makefile", "pocket.plist.in"):
-        shutil.copy(APP / "services" / name, services / name)
-    for tool in (*(tools / name for name in ("uv", "curl", "launchctl", "docker")),
-                 services / ".venv" / "bin" / "python"):
-        tool.write_text(FAKE.replace("@TOOLS@", str(tools)))
-        tool.chmod(0o755)
+    services, tools = tmp_path / "repo" / PREFIX / "services", tmp_path / "tools"
+    if not services.exists():
+        services_repo(tmp_path)
+    if cached:
+        (tmp_path / "repo" / ".deploy" / "hf").mkdir(parents=True, exist_ok=True)
+    tools.mkdir(exist_ok=True)
+    for name in ("uv", "curl", "launchctl", "docker"):
+        (tools / name).write_text(FAKE.replace("@TOOLS@", str(tools)))
+        (tools / name).chmod(0o755)
+    (tools / "ran").write_text("")
+    (tools / "tests-fail").unlink(missing_ok=True)
     if not tests_pass:
         (tools / "tests-fail").touch()
     monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
-    done = make(services, tmp_path, "pocket-on", "POCKET_LABEL=ai.sage.test-pocket",
-                "POCKET_PORT=1", f"COLIMA={tools}/docker --context colima")
+    done = make(services, tmp_path, "pocket-on", f"POCKET_LABEL={POCKET_LABEL}", "POCKET_PORT=1",
+                f"COLIMA={tools}/docker --context colima", *args)
     return done, (tools / "ran").read_text().splitlines()
 
 
-def test_pocket_on_runs_the_tts_tests_before_it_starts_the_agent(tmp_path, monkeypatch):
-    done, ran = pocket(tmp_path, monkeypatch, tests_pass=True)
+def at(ran: list[str], needle: str) -> int:
+    """Where the first command with ``needle`` in it ran."""
+    return next(i for i, line in enumerate(ran) if needle in line)
+
+
+def head(tmp_path: Path) -> str:
+    return git(tmp_path / "repo", "rev-parse", "--short=7", "HEAD").strip()
+
+
+def exported(tmp_path: Path, sha: str = "") -> Path:
+    """Where pocket-on exports a commit (HEAD unless named): under the main checkout's .deploy."""
+    return tmp_path / "repo" / ".deploy" / "tts" / (sha or head(tmp_path))
+
+
+def test_pocket_on_runs_the_tts_from_an_export_of_one_commit(tmp_path, monkeypatch):
+    services = services_repo(tmp_path)
+    first = head(tmp_path)
+    (services / "tts" / "app.py").write_text("# a later commit\n")
+    git(tmp_path / "repo", "commit", "-qam", "later")
+    done, _ = pocket(tmp_path, monkeypatch, f"SHA={first}")
     assert done.returncode == 0, done.stderr
-    tests = next(i for i, line in enumerate(ran) if "unittest" in line and "test_app" in line)
+    export = exported(tmp_path, first)
+    assert (export / "tts" / "app.py").read_text() == ""  # the commit named, not the checkout
+    # What the TTS runs on and what its lock needs: no other service, and no Makefile to run there.
+    assert {p.name for p in export.iterdir()} == {"tts", "pyproject.toml", "uv.lock", ".venv"}
+    plist = plistlib.loads(
+        (tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist").read_bytes())
+    assert plist["ProgramArguments"] == [f"{export}/.venv/bin/python", "app.py"]
+    assert plist["WorkingDirectory"] == f"{export}/tts"
+    # The weights are shared: an export never holds, or fetches, its own.
+    assert plist["EnvironmentVariables"]["HF_HOME"] == f"{tmp_path}/repo/.deploy/hf"
+
+
+def test_pocket_on_never_rewrites_an_export(tmp_path, monkeypatch):
+    # The running TTS may be in it.
+    pocket(tmp_path, monkeypatch)
+    export = exported(tmp_path)
+    (export / "tts" / "app.py").write_text("# as it was exported\n")
+    done, _ = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    assert (export / "tts" / "app.py").read_text() == "# as it was exported\n"
+
+
+def test_pocket_on_runs_the_tts_tests_in_the_export_before_it_starts_the_agent(
+        tmp_path, monkeypatch):
+    done, ran = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    export, shared = exported(tmp_path), tmp_path / "repo" / ".deploy" / "hf"
+    assert f"uv sync --no-default-groups --group tts --locked | {export} | {shared}" in ran
+    tests = ran.index(f"python -m unittest -q test_app | {export}/tts | {shared}")
     # After the old TTS is stopped, so never two copies of the model; before the new one starts.
-    assert ran.index("docker --context colima stop reachy-sage-voice-tts-1") < tests
-    assert next(i for i, line in enumerate(ran) if "bootout" in line) < tests
-    assert tests < next(i for i, line in enumerate(ran) if "bootstrap" in line)
+    assert at(ran, "docker --context colima stop reachy-sage-voice-tts-1") < tests
+    assert at(ran, "launchctl bootout") < tests < at(ran, "launchctl bootstrap")
 
 
 def test_pocket_on_with_failing_tts_tests_starts_nothing_and_says_how_to_get_a_voice_back(
@@ -268,6 +319,15 @@ def test_pocket_on_with_failing_tts_tests_starts_nothing_and_says_how_to_get_a_v
     assert done.returncode != 0
     assert not [line for line in ran if "bootstrap" in line]
     assert "pocket-off" in done.stderr
+
+
+def test_pocket_on_without_the_shared_cache_refuses_before_it_fetches_or_stops_anything(
+        tmp_path, monkeypatch):
+    # The weights are 870 MB: the one-time move is by hand (docs/DEPLOYING.md), never a new fetch.
+    done, ran = pocket(tmp_path, monkeypatch, cached=False)
+    assert done.returncode != 0
+    assert "no model cache" in done.stderr and "DEPLOYING.md" in done.stderr
+    assert ran == [] and not (tmp_path / "repo" / ".deploy").exists()
 
 
 # The nightly speech-model tests (the root's make nightly-on): make status shows the last night

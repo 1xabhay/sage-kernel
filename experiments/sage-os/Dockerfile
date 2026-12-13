@@ -5,6 +5,8 @@ COPY core core
 COPY sage sage
 COPY wasm wasm
 COPY routines routines
+# Not in the image, but the workspace does not load without every member.
+COPY rv rv
 RUN cargo build --release --locked -p sage -p sage-routines && mkdir /data
 
 # No shell, no package manager: one binary and its home.

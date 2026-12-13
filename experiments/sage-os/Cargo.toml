@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "sage", "wasm", "routines"]
+members = ["core", "sage", "wasm", "routines", "rv"]
 resolver = "3"
 
 # The browser build: as small as it can be.

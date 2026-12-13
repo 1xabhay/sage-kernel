@@ -112,6 +112,34 @@ class LiveDataTests(unittest.TestCase):
         makefile = (ROOT / "Makefile").read_text()
         self.assertRegex(makefile, r"(?m)^TEST := .*docker compose -p sage-kernel-test-\$\(LANE\) -f compose.test.yaml$")
 
+    def test_a_test_run_removes_its_own_network_whether_it_passes_or_fails(self):
+        # docker compose run --rm removes the container and leaves the project's network: one per lane, until
+        # Docker has no subnet left. Only that one network goes: never a down, never another project's.
+        with tempfile.TemporaryDirectory() as tmp:
+            main, bin_, calls = Path(tmp, "main"), Path(tmp, "bin"), Path(tmp, "calls")
+            main.mkdir()
+            bin_.mkdir()
+            (bin_ / "docker").write_text(  # a fake: never the real one
+                '#!/bin/sh\necho "$*" >> "$DOCKER_CALLS"\ncase " $* " in *" run "*) exit "$RUN_EXIT" ;; esac\n')
+            (bin_ / "docker").chmod(0o755)
+            for name in ("Makefile", "compose.test.yaml"):
+                (main / name).write_text((ROOT / name).read_text())
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+            subprocess.run([*git, "init", "-q"], cwd=main, check=True)
+            subprocess.run([*git, "add", "."], cwd=main, check=True)
+            subprocess.run([*git, "commit", "-qm", "m"], cwd=main, check=True)
+            env = {"PATH": f"{bin_}:/usr/bin:/bin", "DOCKER_CALLS": str(calls), "HOME": tmp}
+            for target in ("unit", "conformance", "eval"):
+                for code in ("0", "1"):
+                    with self.subTest(target=target, run_exit=code):
+                        calls.unlink(missing_ok=True)
+                        run = subprocess.run(["make", "-s", target], cwd=main, env={**env, "RUN_EXIT": code},
+                                             capture_output=True, text=True, check=False)
+                        self.assertEqual(run.returncode != 0, code != "0", run.stderr)
+                        after = calls.read_text().splitlines()
+                        self.assertRegex(after[-2], r"^compose -p sage-kernel-test-main -f compose.test.yaml run --rm ")
+                        self.assertEqual(after[-1], "network rm -f sage-kernel-test-main_default")
+
     def test_up_and_down_run_only_from_the_main_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
             main, lane, bin_ = Path(tmp, "main"), Path(tmp, "lane"), Path(tmp, "bin")

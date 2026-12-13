@@ -1600,7 +1600,7 @@ def test_what_was_heard_is_logged_with_dashes_when_no_read_works(caplog):
     async def main():
         executor = make(Deaf(), doa=no_doa)  # idle off: no glance to fail
         executor.attend()
-        await asyncio.sleep(0.1)
+        await until(lambda: heard_lines(caplog))
         assert executor._down_since is None  # a failed read for the log is not a link drop
     with caplog.at_level(logging.INFO, logger="reachy_sage_voice.executor"):
         asyncio.run(main())

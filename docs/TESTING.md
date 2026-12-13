@@ -53,11 +53,11 @@ voice app's `integration`, the robot tests, and the services' `vuln` and `test` 
 Run on the Mac only, never in CI:
 
 - The STT and TTS contract tests (`services test-models`: by hand with Sage stopped, and nightly): they
-  load Parakeet and Pocket from the Hugging Face cache in `services/.local/hf`, fetched on the first run. `test_only_azelma_is_baked_in`
+  load Parakeet and Pocket from the shared Hugging Face cache (`.deploy/hf` in the main checkout; `services/.local/hf` until that exists), fetched on the first run. `test_only_azelma_is_baked_in`
   runs whenever `HF_HOME` is set, as `make` sets it.
 - `services test-docker`: the only run inside the sealed images, and the only one of the TTS image.
   The services' `deploy` target tests the new STT and research images before it switches to them; the
-  TTS runs natively, and `pocket-on` runs its contract tests before it starts the agent.
+  TTS runs natively, and `pocket-on` runs its contract tests inside the commit's export before it starts the agent.
 - `make eval` (kernel) and the voice app's `eval-voice-*` targets: they need a model or recordings.
 
 ## Experiments

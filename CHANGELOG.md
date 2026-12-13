@@ -22,6 +22,11 @@ and every protocol change is listed under **Protocol**.
   frame it starts in (starts within 160 ms of the recogniser's for 85% of words, against 30%;
   `bench/LEDGER.md`, "Voice word timings"). A sentence that cannot be aligned keeps the guess and
   logs why once. One generation runs at a time, and the first audio waits for the second frame.
+- The voice's native text to speech is deployed like the voice: its services' `pocket-on SHA=<sha>` runs it from a
+  `git archive` export of one commit (`.deploy/tts/<sha>`), tested there first, with one shared model cache
+  (`.deploy/hf`), a line in the deploy log and the last three exports kept. A deploy that fails loads the
+  agent that ran before. How, and the one-time cache move:
+  [docs/DEPLOYING.md](docs/DEPLOYING.md#voice-services-the-native-tts).
 
 ## [0.3.0] - 2026-11-23
 

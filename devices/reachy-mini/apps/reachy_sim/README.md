@@ -1,6 +1,6 @@
 # reachy_sim
 
-Pollen's MuJoCo simulator of Reachy Mini (SDK 1.10.0, mujoco 3.3.0) as a test
+Pollen's MuJoCo simulator of Reachy Mini (SDK 1.14.0, mujoco 3.3.0) as a test
 layer: try what the robot app asks of the body without the robot. Its own uv
 project and `.venv`, outside the root workspace.
 

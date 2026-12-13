@@ -140,7 +140,8 @@ native-tts:
 # pocket-on (pocket.sh) runs it from a `git archive` export of one commit, SHA, in
 # DEPLOY_ROOT/.deploy/tts/<sha>, never from this checkout. Its contract tests run first, as deploy runs
 # the STT's: in the export's own environment, offline, once every other TTS is stopped, so the model is
-# never loaded twice. If they fail, nothing is started.
+# never loaded twice. If they fail, or the new agent does not answer, the agent that ran before is loaded
+# again. Rollback: make pocket-on SHA=<previous> (the last three exports stay; grep tts DEPLOY_LOG).
 COLIMA ?= docker --context colima
 POCKET_PORT ?= 8782
 POCKET_PID := .local/pocket-$(POCKET_PORT).pid
@@ -150,7 +151,10 @@ POCKET_PLIST ?= $(HOME)/Library/LaunchAgents/$(POCKET_LABEL).plist
 POCKET_AGENT = gui/$$(id -u)/$(POCKET_LABEL)
 # The folder the agent runs: an export (pocket-on names it); this checkout only for a look.
 POCKET_SERVICES ?= $(CURDIR)
-export SHA DEPLOY_ROOT DEPLOY_LOG COLIMA POCKET_PORT POCKET_PID POCKET_LOG POCKET_LABEL POCKET_PLIST
+# ponytail: how long pocket-on waits for the new agent to answer, a guess never measured natively: set
+# it from the first real run's log.
+POCKET_WAIT_S ?= 120
+export SHA DEPLOY_ROOT DEPLOY_LOG COLIMA POCKET_PORT POCKET_PID POCKET_LOG POCKET_LABEL POCKET_PLIST POCKET_WAIT_S
 pocket-plist:
 	mkdir -p "$$(dirname "$(POCKET_PLIST)")" "$$(dirname "$(POCKET_LOG)")"
 	sed -e "s|@LABEL@|$(POCKET_LABEL)|g" -e "s|@SERVICES@|$(POCKET_SERVICES)|g" -e "s|@PORT@|$(POCKET_PORT)|g" \

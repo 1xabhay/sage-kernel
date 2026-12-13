@@ -175,7 +175,7 @@ def services_repo(tmp_path: Path) -> Path:
     """Make a throwaway repo with the services' Makefile and what the native TTS is built from."""
     services = tmp_path / "repo" / PREFIX / "services"
     (services / "tts").mkdir(parents=True)
-    for name in ("Makefile", "pocket.plist.in", "pyproject.toml", "uv.lock"):
+    for name in ("Makefile", "pocket.plist.in", "pocket.sh", "pyproject.toml", "uv.lock"):
         shutil.copy(APP / "services" / name, services / name)
     (services / "tts" / "app.py").write_text("")
     (services / "stt").mkdir()
@@ -255,7 +255,9 @@ def pocket(tmp_path: Path, monkeypatch, *args: str, tests_pass: bool = True, cac
     monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
     done = make(services, tmp_path, "pocket-on", f"POCKET_LABEL={POCKET_LABEL}", "POCKET_PORT=1",
                 f"COLIMA={tools}/docker --context colima", *args)
-    return done, (tools / "ran").read_text().splitlines()
+    # The Makefile reads the running services' tag (docker inspect) each time it is parsed.
+    ran = (tools / "ran").read_text().splitlines()
+    return done, [line for line in ran if not line.startswith("docker inspect ")]
 
 
 def at(ran: list[str], needle: str) -> int:

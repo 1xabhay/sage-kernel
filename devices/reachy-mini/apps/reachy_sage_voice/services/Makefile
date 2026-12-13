@@ -137,8 +137,10 @@ native-tts:
 # 2026-11-05 with 2 of the VM's 4 CPUs busy: native real-time factor 0.28, no underruns; Colima 0.62,
 # gaps up to 325 ms (those located were in a reply's first frames), and 0.8 GB of a 4 GB VM.
 # It runs as a LaunchAgent (pocket.plist.in): launchd restarts it after a crash and at login.
-# Its contract tests run first, as deploy runs the STT's: in the agent's own environment, offline, once
-# every other TTS is stopped, so the model is never loaded twice. If they fail, nothing is started.
+# pocket-on (pocket.sh) runs it from a `git archive` export of one commit, SHA, in
+# DEPLOY_ROOT/.deploy/tts/<sha>, never from this checkout. Its contract tests run first, as deploy runs
+# the STT's: in the export's own environment, offline, once every other TTS is stopped, so the model is
+# never loaded twice. If they fail, nothing is started.
 COLIMA ?= docker --context colima
 POCKET_PORT ?= 8782
 POCKET_PID := .local/pocket-$(POCKET_PORT).pid
@@ -146,22 +148,16 @@ POCKET_LOG ?= $(HOME)/Library/Logs/reachy-sage/tts-pocket.log
 POCKET_LABEL := ai.sage.reachy-pocket
 POCKET_PLIST ?= $(HOME)/Library/LaunchAgents/$(POCKET_LABEL).plist
 POCKET_AGENT = gui/$$(id -u)/$(POCKET_LABEL)
+# The folder the agent runs: an export (pocket-on names it); this checkout only for a look.
+POCKET_SERVICES ?= $(CURDIR)
+export SHA DEPLOY_ROOT COLIMA POCKET_PORT POCKET_PID POCKET_LOG POCKET_LABEL POCKET_PLIST
 pocket-plist:
 	mkdir -p "$$(dirname "$(POCKET_PLIST)")" "$$(dirname "$(POCKET_LOG)")"
-	sed -e "s|@LABEL@|$(POCKET_LABEL)|g" -e "s|@SERVICES@|$(CURDIR)|g" -e "s|@PORT@|$(POCKET_PORT)|g" \
+	sed -e "s|@LABEL@|$(POCKET_LABEL)|g" -e "s|@SERVICES@|$(POCKET_SERVICES)|g" -e "s|@PORT@|$(POCKET_PORT)|g" \
 	  -e "s|@LOG@|$(POCKET_LOG)|g" -e "s|@HF@|$(HF_HOME)|g" pocket.plist.in > "$(POCKET_PLIST)"
 
-pocket-on: pocket-plist
-	uv sync --no-default-groups --group tts
-	cd tts && ../.venv/bin/python app.py fetch
-	$(COLIMA) stop reachy-sage-voice-tts-1
-	-test -f $(POCKET_PID) && kill "$$(cat $(POCKET_PID))" && rm $(POCKET_PID)  # one started before launchd
-	while curl -sf -m 2 http://127.0.0.1:$(POCKET_PORT)/health >/dev/null; do sleep 1; done
-	-launchctl bootout $(POCKET_AGENT) 2>/dev/null
-	cd tts && HF_HUB_OFFLINE=1 ../.venv/bin/python -m unittest -q test_app \
-	  || { echo "make $@: the TTS tests fail: not started. make pocket-off brings the Docker TTS back." >&2; exit 1; }
-	launchctl bootstrap gui/$$(id -u) "$(POCKET_PLIST)"
-	until curl -sf -m 2 http://127.0.0.1:$(POCKET_PORT)/health | grep -q true; do sleep 1; done
+pocket-on:
+	@sh pocket.sh
 
 # The plist goes too, or the next login starts azelma again over the Docker TTS's port.
 pocket-off:

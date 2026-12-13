@@ -338,7 +338,7 @@ def test_pocket_on_without_the_shared_cache_refuses_before_it_fetches_or_stops_a
 
 
 def deploys(tmp_path: Path) -> list[str]:
-    """The lines of the deploy log every deploy on this Mac adds to."""
+    """Return the lines of the deploy log every deploy on this Mac adds to."""
     log = tmp_path / "Library" / "Logs" / "reachy-sage" / "DEPLOYS.log"
     return log.read_text().splitlines() if log.exists() else []
 
@@ -390,7 +390,7 @@ def test_pocket_on_keeps_the_last_three_exports_and_a_rollback_builds_nothing(
 
 
 def loaded(tmp_path: Path) -> str:
-    """The folder of the agent launchd holds now."""
+    """Return the folder of the agent launchd holds now."""
     return plistlib.loads((tmp_path / "tools" / "loaded").read_bytes())["WorkingDirectory"]
 
 

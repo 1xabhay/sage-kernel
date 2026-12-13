@@ -218,7 +218,7 @@ def test_until_the_shared_cache_exists_the_checkouts_own_is_used(tmp_path):
 FAKE = """#!/bin/sh
 # Every tool pocket-on runs, as one script: it logs its name, its arguments, where it ran and the
 # model cache it was given, and keeps launchd's state in a file: the plist that is loaded. The TTS
-# answers on its port only while an agent is loaded.
+# answers on its port only while an agent is loaded, and never from an export named in `unhealthy`.
 here="@TOOLS@"
 name="$(basename "$0")"
 echo "$name $* | $PWD | ${HF_HOME:-}" >> "$here/ran"
@@ -227,7 +227,8 @@ case "$name $*" in
   launchctl\\ bootstrap*) cp "$3" "$here/loaded" ;;
   launchctl\\ bootout*) rm -f "$here/loaded" ;;
   launchctl\\ print*) [ -f "$here/loaded" ] ;;
-  curl*) [ -f "$here/loaded" ] && echo '{"ready": true}' ;;
+  curl*) [ -f "$here/loaded" ] && ! grep -qf "$here/unhealthy" "$here/loaded" 2>/dev/null \\
+    && echo '{"ready": true}' ;;
   python*unittest*) echo "Ran 7 tests in 0.1s" >&2; [ ! -f "$here/tests-fail" ] ;;
 esac
 """
@@ -383,6 +384,47 @@ def test_pocket_on_keeps_the_last_three_exports_and_a_rollback_builds_nothing(
     git(tmp_path / "repo", "commit", "-qam", "one more")
     assert pocket(tmp_path, monkeypatch)[0].returncode == 0
     assert kept() == {shas[1], shas[3], head(tmp_path)}
+
+
+def loaded(tmp_path: Path) -> str:
+    """The folder of the agent launchd holds now."""
+    return plistlib.loads((tmp_path / "tools" / "loaded").read_bytes())["WorkingDirectory"]
+
+
+def test_failing_tts_tests_bring_back_the_agent_that_ran_before(tmp_path, monkeypatch):
+    # Before, a failed gate left the robot mute until someone ran make pocket-off.
+    services = services_repo(tmp_path)
+    good = head(tmp_path)
+    assert pocket(tmp_path, monkeypatch)[0].returncode == 0
+    (services / "tts" / "app.py").write_text("# a commit whose tests fail\n")
+    git(tmp_path / "repo", "commit", "-qam", "bad")
+    done, ran = pocket(tmp_path, monkeypatch, tests_pass=False)
+    assert done.returncode != 0
+    assert "tests fail" in done.stderr and "running again" in done.stderr
+    assert at(ran, "unittest -q test_app") < at(ran, "launchctl bootstrap")
+    installed = tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist"  # the next login's
+    assert loaded(tmp_path) == f"{exported(tmp_path, good)}/tts"
+    assert plistlib.loads(installed.read_bytes())["WorkingDirectory"] == loaded(tmp_path)
+    assert len(deploys(tmp_path)) == 1 and good in deploys(tmp_path)[0]
+
+
+def test_a_tts_that_never_answers_is_replaced_by_the_agent_that_ran_before(tmp_path, monkeypatch):
+    services = services_repo(tmp_path)
+    good = head(tmp_path)
+    assert pocket(tmp_path, monkeypatch)[0].returncode == 0
+    (services / "tts" / "app.py").write_text("# a commit that never answers\n")
+    git(tmp_path / "repo", "commit", "-qam", "bad")
+    (tmp_path / "tools" / "unhealthy").write_text(f"{head(tmp_path)}\n")
+    done, ran = pocket(tmp_path, monkeypatch, "POCKET_WAIT_S=2")
+    assert done.returncode != 0
+    assert "not healthy" in done.stderr and "running again" in done.stderr
+    boots = [line.split(" | ")[0].split()[1] for line in ran if line.startswith("launchctl boot")]
+    # The old one out, the new one in and out again, the old one back in.
+    assert boots == ["bootout", "bootstrap", "bootout", "bootstrap"]
+    installed = tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist"
+    assert loaded(tmp_path) == f"{exported(tmp_path, good)}/tts"
+    assert plistlib.loads(installed.read_bytes())["WorkingDirectory"] == loaded(tmp_path)
+    assert len(deploys(tmp_path)) == 1 and good in deploys(tmp_path)[0]
 
 
 # The nightly speech-model tests (the root's make nightly-on): make status shows the last night

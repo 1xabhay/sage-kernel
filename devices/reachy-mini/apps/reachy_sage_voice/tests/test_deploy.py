@@ -284,7 +284,8 @@ def test_pocket_on_runs_the_tts_from_an_export_of_one_commit(tmp_path, monkeypat
     export = exported(tmp_path, first)
     assert (export / "tts" / "app.py").read_text() == ""  # the commit named, not the checkout
     # What the TTS runs on and what its lock needs: no other service, and no Makefile to run there.
-    assert {p.name for p in export.iterdir()} == {"tts", "pyproject.toml", "uv.lock", ".venv"}
+    built = {".venv", ".built"}  # made there, once
+    assert {p.name for p in export.iterdir()} - built == {"tts", "pyproject.toml", "uv.lock"}
     plist = plistlib.loads(
         (tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist").read_bytes())
     assert plist["ProgramArguments"] == [f"{export}/.venv/bin/python", "app.py"]

@@ -150,7 +150,7 @@ POCKET_PLIST ?= $(HOME)/Library/LaunchAgents/$(POCKET_LABEL).plist
 POCKET_AGENT = gui/$$(id -u)/$(POCKET_LABEL)
 # The folder the agent runs: an export (pocket-on names it); this checkout only for a look.
 POCKET_SERVICES ?= $(CURDIR)
-export SHA DEPLOY_ROOT COLIMA POCKET_PORT POCKET_PID POCKET_LOG POCKET_LABEL POCKET_PLIST
+export SHA DEPLOY_ROOT DEPLOY_LOG COLIMA POCKET_PORT POCKET_PID POCKET_LOG POCKET_LABEL POCKET_PLIST
 pocket-plist:
 	mkdir -p "$$(dirname "$(POCKET_PLIST)")" "$$(dirname "$(POCKET_LOG)")"
 	sed -e "s|@LABEL@|$(POCKET_LABEL)|g" -e "s|@SERVICES@|$(POCKET_SERVICES)|g" -e "s|@PORT@|$(POCKET_PORT)|g" \

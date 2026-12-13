@@ -55,4 +55,6 @@ else. `rv/tests/` has one test for each instruction (`rv32i.rs`, `rv32m.rs`), th
 and every fault (`stops.rs`), and a hand-assembled program run from address 0 and from a
 hand-built ELF file (`hello.rs`). The programs are assembled by the small encoder in
 `tests/common/mod.rs`, which is itself checked against encodings worked out by hand
-from the specification's format tables.
+from the specification's format tables. `guest.rs` runs real compiled code: sage-core
+built for bare RV32IM (`../guest`), which must answer every golden vector with the bytes
+the core answers natively.

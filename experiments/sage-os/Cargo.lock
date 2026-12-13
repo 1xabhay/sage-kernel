@@ -244,6 +244,10 @@ dependencies = [
 [[package]]
 name = "rv"
 version = "0.1.0"
+dependencies = [
+ "sage-core",
+ "serde_json",
+]
 
 [[package]]
 name = "sage"
@@ -265,6 +269,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sage-guest"
+version = "0.1.0"
+dependencies = [
+ "sage-core",
+]
+
+[[package]]
 name = "sage-routines"
 version = "0.1.0"
 dependencies = [
@@ -280,7 +291,6 @@ name = "sage-wasm"
 version = "0.1.0"
 dependencies = [
  "sage-core",
- "serde",
  "serde_json",
 ]
 

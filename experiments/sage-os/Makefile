@@ -26,9 +26,10 @@ RUST = COPYFILE_DISABLE=1 tar --no-xattrs -c $(wildcard $(or $(2),$(SOURCES))) |
 	-v sage-os-cargo:/usr/local/cargo/registry -v $(TARGET_VOLUME):/target -e CARGO_TARGET_DIR=/target \
 	$(RUST_IMAGE) sh -c 'mkdir /src && cd /src && tar -x && $(1)'
 
-# Unit tests and the golden vectors.
+# Unit tests and the golden vectors. First the core built alone, where serde_json sorts object keys
+# (the workspace build keeps their order, for the binary): its bytes must be the same both ways.
 test:
-	$(call RUST,cargo test --locked)
+	$(call RUST,cargo test --locked -q -p sage-core --test order && cargo test --locked)
 
 # The seeded simulator over the core alone (core/tests/sim.rs), which `make test` also runs.
 # SAGE_SIM_SEED=7 make sim runs one seed; SAGE_SIM_SEEDS=100000 make sim runs more.

@@ -17,7 +17,7 @@ IMAGE = $(RUST_IMAGE)
 OSV_IMAGE := ghcr.io/google/osv-scanner:v2.2.3@sha256:fca9be4446310094be881b63f6862879282647f121ad3326e91dd90afbf8ef50
 # One build cache per worktree, so parallel builds never wait on each other.
 TARGET_VOLUME ?= sage-os-target-$(notdir $(CURDIR))
-.PHONY: test sim lock up down wasm guest routines eval fmt lint vuln secrets imports
+.PHONY: test sim histories lock up down wasm guest routines eval fmt lint vuln secrets imports
 
 # The kernel on 127.0.0.1:8786. Needs SAGE_DEVICES (and SAGE_OWNERS) in the environment or .env.
 up:
@@ -49,6 +49,13 @@ test:
 # SAGE_SIM_SEED=7 make sim runs one seed; SAGE_SIM_SEEDS=100000 make sim runs more.
 sim:
 	$(call RUST,SAGE_SIM_SEED=$(SAGE_SIM_SEED) SAGE_SIM_SEEDS=$(SAGE_SIM_SEEDS) cargo test --locked -q -p sage-core --test sim)
+
+# The simulator's histories through the guest in rv, answer by answer against the core here
+# (rv/tests/guest.rs): 100 seeds, optimised, with what they cost. `make test` runs the first 5.
+# SAGE_SIM_SEED=7 make histories runs one seed; SAGE_SIM_SEEDS=1000 make histories runs more.
+histories:
+	$(call RUST,$(GUEST_BUILD) && SAGE_GUEST=$(GUEST_ELF) SAGE_SIM_SEED=$(SAGE_SIM_SEED) SAGE_SIM_SEEDS=$(or $(SAGE_SIM_SEEDS),100) \
+	  cargo test --locked -q --release -p rv --test guest seeded_histories -- --nocapture)
 
 # Live evals against a real model (evals/local/cases.json): a table, and an entry appended to evals/local/LEDGER.md.
 # SAGE_MODEL=qwen2.5:7b make eval compares a model; SAGE_EVAL_CASE=recall runs one case and records nothing.

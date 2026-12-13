@@ -239,7 +239,8 @@ fn seeded_histories_answer_the_same_inside_the_machine() {
             state = facts.iter().fold(state, |s, f| s.apply(f));
             journal.extend(facts);
             for turn in state.thinking() {
-                ask(json!({"op": "compile", "policy": sim::policy(), "journal": journal, "turn": turn, "persona": "You are Sage."}));
+                let compile = json!({"op": "compile", "policy": sim::policy(), "journal": journal, "turn": turn, "persona": "You are Sage."});
+                ask(compile);
             }
         }
     }

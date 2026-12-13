@@ -59,3 +59,60 @@ cases and is as noisy as this one. A measured difference below it is luck until 
 if it is larger than any change worth having, run more (it shrinks with the square root of K) or do not
 trust that metric. An MDE of 0 means the metric did not move in these K runs, not that it never will. With
 few runs (under about 10) the interval is narrower than the truth.
+
+## Memory: what is still known after the window has moved on
+
+`memory_bench.json` is 48 scripted cases, every person and line invented. A case is one throwaway kernel on
+fresh state: its sessions are said in order, the kernel's clock set to each session's time, 8 unrelated
+filler lines follow what was told (the prompt keeps 5 to 8 exchanges, so by then the answer can only come
+from memory), and the probes at the end are scored by code. It runs through `noise.py`, so the records and
+the report are the ones above:
+
+```sh
+python3 -m evals.noise run memory -k 3                      # this checkout's kernel
+python3 -m evals.noise run memory_off -k 2                  # the control: the probes meet an empty kernel
+python3 -m evals.noise run memory -k 3 --kernel ../other    # the same cases, another checkout's kernel
+python3 -m evals.noise run memory_gate -k 3 --kernel ../other
+python3 -m evals.noise report evals/local/noise/memory.jsonl
+```
+
+- **Only with Sage stopped** (`make sage-down` first), as every eval here.
+- **What it measures**, per ability and overall: `write` (each thing to keep is in memory when the first
+  probe is asked), `read` (every probe's reply holds a required word, or says it does not know where nothing
+  was ever said), `false` (a forbidden word in a reply, or a stale or never-to-be-kept word in memory), and
+  `applicable` (the share of cases this kernel could be told). Memory is read from the kernel's checkpoint:
+  the flat facts, or the text of each record.
+- **The abilities** follow LongMemEval's five, plus one of our own:
+
+  | here | cases | LongMemEval |
+  |---|---|---|
+  | `single_session` | 8 | information extraction, from one sitting, asked past the window |
+  | `multi_session` | 8 | multi-session reasoning: told on one or two days, asked on a later one |
+  | `temporal` | 8 | temporal reasoning: "yesterday", "four days ago", order; the right day is counted from the injected clock |
+  | `update` | 8 | knowledge updates: a correction or a changed plan; the old value is forbidden |
+  | `abstention` | 6 | abstention: asked what was never said |
+  | `voice` | 10 | none: a name in a noisy line then corrected, a line that may be misheard, a guest's line and one said to the room (never to be kept), a greeting after a day away, a plan followed up |
+
+- **Any checkout:** `--kernel` starts that checkout's kernel in place of this one's; the hash of its `sage/`
+  sources is in each record and in the file name (`memory-<hash>.jsonl`), and records of two kernels are
+  never mixed in one report. A kernel that keeps flat facts and one that writes records between
+  conversations differ only in the adapter in `memory_bench.py`: for the second, a session more than 300 s
+  after the last is waited on until its conversation is closed and written. A kernel without the body's
+  marks is not asked the 4 cases that need them (a guest, the room): they count as not applicable.
+- **The control:** `memory_off` restarts on empty state before the first probe. If `memory` does not read
+  better than it by more than the report's MDE, the benchmark has not shown that anything was remembered.
+- **The gate:** `memory_gate` runs 9 cross-session cases twice, as written and with the lines that carry
+  the memory not marked as said to Sage, and reports `write` and `read` for `marked` and `unmarked` side by
+  side: what a missed mark costs. Not applicable on a kernel without marks.
+- **How long:** one run is 412 turns on a kernel without marks and 456 on one with them, and one kernel
+  start per case. At the ledger's whole turn (2.04 s p50, 3.69 s p90) that is 14 to 25 minutes, or 16 to 28;
+  the starts add up to 5 more (a cold prompt), and a kernel with a writer one call for each of up to 51
+  closed conversations (unmeasured; at 27.9 tokens a second and 500 at most, under 18 s each, so up to 15
+  more). `memory_off` costs the same as `memory`; `memory_gate` is 188 turns and up to 26 writer calls, 7
+  to 20 minutes a run.
+- **What it cannot see:** it is scripted text, not speech: no recogniser, no gate, no voiceprint decides
+  the confidence and marks; the fixture states them. Scoring is by strings: a right answer in other words
+  is a miss ("the day after Friday"), a wrong one that names the right word is a hit, and a reply that
+  names the old value while correcting it counts as false. It cannot tell a reply drawn from memory from a
+  lucky guess (the control bounds that), and `write` is judged when the first probe is asked, so a kernel
+  that writes only after a conversation ends shows no write within a single sitting.

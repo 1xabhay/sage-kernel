@@ -37,7 +37,8 @@ make -C devices/common/sage_device test                          # the body-agno
 make -C devices/reachy-mini/apps/reachy_sage_voice test          # the voice app, no robot
 make -C devices/reachy-mini/apps/reachy_sage_voice integration   # the voice against the real kernel on a free loopback port
 make -C devices/reachy-mini/apps/reachy_sage_voice/robot test    # what is installed on the robot: health logger, guard, journal (stdlib)
-make -C devices/reachy-mini/apps/reachy_sage_voice/services test # STT, TTS and research contract tests, native: loads the real speech models
+make -C devices/reachy-mini/apps/reachy_sage_voice/services test # research, the word alignment and the timings, native: no speech model
+make -C devices/reachy-mini/apps/reachy_sage_voice/services test-models # STT and TTS contract tests, native: loads the real speech models, Sage stopped
 make -C devices/reachy-mini/apps/reachy_sage_voice/services test-research # research alone: the web and Shazam are fakes, no model
 make -C devices/reachy-mini/apps/reachy_sage_voice/services test-docker   # all three again, in the sealed images
 make -C devices/reachy-mini/apps/reachy_sim test                 # the MuJoCo sim, headless (2-3 min)
@@ -51,8 +52,8 @@ voice app's `integration`, the robot tests, and the services' `vuln` and `test` 
 
 Run on the Mac only, never in CI:
 
-- The STT and TTS contract tests (`services test`): they load Parakeet and Pocket from the
-  Hugging Face cache in `services/.local/hf`, fetched on the first run. `test_only_azelma_is_baked_in`
+- The STT and TTS contract tests (`services test-models`: by hand with Sage stopped, and nightly): they
+  load Parakeet and Pocket from the Hugging Face cache in `services/.local/hf`, fetched on the first run. `test_only_azelma_is_baked_in`
   runs whenever `HF_HOME` is set, as `make` sets it.
 - `services test-docker`: the only run inside the sealed images, and the only one of the TTS image.
   The services' `deploy` target tests the new STT and research images before it switches to them; the

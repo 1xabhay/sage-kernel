@@ -149,7 +149,8 @@ def test_the_pocket_template_keeps_azelma_alive_offline_and_names_no_home():
     assert plist["ThrottleInterval"] == 10
     assert plist["ProgramArguments"] == ["@SERVICES@/.venv/bin/python", "app.py"]
     assert plist["WorkingDirectory"] == "@SERVICES@/tts"
-    assert plist["EnvironmentVariables"] == {"HF_HUB_OFFLINE": "1", "HF_HOME": "@SERVICES@/.local/hf",
+    # The model cache is one folder for every export, so it is never inside @SERVICES@.
+    assert plist["EnvironmentVariables"] == {"HF_HUB_OFFLINE": "1", "HF_HOME": "@HF@",
                                              "PORT": "@PORT@"}
     assert plist["StandardOutPath"] == plist["StandardErrorPath"] == "@LOG@"
     assert "/Users/" not in text and "/home/" not in text and "~" not in text
@@ -168,6 +169,50 @@ def test_the_pocket_agent_renders_for_this_checkout(tmp_path):
     assert plist["StandardOutPath"] == f"{tmp_path}/Library/Logs/reachy-sage/tts-pocket.log"
     if shutil.which("plutil"):
         assert subprocess.run(["plutil", "-lint", "-s", str(out)]).returncode == 0
+
+
+def services_repo(tmp_path: Path) -> Path:
+    """Make a throwaway repo with the services' Makefile and what the native TTS is built from."""
+    services = tmp_path / "repo" / PREFIX / "services"
+    (services / "tts").mkdir(parents=True)
+    for name in ("Makefile", "pocket.plist.in", "pyproject.toml", "uv.lock"):
+        shutil.copy(APP / "services" / name, services / name)
+    (services / "tts" / "app.py").write_text("")
+    (services / "stt").mkdir()
+    (services / "stt" / "app.py").write_text("")
+    (tmp_path / "repo" / ".gitignore").write_text(".deploy/\n.local/\n")
+    git(tmp_path / "repo", "init", "-q")
+    git(tmp_path / "repo", "add", ".")
+    git(tmp_path / "repo", "commit", "-qm", "init")
+    return services
+
+
+def cache(services: Path, tmp_path: Path, *args: str) -> str:
+    """HF_HOME as the services' Makefile exports it to every recipe, test-models included."""
+    done = make(services, tmp_path, "-pn", "test-models", *args)
+    return re.search(r"(?m)^HF_HOME := (.*)$", done.stdout)[1]
+
+
+def test_the_model_cache_is_one_folder_outside_every_checkout_and_export(tmp_path):
+    # 870 MB of weights: one copy under the main checkout's .deploy, whichever worktree or export
+    # runs, so test-models (by hand and nightly) and the agent read the same files.
+    services = services_repo(tmp_path)
+    shared = tmp_path / "repo" / ".deploy" / "hf"
+    shared.mkdir(parents=True)
+    assert cache(services, tmp_path) == str(shared)
+    out = tmp_path / "pocket.plist"
+    assert make(services, tmp_path, "pocket-plist", f"POCKET_PLIST={out}").returncode == 0
+    assert plistlib.loads(out.read_bytes())["EnvironmentVariables"]["HF_HOME"] == str(shared)
+    git(tmp_path / "repo", "worktree", "add", "-q", str(tmp_path / "other"))
+    assert cache(tmp_path / "other" / PREFIX / "services", tmp_path) == str(shared)
+
+
+def test_until_the_shared_cache_exists_the_checkouts_own_is_used(tmp_path):
+    # Before the one-time move, and in a copy with no git (the Space): nothing is fetched again.
+    services = services_repo(tmp_path)
+    assert cache(services, tmp_path) == f"{services}/.local/hf"
+    shutil.copytree(services, tmp_path / "copy")
+    assert cache(tmp_path / "copy", tmp_path) == f"{tmp_path}/copy/.local/hf"
 
 
 FAKE = """#!/bin/sh

@@ -438,17 +438,22 @@ impl Sim {
     }
 }
 
-/// One seed's history. `Err` is the report: the seed, the broken rule, and the history up to it.
-fn run(seed: u64, kinds: &mut BTreeSet<String>) -> Result<(), String> {
-    let policy = Policy {
+/// The policy every history runs under.
+pub fn policy() -> Policy {
+    Policy {
         owners: OWNERS.map(String::from).to_vec(),
         summarize_entries: 4,
         ..Policy::default()
-    };
+    }
+}
+
+/// One seed's history: each input and its time. `Err` is the report: the seed, the broken
+/// rule, and the history up to it.
+pub fn run(seed: u64, kinds: &mut BTreeSet<String>) -> Result<Vec<(f64, Input)>, String> {
     let mut rng = Rng(seed);
     let mut sim = Sim {
-        state: State::new(policy.clone()),
-        replayed: State::new(policy),
+        state: State::new(policy()),
+        replayed: State::new(policy()),
         now: START,
         ..Sim::default()
     };
@@ -473,11 +478,11 @@ fn run(seed: u64, kinds: &mut BTreeSet<String>) -> Result<(), String> {
         }
     }
     kinds.append(&mut sim.kinds);
-    Ok(())
+    Ok(sim.history)
 }
 
-#[test]
-fn any_seed_keeps_the_rules() {
+/// The seeds to run: `SAGE_SIM_SEED` alone, the first `SAGE_SIM_SEEDS`, or the first `many`.
+pub fn seeds(many: u64) -> std::ops::Range<u64> {
     let number = |name: &str| {
         let value = std::env::var(name).ok().filter(|v| !v.is_empty())?;
         Some(
@@ -486,19 +491,23 @@ fn any_seed_keeps_the_rules() {
                 .unwrap_or_else(|_| panic!("{name}={value} is not a number")),
         )
     };
-    let (one, many) = (number("SAGE_SIM_SEED"), number("SAGE_SIM_SEEDS"));
-    let seeds = match one {
+    match number("SAGE_SIM_SEED") {
         Some(seed) => seed..seed + 1,
-        None => 0..many.unwrap_or(SEEDS),
-    };
+        None => 0..number("SAGE_SIM_SEEDS").unwrap_or(many),
+    }
+}
+
+#[test]
+fn any_seed_keeps_the_rules() {
+    let seeds = seeds(SEEDS);
     let mut kinds = BTreeSet::new();
-    for seed in seeds {
+    for seed in seeds.clone() {
         if let Err(report) = run(seed, &mut kinds) {
             panic!("{report}");
         }
     }
     // The histories reach all of the core: every kind of fact is caused.
-    if one.or(many).is_none() {
+    if seeds == (0..SEEDS) {
         assert_eq!(kinds.len(), 19, "kinds of fact caused: {kinds:?}");
     }
 }

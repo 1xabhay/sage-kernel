@@ -22,7 +22,8 @@ vectors/   golden cases any implementation must pass (JSON, language-neutral)
 rv/        a RISC-V RV32IM user-mode machine, the first step of running the core on
            a real instruction set (rv/README.md)
 guest/     sage-core as a bare RISC-V program for that machine: one JSON request in,
-           one JSON answer out (`make guest`); the vectors run in it, byte for byte
+           one JSON answer out (`make guest`); the vectors and the simulator's
+           histories run in it, byte for byte, and the vectors under QEMU too
 ```
 
 Measured on 2026-10-20 (Mac, Colima, `qwen3:1.7b`): a 2.5 MB binary, 752 KiB of
@@ -79,8 +80,10 @@ left out are found with the `search_memory` tool, which the binary offers as its
 ## Run
 
 ```sh
-make test   # unit tests, golden vectors, the simulator and HTTP tests, in Docker (rust 1.99.1, pinned)
+make test   # unit tests, golden vectors, the simulator and HTTP tests, in Docker (rust 1.99.1, pinned,
+            # with qemu-user and the riscv-tests source for rv: Dockerfile.test)
 make sim    # the simulator alone (below)
+make histories  # 100 of the simulator's histories through the guest in rv (rv/README.md); about 6 minutes
 make guest  # sage-core as a RISC-V ELF file, in the build volume; `make test` builds and runs it
 make up     # the kernel on 127.0.0.1:8786; needs SAGE_DEVICES and SAGE_OWNERS in .env
 make down

@@ -1,8 +1,8 @@
 # rv
 
 A RISC-V machine in about 260 lines of Rust: RV32IM, user mode only. It is the first step
-of running the Sage core on a real instruction set, and nothing else in the experiment
-uses it yet.
+of running the Sage core on a real instruction set: the core runs in it as a guest
+(`../guest`), and nothing else in the experiment uses it yet.
 
 ```rust
 let mut m = rv::load_elf(1 << 20, &file).unwrap();   // or Machine::new(size) and fill m.mem
@@ -55,6 +55,27 @@ else. `rv/tests/` has one test for each instruction (`rv32i.rs`, `rv32m.rs`), th
 and every fault (`stops.rs`), and a hand-assembled program run from address 0 and from a
 hand-built ELF file (`hello.rs`). The programs are assembled by the small encoder in
 `tests/common/mod.rs`, which is itself checked against encodings worked out by hand
-from the specification's format tables. `guest.rs` runs real compiled code: sage-core
-built for bare RV32IM (`../guest`), which must answer every golden vector with the bytes
-the core answers natively.
+from the specification's format tables.
+
+**Checked against.** Three references that are not this crate, each in `make test`:
+
+- The official instruction tests (`official.rs`): the 43 `rv32ui` and 8 `rv32um` programs
+  of [riscv-tests](https://github.com/riscv-software-src/riscv-tests) at commit `61d7d48`,
+  fetched as source into the test image (`../Dockerfile.test`) with a checksum and built
+  on every run by `tests/riscv-tests/build.sh`. There is no RISC-V compiler: the image's
+  gcc expands the macros and rustc assembles and links. `riscv_test.h` there replaces
+  the upstream environment, which needs privileged mode. 50 pass. `fence_i` stops at
+  FENCE.I, which is the Zifencei extension and illegal here.
+- QEMU (`guest.rs`): `qemu-riscv32` 7.2 runs the same guest file, sage-core built for
+  bare RV32IM (`../guest`), on every request of the ten golden vectors. Its output and
+  exit status must be this machine's, and both must be the bytes the core answers natively.
+- The simulator's histories (`guest.rs`): every input of a seed's history
+  (`../core/tests/sim.rs`), and the prompt of every turn it leaves thinking, answered in
+  the machine and natively, byte for byte. `make test` runs 5 seeds of 200 inputs and
+  `make histories` 100.
+
+**Measured** on 2026-12-13 (Mac, Colima) by `make histories`, 100 seeds: 35,267 requests
+and 70.3 billion instructions, every answer the same, at 217 million instructions a
+second (8 million unoptimised, so the tests build this crate optimised). The dearest
+request took 5,067,872 instructions and 463,482 bytes of the guest's 1 MiB arena, which
+never frees. No request used more than 9,688 bytes of its 256 KiB stack.

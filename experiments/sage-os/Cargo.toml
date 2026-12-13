@@ -14,3 +14,7 @@ strip = true
 # The bare RISC-V build: small too, and it must abort on panic (nothing can unwind there).
 [profile.guest]
 inherits = "wasm"
+
+# The machine runs millions of instructions in the tests, about 20 times faster optimised.
+[profile.dev.package.rv]
+opt-level = 3

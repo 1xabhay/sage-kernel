@@ -1,7 +1,10 @@
 .PHONY: test test-models test-research test-align lint imports vuln secrets up down hygiene deploy up-tag
 
-# Native runs keep the Hugging Face cache inside this folder.
-export HF_HOME := $(CURDIR)/.local/hf
+# Native runs share one Hugging Face cache under the main checkout's .deploy, whichever worktree or
+# export runs (docs/DEPLOYING.md, "Voice services: the native TTS"). Until that folder exists, and in a
+# copy with no git, the cache is inside this folder, as it was.
+DEPLOY_ROOT ?= $(shell d=$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && cd "$$d/.." && pwd)
+export HF_HOME := $(firstword $(wildcard $(DEPLOY_ROOT)/.deploy/hf) $(CURDIR)/.local/hf)
 
 # The tag of stt, research and searxng (compose.yaml): by default the one running, so enroll, down
 # and the rest act on the live images; dev when none runs. deploy and up-tag name their own.
@@ -146,7 +149,7 @@ POCKET_AGENT = gui/$$(id -u)/$(POCKET_LABEL)
 pocket-plist:
 	mkdir -p "$$(dirname "$(POCKET_PLIST)")" "$$(dirname "$(POCKET_LOG)")"
 	sed -e "s|@LABEL@|$(POCKET_LABEL)|g" -e "s|@SERVICES@|$(CURDIR)|g" -e "s|@PORT@|$(POCKET_PORT)|g" \
-	  -e "s|@LOG@|$(POCKET_LOG)|g" pocket.plist.in > "$(POCKET_PLIST)"
+	  -e "s|@LOG@|$(POCKET_LOG)|g" -e "s|@HF@|$(HF_HOME)|g" pocket.plist.in > "$(POCKET_PLIST)"
 
 pocket-on: pocket-plist
 	uv sync --no-default-groups --group tts

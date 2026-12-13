@@ -29,7 +29,7 @@ healthy() {  # the TTS answering ready, within about POCKET_WAIT_S
 
 old=""  # a copy of the plist that was installed, whatever it ran: an export, or once a checkout
 trap '[ -z "$old" ] || rm -f "$old"' EXIT
-back() {  # <why>: the agent that ran before, loaded again, so a failed deploy never leaves the robot mute
+back() {  # <why>: the agent that ran before, loaded again, so a failed deploy leaves a voice
 	launchctl bootout "$agent" 2>/dev/null || true
 	[ -n "$old" ] || die "$1: nothing is started. make pocket-off brings the Docker TTS back."
 	quiet || true
@@ -39,7 +39,8 @@ not come back ($POCKET_PLIST, log $POCKET_LOG): make pocket-on SHA=<previous>, o
 	die "$1. The agent that ran before is running again; $sha is not deployed."
 }
 
-[ -z "$(git status --porcelain -- .)" ] || die "the services' tree is dirty: commit or stash it first (git status -- .)"
+[ -z "$(git status --porcelain -- .)" ] \
+	|| die "the services' tree is dirty: commit or stash it first (git status -- .)"
 full=$(git rev-parse --verify -q "$SHA^{commit}") || die "$SHA is not a commit here"
 sha=$(git rev-parse --short=7 "$full")
 git -C "$DEPLOY_ROOT" check-ignore -q .deploy/tts || die "$DEPLOY_ROOT/.deploy/ is not git-ignored"

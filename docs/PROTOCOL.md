@@ -441,7 +441,23 @@ after a conversation, never during a turn:
   `person` and `like` records, the last `day` line, open threads and
   promises. Records from an unknown voice are listed apart, under a note
   never to greet anyone by a name from them. Up to 2 records the block has
-  no room for ride on the newest line when they match it.
+  no room for ride on the newest line when they match it, newest first.
+- How long ago a record was said is worked out by the kernel, never left
+  to the model: each record in the block and on the line ends with one of
+  seven phrases, `(said today)`, `yesterday`, `N days ago` (2 to 6), `a
+  week ago` (7 to 13), `N weeks ago` (14 to 59 days, 2 to 8), `N months
+  ago` (60 to 364 days, months of 30), `over a year ago`. Days are whole
+  calendar days in `SAGE_TZ` between the record's `at` and the kernel's
+  clock, the same clock and zone each line's date is told from: said at
+  23:59 and asked about at 00:01, it was yesterday. A record's `at` is
+  when its cited line was heard (a `day` record: the conversation's last
+  line), not when the writer ran. A record with no time (`at` 0, from
+  before records) has no phrase. The phrases count toward the 600
+  characters: what no longer fits is passed over in the block's order, so
+  the oldest open thread or promise goes first and who the person is last,
+  and it still rides on a line that matches it. The block therefore
+  changes once a day, at midnight. "What time is it?" and the like are
+  answered by the kernel as before (`SAGE_TZ`, §9), unchanged.
 - Nothing is written before a conversation ends, so within one a line that
   has left the context (the last 5 to 8 exchanges) is kept as it was said,
   if the writer could be shown it (said to the kernel, not by a `guest`, not

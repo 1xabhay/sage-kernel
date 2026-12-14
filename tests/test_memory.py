@@ -15,7 +15,7 @@ import time
 import unittest
 from contextlib import closing
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -534,7 +534,10 @@ class Recall(unittest.TestCase):
 class When(Home):
     """How long ago a thing was said is worked out by the kernel, from the record's time and its own clock in the
     person's zone, and written beside the record: the small model is not left to subtract dates."""
-    NOON = datetime(2027, 3, 9, 12, 0, tzinfo=timezone.utc)  # a Tuesday
+    NOON = datetime(2027, 3, 9, 12, 0, tzinfo=UTC)  # a Tuesday
+
+    def at(self, days):
+        return (self.NOON - timedelta(days=days)).timestamp()
 
     def said(self, days, today=None):
         today = today or self.NOON
@@ -550,7 +553,7 @@ class When(Home):
         self.assertEqual(policy.ago(0.0, self.NOON), "")  # a record from before records has no time
 
     def test_a_day_is_a_calendar_day_where_the_person_is_not_24_hours(self):
-        late, early = datetime(2027, 3, 8, 23, 59, tzinfo=timezone.utc), datetime(2027, 3, 9, 0, 1, tzinfo=timezone.utc)
+        late, early = datetime(2027, 3, 8, 23, 59, tzinfo=UTC), datetime(2027, 3, 9, 0, 1, tzinfo=UTC)
         self.assertEqual(policy.ago(late.timestamp(), early), "yesterday")  # two minutes, across midnight
         self.assertEqual(policy.ago(early.timestamp(), early.replace(hour=23, minute=59)), "today")  # almost 24 hours
         auckland = ZoneInfo("Pacific/Auckland")  # 13 hours ahead: there both moments are on March 9
@@ -560,7 +563,7 @@ class When(Home):
                                     datetime(2027, 3, 15, 0, 15, tzinfo=spring)), "2 days ago")
 
     def test_each_record_in_the_block_and_on_the_line_says_when_it_was_said(self):
-        at = lambda days: (self.NOON - timedelta(days=days)).timestamp()  # noqa: E731
+        at = self.at
         facts = (record(1, "Their name is Wren.", at=at(70)), record(2, "They went to the dentist.", at=at(1)),
                  record(3, "Their sister visits on Friday.", kind="thread", at=at(3)),
                  record(4, "They talked about the allotment.", kind="day", at=at(0)),
@@ -574,7 +577,7 @@ class When(Home):
         self.assertNotIn("(said", policy.compile_prompt(state, "reachy", BODY).system)  # no clock, no guess
 
     def test_records_that_ride_on_the_line_are_newest_first_each_with_its_day(self):
-        at = lambda days: (self.NOON - timedelta(days=days)).timestamp()  # noqa: E731
+        at = self.at
         full = tuple(record(n, f"Keeps bees in hive {n}.", kind="like", at=at(0)) for n in range(1, 21))
         facts = full + (record(30, "They had porridge for breakfast.", kind="like", at=at(2)),
                         record(31, "They had pancakes for breakfast.", kind="like", at=at(1)),
@@ -586,7 +589,7 @@ class When(Home):
         self.assertNotIn("toast", line)  # two at most, the newest of those that match equally
 
     def test_the_block_keeps_its_budget_and_what_goes_first_is_the_oldest_open_thing(self):
-        at = lambda days: (self.NOON - timedelta(days=days)).timestamp()  # noqa: E731
+        at = self.at
         many = tuple(record(n, f"Fact number {n} " + "about the allotment " * 5, kind=("person", "like", "thread")[n % 3],
                             who=("owner", "unknown")[n % 2], at=at(n)) for n in range(1, 60))
         self.assertLessEqual(len(policy.recall(many, self.NOON)), policy.RECALL_CHARS)
@@ -605,7 +608,7 @@ class When(Home):
 
     def test_a_record_is_dated_by_the_line_it_cites_not_by_when_the_writer_got_to_it(self):
         self.clock.now = self.NOON.timestamp() - 86400 - 7200  # Monday, 10:00
-        kernel = self.kernel(tz=timezone.utc)
+        kernel = self.kernel(tz=UTC)
         self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person", "text": "They went to the dentist.",
                                                       "from": cited(prompt, "I went to the dentist this morning.")}],
                                       "day": "They talked about the dentist."}

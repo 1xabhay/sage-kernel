@@ -72,7 +72,8 @@
     "clock_date": "It's {day}, {month} {date}.",
     "clock_day": "It's {day}.",
     "forgot": "Okay. I forgot {count} of the things I remembered, and I won't keep what we just said.",
-    "remembers_more": "And {count} more."
+    "remembers_more": "And {count} more.",
+    "said": "{text} (said {when})"
   },
   "never_said": [
     "interrupted",
@@ -130,6 +131,15 @@
       "afternoon",
       "evening",
       "night"
+    ],
+    "ago": [
+      "today",
+      "yesterday",
+      "{n} days ago",
+      "a week ago",
+      "{n} weeks ago",
+      "{n} months ago",
+      "over a year ago"
     ]
   },
   "patterns": {

@@ -607,9 +607,9 @@ class EarlierInTheConversation(Home):
         kernel = self.kernel()  # the same journal, a new process
         line, _ = self.newest(kernel, "Where does my brother live?")
         self.assertIn("Tromso", line)
-        for n in range(policy.SESSION_TURNS):
+        for n in range(policy.SESSION_TURNS - len(self.FILLER) - 1):  # with the ten above, one past the cap
             self.say(kernel, f"Thing number {n} about my garden.")
-        self.assertEqual(len(self.rows(kernel, "session")), 1)  # closed at the cap: written only once it is quiet
+        self.assertEqual(self.rows(kernel, "session"), [("kernel", {"turns": policy.SESSION_TURNS, "reason": "cap"})])
         self.assertIn("My brother Anselm lives in Tromso.", kernel.state.earlier)
         self.later(kernel)
         self.assertEqual(kernel.state.earlier, ())  # the writer has them now

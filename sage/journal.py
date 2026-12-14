@@ -93,9 +93,10 @@ class Journal:
             connection.commit()
         self.head, self.state = head + len(rows), state
 
-    def session(self, cursor: int) -> tuple[int | None, list[tuple[int, dict, str]]]:
+    def session(self, cursor: int) -> tuple[int | None, list[tuple[int, dict, str, float]]]:
         """The first conversation closed after `cursor`: its `session` row's sequence, and each line heard in
-        it as (sequence, the submitted row's body, the reply delivered for it or ""). (None, []) when none closed.
+        it as (sequence, the submitted row's body, the reply delivered for it or "", when it was heard by the
+        kernel's clock). (None, []) when none closed.
         ponytail: the reply as decided, not as heard: a barge-in's cut is in its result row; join it if a promise
         Sage never finished saying is ever kept."""
         with closing(self._connect()) as connection:
@@ -103,12 +104,12 @@ class Journal:
                                      (cursor,)).fetchone()[0]
             if end is None:
                 return None, []
-            rows = connection.execute("SELECT sequence, kind, turn_id, body FROM journal WHERE sequence > ? AND "
+            rows = connection.execute("SELECT sequence, kind, turn_id, body, at FROM journal WHERE sequence > ? AND "
                                       "sequence < ? AND kind IN ('submitted', 'reply') ORDER BY sequence",
                                       (cursor, end)).fetchall()
-        said = {turn_id: json.loads(body).get("text", "") for _, kind, turn_id, body in rows if kind == "reply"}
-        return end, [(sequence, json.loads(body), said.get(turn_id, ""))
-                     for sequence, kind, turn_id, body in rows if kind == "submitted"]
+        said = {turn_id: json.loads(body).get("text", "") for _, kind, turn_id, body, _ in rows if kind == "reply"}
+        return end, [(sequence, json.loads(body), said.get(turn_id, ""), at)
+                     for sequence, kind, turn_id, body, at in rows if kind == "submitted"]
 
     def line(self, sequence) -> str:
         """The text of the heard line at `sequence`, "" if there is none: where a record came from."""

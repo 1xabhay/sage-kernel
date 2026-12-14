@@ -10,6 +10,7 @@ import json
 import math
 import re
 from dataclasses import asdict, dataclass, field, replace
+from datetime import datetime
 
 from sage import character, manifest, speech
 
@@ -62,6 +63,12 @@ RECALL_EXTRA = 2  # records the block has no room for that may ride on the newes
 STALE_S = 14 * 86400.0  # a day line or an open thread older than this is dropped; ponytail: a guess
 DAY_LINES = 7  # day lines kept, newest; only the last is in the block
 READ_BACK = 5  # records read aloud when asked what it remembers
+# Memory is written when a conversation ends, so until then a line that left the window would be nowhere
+# (memory benchmark, 2026-12: asked about nine lines later, stored 0%, used 0%). Such a line is kept as it was
+# said, and up to EARLIER_SHOWN ride on a newer line that matches them (`relevant`, as records do): no model call.
+# ponytail: a keyword match, so "the thing I told you this morning" finds nothing, and a question that left the
+# window can ride like any line; have the writer read the lines as they leave if the benchmark shows either.
+EARLIER, EARLIER_SHOWN = _PROMPT["earlier"], 2
 MEMORY, UNPLACED, NOTHING_YET = _PROMPT["memory"], _PROMPT["memory_unplaced"], _PROMPT["memory_none"]
 # In place of the block on a guest's turn (owner, 2026-11-23: memory is the owner's; a guest cannot read it back).
 # ponytail: wording unmeasured on any model; whatever the model makes of it, the records are not in its prompt.
@@ -164,6 +171,7 @@ class Exchange:
     acts: tuple[Act, ...] = ()  # what the body did on its own before this line, told just before it
     output: str = ""  # the model's raw answer, as it streamed: the bytes the model server has cached
     guest: bool = False  # the body said a guest spoke the line: answered with no memory in the prompt
+    who: str = ""  # whose line it may be remembered as (`memorable`); "": never, so it is not kept past the window
 
 
 @dataclass(frozen=True)
@@ -204,6 +212,7 @@ class Companion:
     said: int = 0  # lines said to Sage in the open conversation
     due: int = 0  # conversations closed and not yet read by the writer
     cursor: int = 0  # the journal sequence the writer has read through: nothing before it is read again
+    earlier: tuple[str, ...] = ()  # lines of the open conversation that left the window, for `_earlier`
 
 
 @dataclass(frozen=True)
@@ -353,6 +362,29 @@ ASKS_DATE = re.compile(_RULES["asks_date"])
 ASKS_DAY = re.compile(_RULES["asks_day"])
 
 
+# How long ago, in the character's words: today, yesterday, {n} days, a week, {n} weeks, {n} months, over a year.
+AGO, SAID = tuple(_CALENDAR["ago"]), _NOTES["said"]
+
+
+def ago(at: float, today) -> str:
+    """How long before `today` (now, in the person's zone: the datetime each line's `situation` is told from)
+    the moment `at` was, in whole calendar days there, never in 24 hours: said at 23:59 and asked about at 00:01,
+    it was yesterday. One of seven phrases, each from its first day: today (a clock set back too), yesterday,
+    2 to 6 days ago, a week ago (7 to 13), 2 to 8 weeks ago (14 to 59), 2 to 12 months ago (60 to 364, months of
+    30 days), over a year ago. "" for a record with no time (one from before records). The small model got 44%
+    of time questions right from dates alone (memory benchmark, 2026-12); it is told, not left to subtract.
+    ponytail: with no SAGE_TZ, `today` holds this machine's offset as of now, so a record from across a clock
+    change is placed an hour off, which matters only within an hour of midnight; set SAGE_TZ."""
+    if at <= 0:
+        return ""
+    days = (today.date() - datetime.fromtimestamp(at, today.tzinfo).date()).days
+    if days < 2:
+        return AGO[max(days, 0)]
+    if days < 14:
+        return AGO[2].format(n=days) if days < 7 else AGO[3]
+    return AGO[4].format(n=days // 7) if days < 60 else AGO[5].format(n=days // 30) if days < 365 else AGO[6]
+
+
 def _clock(dt) -> str:
     return f"{dt.hour % 12 or 12}:{dt.minute:02d} {'AM' if dt.hour < 12 else 'PM'}"
 
@@ -405,9 +437,11 @@ def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict,
 
 
 def _close(state: Companion, reason: str):
-    """The conversation ends: the writer is owed its lines, and the window is emptied (at the cap, cut to KEPT)."""
-    return (replace(state, exchanges=state.exchanges[-KEPT:] if reason == "cap" else (), spoke_at=None, said=0,
-                    due=state.due + 1),
+    """The conversation ends: the writer is owed its lines, and the window is emptied (at the cap, cut to KEPT).
+    At the cap the talk goes on and the writer waits for a quiet, so the lines out of the window stay in reach."""
+    kept = state.exchanges[-KEPT:] if reason == "cap" else ()
+    return (replace(state, exchanges=kept, spoke_at=None, said=0, due=state.due + 1,
+                    earlier=_aside(state.earlier, _gone(state.exchanges, kept)) if reason == "cap" else ()),
             (Row("session", "kernel", None, {"turns": state.said, "reason": reason}),))
 
 
@@ -760,9 +794,31 @@ def windowed(exchanges: tuple[Exchange, ...], exchange: Exchange) -> tuple[Excha
     return exchanges if len(exchanges) <= WINDOW else exchanges[-KEPT:]
 
 
-def compile_prompt(state: Companion, device: str, declared: dict, now: float | None = None) -> CompiledPrompt:
+def _gone(before, after) -> tuple[Exchange, ...]:
+    """The exchanges of `before` that are not in the window `after`."""
+    return tuple(x for x in before if all(x is not kept for kept in after))
+
+
+def _aside(earlier: tuple[str, ...], gone) -> tuple[str, ...]:
+    """`earlier` with the lines of the exchanges `gone` from the window, each only if the writer could be shown
+    it (`who`: said to Sage, clearly heard, not by a guest), cut as the writer's are; the newest SESSION_TURNS."""
+    return (earlier + tuple(x.user[:WRITER_LINE] for x in gone if x.who))[-SESSION_TURNS:]
+
+
+def _earlier(state: Companion) -> str:
+    """Up to EARLIER_SHOWN lines said earlier in this conversation and out of the window that match the newest
+    line, on that line only (like notes), in the person's own words."""
+    if state.turn.text.startswith("["):
+        return ""
+    found = relevant(state.earlier, state.turn.text, EARLIER_SHOWN)
+    return "\n\n" + EARLIER + "".join(f'\n- "{line}"' for line in found) if found else ""
+
+
+def compile_prompt(state: Companion, device: str, declared: dict, now: float | None = None,
+                   today=None) -> CompiledPrompt:
     """The prompt for the current turn of `device`, whose manifest is `declared`. With the time `now`, a day line
-    or open thread gone stale is left out of what is remembered (`_fresh`).
+    or open thread gone stale is left out of what is remembered (`_fresh`); with `today`, that time in the
+    person's zone, each record says how long ago it was said (`ago`).
 
     The body's senses and tools follow the persona, the same on every turn of that device. Another
     body's exchanges are one narrated line each. This body's past answers appear as the JSON the model gave, cut to what was heard, each followed by what its
@@ -784,7 +840,8 @@ def compile_prompt(state: Companion, device: str, declared: dict, now: float | N
     # ponytail: the owner's own line scored as a guest's is answered without the conversation so far; a body
     # unsure of the voice should send no mark rather than `guest` if that is heard too often.
     mine = state.turn.speaker != "guest"
-    state = replace(state, facts=_fresh(state.facts, now) if mine else ())
+    # What the person said earlier in the conversation is theirs like the records are: a guest's turn holds none.
+    state = replace(state, facts=_fresh(state.facts, now) if mine else (), earlier=state.earlier if mine else ())
 
     def framed(line: str, input: dict | None = None, newest: bool = False) -> str:
         when = f"[{input['when']}]\n" if input and input.get("when") else ""
@@ -804,11 +861,12 @@ def compile_prompt(state: Companion, device: str, declared: dict, now: float | N
                     {"role": "assistant", "content": _answer(exchange)}, *_cut(exchange), *_failures(exchange)]
     context += _acts(state.acts, device)
     context.append({"role": "user", "content": framed(state.turn.text, state.turn.input, True) + _watching(state.turn.input)
-                    + _notes(state) + _recalled(state)
+                    + _notes(state) + _recalled(state, today) + _earlier(state)
                     + reminder(declared) + "".join("\n\n" + REPAIRS[name] for name in repairs(state, device))})
     # Memory last: it changes only between conversations, and then the rest of the prefix stays cached.
+    # ponytail: and at midnight, when every "today" becomes "yesterday": one re-read of the history a day.
     system = persona + "\n\n" + examples + "\n\n" + manifest.describe(device, declared) + "\n\n" + (
-        recall(state.facts) if mine else WITHHELD)
+        recall(state.facts, today) if mine else WITHHELD)
     return CompiledPrompt(system, tuple(context), manifest.format_schema(declared["tools"], manifest.max_chars(declared)))
 
 
@@ -991,11 +1049,14 @@ def decided(state: Companion, turn_id: str, prompt: CompiledPrompt, output: str,
     rows.append(Row("completed", "kernel", turn_id))
     mine, rest = _own(state.acts, turn.source)
     exchange = Exchange(turn.text, text, reply_sequence, tuple(recorded), turn.source, input=_unheard(turn.input),
-                        acts=mine if text else (), output=output, guest=turn.speaker == "guest")  # with no words they wait in `acts`: told once
+                        acts=mine if text else (), output=output, guest=turn.speaker == "guest",  # with no words they wait in `acts`: told once
+                        who=_whose(turn))
+    exchanges = windowed(state.exchanges, exchange)
     idle = 0 if state.topic and _notes_match(state)[1] else state.notes_idle + 1  # judged before the turn is added
     # What the body did on its own is told with the next line Sage speaks to: an unkept exchange leaves it waiting.
     return replace(state, turn=replace(turn, status="completed", text=""), open=state.open + tuple(opened),
-                   acts=rest if text else state.acts, exchanges=windowed(state.exchanges, exchange), notes_idle=idle), tuple(rows)
+                   acts=rest if text else state.acts, exchanges=exchanges, notes_idle=idle,
+                   earlier=_aside(state.earlier, _gone(state.exchanges, exchanges))), tuple(rows)
 
 
 # Memory ------------------------------------------------------------------------------------
@@ -1012,12 +1073,14 @@ def _ranked(facts) -> tuple[list[dict], list[dict]]:
     return known[:CORE_KNOWN] + days[:1] + held, known[CORE_KNOWN:] + days[1:]
 
 
-def _core(facts) -> list[dict]:
-    """The records in the system prompt's block: as much of the core as fits RECALL_CHARS, heads included."""
+def _core(facts, today=None) -> list[dict]:
+    """The records in the system prompt's block: as much of the core as fits RECALL_CHARS, heads included and
+    each record as it is shown (`_dated`). What has no room is passed over in the order of `_ranked`, so the
+    first to go is the oldest thing still open, and who they are the last; it may still ride on a line (`_recalled`)."""
     used, shown = len(MEMORY) + (len(UNPLACED) + 1 if any(r["who"] != "owner" for r in facts) else 0), []
     for record in _ranked(facts)[0]:
-        if used + len(_told(record)) + 3 <= RECALL_CHARS:  # one too long never cuts the shorter ones after it
-            used += len(_told(record)) + 3
+        if used + len(_dated(record, today)) + 3 <= RECALL_CHARS:  # one too long never cuts the shorter ones after it
+            used += len(_dated(record, today)) + 3
             shown.append(record)
     return shown
 
@@ -1026,27 +1089,36 @@ def _told(record: dict) -> str:
     return AS_KIND.get(record["kind"], "{text}").replace("{text}", record["text"])
 
 
-def recall(facts) -> str:
+def _dated(record: dict, today) -> str:
+    """A record as the model is shown it: with how long ago it was said, when the time `today` is known. The
+    phrase dates the saying, not the thing said: "Their test is tomorrow. (said 2 days ago)"."""
+    when = ago(record["at"], today) if today else ""
+    return SAID.format(text=_told(record), when=when) if when else _told(record)
+
+
+def recall(facts, today=None) -> str:
     """What Sage remembers, for the end of the system prompt: at most RECALL_CHARS. It is a function of the
-    records alone, and they change only between conversations (the writer), or when the owner forgets or fixes
-    one. What a voice it could not place said is listed apart: it is used, and nobody is greeted by name from it."""
-    shown = _core(facts)
-    mine = "".join(f"\n- {_told(r)}" for r in shown if r["who"] == "owner")
-    other = "".join(f"\n- {_told(r)}" for r in shown if r["who"] != "owner")
+    records and the day (`today`: each says how long ago it was said), and the records change only between
+    conversations (the writer), or when the owner forgets or fixes one. What a voice it could not place said is listed apart: it is used, and nobody is greeted by name from it."""
+    shown = _core(facts, today)
+    mine = "".join(f"\n- {_dated(r, today)}" for r in shown if r["who"] == "owner")
+    other = "".join(f"\n- {_dated(r, today)}" for r in shown if r["who"] != "owner")
     return MEMORY + (mine or ("" if other else "\n" + NOTHING_YET)) + (f"\n{UNPLACED}{other}" if other else "")
 
 
-def _recalled(state: Companion) -> str:
+def _recalled(state: Companion, today=None) -> str:
     """Up to RECALL_EXTRA records that match the newest line and are not in the block, on that line only (like
     notes): however few there are, one the block left out is still found by asking for it. As in the block,
-    what a voice it could not place said is listed apart, under the same note."""
+    what a voice it could not place said is listed apart, under the same note. Newest first, as within the
+    block, each with how long ago it was said: asked which came first or last, the order is on the page, and of
+    records that match alike the newest ride. They are matched by their own words, never by the phrase."""
     if state.turn.text.startswith("["):
         return ""
-    shown = [r["id"] for r in _core(state.facts)]
-    left = [r for r in state.facts if r["id"] not in shown]
+    shown = [r["id"] for r in _core(state.facts, today)]
+    left = sorted((r for r in state.facts if r["id"] not in shown), key=lambda r: -r["at"])
     found = relevant(tuple(_told(r) for r in left), state.turn.text, RECALL_EXTRA)
     found = [r for r in left if _told(r) in found][:RECALL_EXTRA]
-    return "".join("\n\n" + head + "".join(f"\n- {_told(r)}" for r in part)
+    return "".join("\n\n" + head + "".join(f"\n- {_dated(r, today)}" for r in part)
                    for head, part in ((RECALLED, [r for r in found if r["who"] == "owner"]),
                                       (UNPLACED, [r for r in found if r["who"] != "owner"])) if part)
 
@@ -1095,6 +1167,11 @@ def _clean(text) -> str:
     return " ".join(text.split())[:MAX_FACT] if isinstance(text, str) else ""
 
 
+def _whose(turn: Turn) -> str:
+    """`memorable`, of a turn: the same rule for a line kept past the window as for one shown to the writer."""
+    return memorable({"text": turn.text, "input": turn.input, "addressed": turn.addressed, "speaker": turn.speaker})
+
+
 def memorable(body: dict) -> str:
     """Who a journaled `submitted` line may be remembered from: "owner", or "unknown" when the body could not
     tell (no voiceprint enrolled); "" for a line never written to memory: one not said to Sage, a guest's
@@ -1136,15 +1213,17 @@ def writer_prompt(facts, lines) -> CompiledPrompt:
                                               + WRITER["writer_said"] + said},), WRITER_FORMAT)
 
 
-def written(state: Companion, end: int | None, lines, output: str | None, now: float):
+def written(state: Companion, end: int | None, lines, output: str | None, now: float, said_at: dict | None = None):
     """Apply what the writer answered for the conversation that closed at journal sequence `end`. `lines` are
     the ones it was shown, (sequence, who, text, reply); `output` None: there were none, and it was not asked.
+    `said_at` is when each was heard, by its sequence: a record's `at` is its cited line's time (the day line's,
+    the last line's), since the writer may run hours after the talk; `now` for a line with no time given.
     An operation is refused unless it cites one of those lines, and a line from a voice the body could not place
     never changes what the owner said. Whatever the answer, the cursor moves past the conversation: it is never
     read again, so a dropped memory cannot grow back."""
     if end is None:  # nothing closed after the cursor: the count was stale (a spoken forget jumps the cursor)
         return replace(state, due=0), ()
-    who_said = {sequence: who for sequence, who, _, _ in lines}
+    who_said, said_at = {sequence: who for sequence, who, _, _ in lines}, said_at or {}
     try:
         answer = json.loads(output) if output else {}
     except ValueError:
@@ -1175,13 +1254,14 @@ def written(state: Companion, end: int | None, lines, output: str | None, now: f
             facts = tuple(r for r in facts if r is not old)
             rows.append(Row("forget", "writer", None, {"id": old["id"], "from": op["from"]}))
         else:
-            record = ({**old, "who": who if who == "owner" else old["who"], "text": text, "at": now, "from": op["from"]}
-                      if op["op"] == "update" else _record(facts, who, op["kind"], text, now, op["from"]))
+            at = said_at.get(op["from"], now)
+            record = ({**old, "who": who if who == "owner" else old["who"], "text": text, "at": at, "from": op["from"]}
+                      if op["op"] == "update" else _record(facts, who, op["kind"], text, at, op["from"]))
             facts, kept = _kept(facts, record, now, "writer")
             rows += kept
     if lines and (day := _clean(answer.get("day"))):
         record = _record(facts, "owner" if all(who == "owner" for who in who_said.values()) else "unknown", "day",
-                         day, now, lines[0][0])
+                         day, said_at.get(lines[-1][0], now), lines[0][0])
         facts, kept = _kept(facts, record, now, "writer")
         rows += kept
     facts, kept = _kept(facts, None, now)
@@ -1213,7 +1293,8 @@ def remembering(state: Companion, device: str, head: int, cap: int = manifest.MA
         gone = [r for r in state.facts if named and named <= set(_terms(r["text"]))]
         rows = tuple(Row("forget", "kernel", turn.turn_id, {"id": r["id"]}) for r in gone) + (
             Row("forget", "kernel", turn.turn_id, {"through": head}),)
-        state = replace(state, facts=tuple(r for r in state.facts if r not in gone), cursor=max(state.cursor, head), due=0)
+        state = replace(state, facts=tuple(r for r in state.facts if r not in gone), cursor=max(state.cursor, head), due=0,
+                        earlier=(), exchanges=tuple(replace(x, who="") for x in state.exchanges))  # nor kept past the window
         return state, rows, _NOTES["forgot"].format(count=len(gone)) if gone else _LINES["forgot_none"]
     if not ASKS_MEMORY.search(plain):
         return state, (), ""
@@ -1365,11 +1446,12 @@ def report_turn(state: Companion, source: str, turn_id: str, reply: dict | None,
     if turn.turn_id == turn_id and turn.status == "active":
         heard = (text or "") if status == "interrupted" else ""
         mine, rest = _own(state.acts, turn.source)
+        exchanges = windowed(state.exchanges, Exchange(turn.text, heard, device=turn.source,
+                                                       interrupted=status == "interrupted",
+                                                       input=_unheard(turn.input), acts=mine,
+                                                       guest=turn.speaker == "guest", who=_whose(turn)))
         state = replace(state, turn=replace(turn, status="interrupted", text=""), acts=rest if heard else state.acts,
-                        exchanges=windowed(state.exchanges, Exchange(turn.text, heard, device=turn.source,
-                                                                     interrupted=status == "interrupted",
-                                                                     input=_unheard(turn.input), acts=mine,
-                                                                     guest=turn.speaker == "guest")))
+                        exchanges=exchanges, earlier=_aside(state.earlier, _gone(state.exchanges, exchanges)))
         body = {"turn_id": turn_id, "status": status, "reason": reason, "text": text, "timing": timing,
                 "duration_ms": duration_ms}
         # A streaming reply has no sequence yet, so its duration is kept under "reply" (lead).
@@ -1420,4 +1502,5 @@ def decode(data: dict) -> Companion:
         facts=records(data.get("facts", ())), topic=data.get("topic", ""), notes=tuple(data.get("notes", ())),
         notes_idle=data.get("notes_idle", 0), acts=tuple(Act(**a) for a in data.get("acts", ())),
         lanes=tuple(Turn(**t) for t in data.get("lanes", ())),  # none before v1.2: one lane, `turn`
-        spoke_at=data.get("spoke_at"), said=data.get("said", 0), due=data.get("due", 0), cursor=data.get("cursor", 0))
+        spoke_at=data.get("spoke_at"), said=data.get("said", 0), due=data.get("due", 0), cursor=data.get("cursor", 0),
+        earlier=tuple(data.get("earlier", ())))

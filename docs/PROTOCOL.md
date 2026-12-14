@@ -442,6 +442,17 @@ after a conversation, never during a turn:
   promises. Records from an unknown voice are listed apart, under a note
   never to greet anyone by a name from them. Up to 2 records the block has
   no room for ride on the newest line when they match it.
+- Nothing is written before a conversation ends, so within one a line that
+  has left the context (the last 5 to 8 exchanges) is kept as it was said,
+  if the writer could be shown it (said to the kernel, not by a `guest`, not
+  the TV's, not maybe misheard), the newest 40, in the checkpoint
+  (`earlier`; each exchange there gains `who`). Up to 2 that match the
+  newest line by its words ride on that line, quoted, on any turn but a
+  guest's. No model is asked for this: a turn is still one call to the
+  talking model, and the writer is still asked once, after the end. The
+  lines go when the conversation ends after its quiet (the writer reads
+  them then) or with a "forget"; at 40 lines they stay, since the talk goes
+  on and the writer waits for the quiet.
 - Said to the kernel by anyone but a guest, "forget about …" drops every
   record holding those words at once, with no model call, and nothing said
   in the conversation up to then is ever shown to the writer; "what do you

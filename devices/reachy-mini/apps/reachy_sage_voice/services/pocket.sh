@@ -69,7 +69,8 @@ fi
 
 # Every other TTS stops before the tests load the model, so it is never loaded twice.
 if [ -f "$POCKET_PLIST" ]; then old=$(mktemp) && cp "$POCKET_PLIST" "$old"; fi
-$COLIMA stop reachy-sage-voice-tts-1
+# There may be no Docker TTS on this Mac; one that would not stop still holds the port, and quiet says so.
+$COLIMA stop reachy-sage-voice-tts-1 2>/dev/null || true
 if [ -f "$src/$POCKET_PID" ]; then  # one started before launchd
 	kill "$(cat "$src/$POCKET_PID")" || true
 	rm "$src/$POCKET_PID"

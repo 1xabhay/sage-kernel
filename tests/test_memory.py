@@ -529,6 +529,92 @@ class Recall(unittest.TestCase):
             self.assertEqual(state.facts, facts)  # read past, not thrown away: only the writer or the owner drops
 
 
+class EarlierInTheConversation(Home):
+    """What was said in a long conversation stays in reach once it has left the window: no memory is written
+    before the conversation ends, so until then the line itself rides on a later line that asks for it."""
+    FILLER = ("The kettle is slow today.", "That lamp flickers again.", "I should water the fern.",
+              "The radiator is ticking.", "This chair squeaks.", "It smells like toast in here.",
+              "The neighbours are mowing.", "I can never find a pen.")
+
+    def chat(self, kernel, *lines):
+        for line in (*lines, *self.FILLER):
+            self.say(kernel, line)
+
+    def newest(self, kernel, text, **marks):
+        """The newest message of the prompt `text` is answered from, and the rest of that prompt."""
+        self.say(kernel, text, **marks)
+        prompt = self.asked[-1]
+        return prompt.context[-1]["content"], prompt.system + json.dumps(prompt.context[:-1])
+
+    def test_a_line_that_left_the_window_rides_on_a_later_line_that_asks_for_it(self):
+        kernel = self.kernel()
+        self.chat(kernel, "My sister Odile visits on Friday.")
+        line, rest = self.newest(kernel, "Who is visiting me on Friday?")
+        self.assertNotIn("Odile", rest)  # out of the window, and no record yet: the conversation is still open
+        self.assertEqual(kernel.state.facts, ())
+        self.assertIn(policy.EARLIER + '\n- "My sister Odile visits on Friday."', line)
+        self.assertNotIn("kettle", line)  # only what matches
+        line, _ = self.newest(kernel, "Tell me something odd about octopuses.")
+        self.assertNotIn(policy.EARLIER, line)  # a line that asks for none of it carries none
+
+    def test_it_costs_no_model_call_the_reply_waits_on_the_talking_model_alone(self):
+        kernel = self.kernel()
+        self.chat(kernel, "My cat is called Pumpernickel.")
+        kernel.tick()  # the clock that starts the writer: nothing is owed mid-conversation
+        self.say(kernel, "What is my cat called?")
+        self.assertIn("Pumpernickel", self.asked[-1].context[-1]["content"])
+        self.assertEqual(len(self.asked), 2 + len(self.FILLER))  # one call a line, as before
+        self.assertEqual(self.wrote, [])  # and none to the writer before the conversation ends
+        self.later(kernel)
+        self.assertEqual(len(self.wrote), 1)  # then one, as before
+
+    def test_at_most_two_lines_ride_and_the_newest_forty_are_kept(self):
+        kernel = self.kernel()
+        self.chat(kernel, "I grow tomatoes on the balcony.", "My tomatoes won a prize.", "Tomatoes need a lot of sun.")
+        line, _ = self.newest(kernel, "How are my tomatoes doing?")
+        self.assertEqual(line.count("omatoes"), 1 + policy.EARLIER_SHOWN)
+        state = policy.Companion(earlier=tuple(f"Line {n}." for n in range(policy.SESSION_TURNS)))
+        gone = (replace(policy.Exchange("One more.", "Yes."), who="owner"),)
+        self.assertEqual(policy._aside(state.earlier, gone)[-1], "One more.")
+        self.assertEqual(len(policy._aside(state.earlier, gone)), policy.SESSION_TURNS)
+
+    def test_only_a_line_the_writer_could_be_shown_is_kept_and_a_guest_is_shown_none(self):
+        kernel = self.kernel()
+        self.say(kernel, "My spare key is under the blue flowerpot.")
+        self.say(kernel, "My spare key is in the shed.", speaker="guest")
+        self.say(kernel, "The spare key is at the bank.", addressed=False, speaker="unknown")
+        self.say(kernel, "spare key garden gnome", input={"medium": "speech", "confidence": 0.2})
+        self.chat(kernel)
+        self.assertEqual(kernel.state.earlier, ("My spare key is under the blue flowerpot.",))
+        line, _ = self.newest(kernel, "Where is the spare key?", speaker="guest")
+        self.assertNotIn("flowerpot", line)  # memory is the owner's, and so is what they said earlier
+        line, _ = self.newest(kernel, "Where is the spare key?")
+        self.assertIn("flowerpot", line)
+
+    def test_a_forget_lets_go_of_every_line_said_so_far_in_the_window_or_out_of_it(self):
+        kernel = self.kernel()
+        self.chat(kernel, "I take my pills at nine.")
+        self.say(kernel, "I keep the pills in the kitchen.")
+        self.assertTrue(self.say(kernel, "Forget that."))
+        self.assertEqual(kernel.state.earlier, ())
+        self.chat(kernel)
+        line, _ = self.newest(kernel, "When do I take my pills, and where are they?")
+        self.assertNotIn(policy.EARLIER, line)
+
+    def test_the_lines_go_when_the_conversation_ends_stay_at_forty_lines_and_survive_a_restart(self):
+        kernel = self.kernel()
+        self.chat(kernel, "My brother Anselm lives in Tromso.")
+        kernel = self.kernel()  # the same journal, a new process
+        line, _ = self.newest(kernel, "Where does my brother live?")
+        self.assertIn("Tromso", line)
+        for n in range(policy.SESSION_TURNS):
+            self.say(kernel, f"Thing number {n} about my garden.")
+        self.assertEqual(len(self.rows(kernel, "session")), 1)  # closed at the cap: written only once it is quiet
+        self.assertIn("My brother Anselm lives in Tromso.", kernel.state.earlier)
+        self.later(kernel)
+        self.assertEqual(kernel.state.earlier, ())  # the writer has them now
+
+
 class Spoken(Home):
     def remembered(self, *texts):
         kernel = self.kernel()

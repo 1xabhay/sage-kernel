@@ -229,7 +229,8 @@ case "$name $*" in
   launchctl\\ bootout*) rm -f "$here/loaded" ;;
   launchctl\\ print*) [ -f "$here/loaded" ] ;;
   docker*\\ start\\ *) touch "$here/docker-tts" ;;
-  docker*\\ stop\\ *) rm -f "$here/docker-tts" ;;
+  docker*\\ stop\\ *) [ ! -f "$here/no-docker-tts" ] || { echo "No such container" >&2; exit 1; }
+    rm -f "$here/docker-tts" ;;
   curl*) { [ -f "$here/docker-tts" ] || { [ -f "$here/loaded" ] \\
     && ! grep -qf "$here/unhealthy" "$here/loaded" 2>/dev/null; }; } && echo '{"ready": true}' ;;
   python*unittest*) echo "Ran 7 tests in 0.1s" >&2; [ ! -f "$here/tests-fail" ] ;;
@@ -318,6 +319,15 @@ def test_pocket_on_runs_the_tts_tests_in_the_export_before_it_starts_the_agent(
     # After the old TTS is stopped, so never two copies of the model; before the new one starts.
     assert at(ran, "docker --context colima stop reachy-sage-voice-tts-1") < tests
     assert at(ran, "launchctl bootout") < tests < at(ran, "launchctl bootstrap")
+
+
+def test_pocket_on_runs_on_a_mac_that_has_no_docker_tts(tmp_path, monkeypatch):
+    # The first real run, 2026-12-13: the container was long gone and its stop ended the deploy.
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "no-docker-tts").touch()
+    done, ran = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    assert at(ran, "docker --context colima stop") < at(ran, "launchctl bootstrap")
 
 
 def test_pocket_on_with_failing_tts_tests_starts_nothing_and_says_how_to_get_a_voice_back(

@@ -20,6 +20,25 @@ EARLIER = {"turn": {"turn_id": "r1", "source": "reachy", "status": "completed", 
            "open": [], "facts": ["Their name is Juno."], "exchanges": [
                {"user": "My name is Juno.", "reply": "Hi Juno!", "reply_sequence": 2, "repeat": False, "calls": []}]}
 
+# As main's kernel wrote it on 2026-12-19 (e159d5f, after "same utterance"): flat facts, the model's own
+# `remember` as a call, each exchange's `output`, and what each lane last heard (`said`, `said_at`).
+_HEARD = {"medium": "speech", "confidence": 0.9, "when": "Saturday, December 19, 2026, 3:13 PM, afternoon, winter"}
+RELEASED = {
+    "turn": {"turn_id": "m1", "source": "mac", "status": "completed", "text": "", "timing": {}, "input": _HEARD,
+             "said": "hello there my friend", "said_at": 500.0},
+    "exchanges": [
+        {"user": "My name is Juno.", "reply": "Hi Juno!", "reply_sequence": 5, "device": "reachy",
+         "calls": [{"name": "remember", "input": "Their name is Juno.", "sequence": None, "outcome": "", "done": ""}],
+         "interrupted": False, "input": _HEARD, "acts": [],
+         "output": '{"reply": "Hi Juno!", "remember": "Their name is Juno."}'},
+        {"user": "Hello there my friend.", "reply": "Hello from here.", "reply_sequence": 14, "calls": [],
+         "device": "mac", "interrupted": False, "input": _HEARD, "acts": [], "output": '{"reply": "Hello from here."}'}],
+    "open": [{"sequence": 14, "target": "mac", "turn_id": "m1", "kind": "reply", "deadline": 530.0}],
+    "quiet_until": None, "facts": ["Their name is Juno.", "They like tea."], "topic": "", "notes": [],
+    "notes_idle": 3, "acts": [],
+    "lanes": [{"turn_id": "r2", "source": "reachy", "status": "completed", "text": "", "timing": {}, "input": _HEARD,
+               "said": "i like tea a lot", "said_at": 499.0}]}
+
 
 class JournalTests(unittest.TestCase):
     def setUp(self):
@@ -111,6 +130,24 @@ class EarlierJournal(unittest.TestCase):
         self.assertEqual(policy.lane(again, device).turn_id, old.turn.turn_id)
         self.assertEqual(again.exchanges[-1].device, "phone")
         self.assertIn(policy.lane(again, device).status, {old.turn.status, "unknown"})
+
+    def test_a_checkpoint_of_the_released_kernel_reads_with_every_fact_and_no_conversation_owed(self):
+        """The live journal is main's: its checkpoint must open as it is, with nothing of it lost or re-read."""
+        if os.environ.get("SAGE_COMPAT_JOURNAL"):
+            self.skipTest("the written checkpoint only")
+        with closing(sqlite3.connect(self.path)) as connection, connection:
+            connection.execute("INSERT OR REPLACE INTO checkpoint VALUES (1, ?)", (json.dumps(RELEASED),))
+        state = Journal(self.path).state
+        self.assertEqual([(r["who"], r["kind"], r["text"]) for r in state.facts],
+                         [("owner", "person", "Their name is Juno."), ("owner", "person", "They like tea.")])
+        self.assertEqual([x.user for x in state.exchanges], ["My name is Juno.", "Hello there my friend."])
+        self.assertEqual((state.turn.said, policy.lane(state, "reachy").said_at), ("hello there my friend", 499.0))
+        # No conversation is open and none waits for the writer: lines from before the marks are never written.
+        self.assertEqual((state.spoke_at, state.said, state.due, state.cursor), (None, 0, 0, 0))
+        self.assertEqual(policy.memorable({"text": "My name is Juno.", "timing": {}}), "")
+        self.assertEqual(policy.decode(json.loads(json.dumps(policy.encode(state)))), state)
+        for fact in RELEASED["facts"]:
+            self.assertIn(fact, self.system(state, "reachy"))
 
 
 if __name__ == "__main__":

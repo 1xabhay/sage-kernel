@@ -1,6 +1,7 @@
 """The body with no robot: WAV files as the microphone, a WAV file as the speaker."""
 
 import asyncio
+import os
 import subprocess
 import sys
 import wave
@@ -226,3 +227,23 @@ def test_this_body_uses_its_own_token_when_one_is_set(monkeypatch):
                                   "SAGE_VOICE_LOCAL_TOKEN": "its-own"}))
     assert tokens == ["robots", "its-own"]
 
+
+def test_a_mac_with_no_robot_talks_on_its_own_token_alone(monkeypatch):
+    # make install with no ROBOT writes SAGE_VOICE_LOCAL_TOKEN and no robot's token: there is none.
+    from reachy_sage_voice.__main__ import check
+
+    unset = []
+
+    async def talk(media):  # what the pipeline would refuse to start without
+        unset.append([name for name in local.REQUIRED if not os.environ.get(name)])
+
+    for name in local.REQUIRED:
+        monkeypatch.setenv(name, "http://127.0.0.1:1")
+    monkeypatch.setenv("SAGE_VOICE_KERNEL_TOKEN", "")
+    monkeypatch.setenv("SAGE_VOICE_LOCAL_TOKEN", "its-own")
+    monkeypatch.setattr(local, "check",
+                        lambda env, required, reach: check(env, required, lambda env: []))
+    monkeypatch.setattr(local, "sdk_audio", FakeAudio)
+    monkeypatch.setattr(local, "talk", talk)
+    local.main([])
+    assert unset == [[]]

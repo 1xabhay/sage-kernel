@@ -205,9 +205,9 @@ sage-down:
 
 # From a fresh clone to a talking robot: the checks, both settings files with one new token, then every
 # deploy in order and sage-up (make/install.py). A second run keeps the settings and deploys again.
+# With no ROBOT: a Mac with no robot, up to the voice's make talk.
 install:
 	$(MAIN_ONLY)
-	@[ -n "$(ROBOT)" ] || { echo "usage: make install ROBOT=<the robot's host name or address>, such as reachy-mini.local" >&2; exit 1; }
 	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "make install: $(PYTHON) is older than 3.11. Install with: brew install python" >&2; exit 1; }
 	$(PYTHON) make/install.py "$(ROBOT)"
 

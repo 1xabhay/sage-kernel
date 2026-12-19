@@ -64,12 +64,16 @@ identity, memory, the journal and authorization, and never gets a shell of its o
 ### Quick start
 
 With a Reachy Mini on your network and a Mac, one command takes a fresh clone to a talking robot
-(`brew install colima docker uv ollama` first). It checks the tools, the robot and Docker, writes
+(`brew install colima docker docker-compose uv ollama` first). It checks the tools, the robot and Docker, writes
 both settings files with one new token, and deploys every part in order:
 
 ```sh
 make install ROBOT=reachy-mini.local
 ```
+
+No robot? `make install` alone sets Sage up for the Mac itself, and
+`make -C devices/reachy-mini/apps/reachy_sage_voice talk` then talks with it on the Mac's microphone and
+speaker (headphones for the first try).
 
 It is tested with a fake Mac; a run on a Mac that has never had Sage is not yet on record.
 

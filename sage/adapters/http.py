@@ -34,6 +34,8 @@ def parse_devices(spec: str) -> dict[str, str]:
         if not NAME.fullmatch(name) or len(token) < 32 or name in devices.values():
             raise ValueError("SAGE_DEVICES entries must be name=token: a unique lowercase name and a token "
                              "of at least 32 characters")
+        if token.startswith("replace-with"):  # .env.example's placeholder is public
+            raise ValueError(f"SAGE_DEVICES: the token of {name} is the placeholder from .env.example: set a real one")
         devices[token] = name
     return devices
 

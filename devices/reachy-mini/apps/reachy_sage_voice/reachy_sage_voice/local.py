@@ -163,6 +163,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     load_settings()
+    if os.environ.get("SAGE_VOICE_LOCAL_TOKEN"):  # its own: a Mac with no robot has no other
+        os.environ["SAGE_VOICE_KERNEL_TOKEN"] = os.environ["SAGE_VOICE_LOCAL_TOKEN"]
     if bool(args.sources) != bool(args.out):
         parser.error("--in and --out go together")
     if args.sources:

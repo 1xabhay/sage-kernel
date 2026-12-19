@@ -78,6 +78,8 @@ and every protocol change is listed under **Protocol**.
   "a small robot friend talking with the person in front of you", the redesign "a small robot companion at home
   with the person talking to you"). A body's own `body` text says what it is. The rest of the persona is the
   companion's, above, for every speaking body, the Reachy voice included: it has no persona of its own any more.
+- A `SAGE_DEVICES` token that is still the placeholder from `.env.example` (`replace-with...`) stops the
+  kernel at start, naming the device: the placeholder is public and was accepted as a token.
 - The voice's local text to speech times each streamed word by Pocket TTS's own attention to its
   text instead of the word's share of a guessed sentence length: a word goes out with the 80 ms
   frame it starts in (starts within 160 ms of the recogniser's for 85% of words, against 30%;

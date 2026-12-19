@@ -7,6 +7,7 @@ or a robot: every command goes to a fake runner that records it and answers from
 import contextlib
 import io
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -23,6 +24,11 @@ TOOLS = {"docker", "uv", "ollama", "colima", "brew"}
 ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "daemon/start?wake_up=false",
          "start sage-kernel-kernel-1", "make up", "services deploy SHA=HEAD",
          "services pocket-on", "reachy_sage_voice deploy", "make sage-up")
+NO_ROBOT = ("compose version", "colima info", "ollama pull qwen3:4b-instruct", "start sage-kernel-kernel-1", "make up",
+            "services deploy SHA=HEAD", "services pocket-on", "uv sync --directory")
+TALK = "make -C devices/reachy-mini/apps/reachy_sage_voice talk"
+URLS = {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:8776", "SAGE_VOICE_STT_URL": "http://127.0.0.1:8781",
+        "SAGE_VOICE_TTS_URL": "http://127.0.0.1:8782"}
 
 
 class Mac:
@@ -56,11 +62,16 @@ class Install(unittest.TestCase):
         voice.mkdir(parents=True)
         (self.root / ".env.example").write_text(
             "SAGE_DEVICES=reachy=replace-with-a-32-plus-character-token\nSAGE_MODEL=qwen3:4b-instruct\nSAGE_TZ=\n")
-        (voice / ".env.example").write_text("SAGE_VOICE_KERNEL_URL=http://127.0.0.1:8776\nSAGE_VOICE_KERNEL_TOKEN=\n")
+        (voice / ".env.example").write_text(
+            "".join(f"{key}={url}\n" for key, url in URLS.items()) + "SAGE_VOICE_KERNEL_TOKEN=\n")
 
     def install(self, mac, robot="reachy-mini.local", **more):
-        with contextlib.redirect_stdout(io.StringIO()):  # each step is printed as it starts
+        with contextlib.redirect_stdout(io.StringIO()) as said:  # each step is printed as it starts
             install.install(mac, self.root, self.settings, robot, which=mac.which, zone="Europe/Paris", **more)
+        return said.getvalue()
+
+    def devices(self):
+        return dict(device.split("=", 1) for device in self.read(self.root / ".env")["SAGE_DEVICES"].split(","))
 
     def read(self, file):
         return dict(line.split("=", 1) for line in file.read_text().splitlines() if "=" in line)
@@ -190,6 +201,106 @@ class Install(unittest.TestCase):
             self.install(mac)
         self.assertIn("pocket-on", str(stop.exception))
         self.assertNotIn("make sage-up", mac.ran)
+
+    def test_with_no_robot_the_kernel_the_speech_and_the_voice_s_environment_come_in_order(self):
+        mac = Mac()
+        self.install(mac, robot="")
+        places = [mac.index(piece) for piece in NO_ROBOT]
+        self.assertEqual(places, sorted(places), mac.ran)
+
+    def test_with_no_robot_nothing_is_asked_of_a_robot_and_no_robot_s_voice_is_deployed_or_started(self):
+        mac = Mac()
+        self.install(mac, robot="")
+        ran = "\n".join(mac.ran)
+        for piece in ("curl", "daemon", "reachy_sage_voice deploy", "sage-up", "launchctl"):
+            self.assertNotIn(piece, ran)
+
+    def test_with_no_robot_the_kernel_and_the_mac_s_body_get_one_new_token_and_the_body_its_addresses(self):
+        self.install(Mac(), robot="")
+        voice = self.read(self.settings)
+        self.assertEqual(list(self.devices()), ["mac"])  # a fresh install: no robot's token
+        self.assertNotIn("replace-with", (self.root / ".env").read_text())
+        token = self.devices()["mac"]
+        self.assertGreaterEqual(len(token), 32)
+        self.assertNotIn("replace", token)
+        self.assertEqual(self.read(self.root / ".env")["SAGE_TZ"], "Europe/Paris")
+        self.assertEqual(voice["SAGE_VOICE_LOCAL_TOKEN"], token)
+        self.assertEqual({key: voice[key] for key in URLS}, URLS)
+        self.assertFalse(voice["SAGE_VOICE_KERNEL_TOKEN"])  # the robot's, and there is none
+        self.assertNotIn("REACHY_MINI_HOST", voice)
+        for file in (self.root / ".env", self.settings):
+            self.assertEqual(stat.S_IMODE(file.stat().st_mode), 0o600, file)
+
+    def test_with_no_robot_a_kernel_with_other_devices_keeps_them_and_gains_the_mac_once(self):
+        (self.root / ".env").write_text(f"SAGE_DEVICES=lamp={'l' * 40},reachy={'r' * 40}\nSAGE_TZ=Asia/Tokyo\n")
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text(f"SAGE_VOICE_KERNEL_TOKEN={'r' * 40}\nREACHY_MINI_HOST=my-robot.local\n")
+        self.install(Mac(), robot="")
+        devices, kernel, voice = self.devices(), self.read(self.root / ".env"), self.read(self.settings)
+        self.assertEqual(list(devices), ["lamp", "reachy", "mac"])
+        self.assertEqual((devices["lamp"], devices["reachy"]), ("l" * 40, "r" * 40))
+        self.assertGreaterEqual(len(devices["mac"]), 32)
+        self.assertEqual(kernel["SAGE_TZ"], "Asia/Tokyo")
+        self.assertEqual(voice["SAGE_VOICE_LOCAL_TOKEN"], devices["mac"])
+        self.assertEqual(voice["SAGE_VOICE_KERNEL_TOKEN"], "r" * 40)  # the robot's voice keeps its own
+        self.assertEqual(voice["REACHY_MINI_HOST"], "my-robot.local")
+        self.assertEqual({key: voice[key] for key in URLS}, URLS)  # the owner's file had none
+        for file in (self.root / ".env", self.settings):
+            self.assertEqual(stat.S_IMODE(file.stat().st_mode), 0o600, file)
+        once = [(self.root / ".env").read_text(), self.settings.read_text()]
+        self.install(Mac(), robot="")
+        self.assertEqual([(self.root / ".env").read_text(), self.settings.read_text()], once)
+
+    def test_with_no_robot_a_token_the_mac_has_is_kept(self):
+        (self.root / ".env").write_text(f"SAGE_DEVICES=mac={'m' * 40}\n")
+        self.install(Mac(), robot="")
+        self.assertEqual(self.read(self.root / ".env")["SAGE_DEVICES"], "mac=" + "m" * 40)
+        self.assertEqual(self.read(self.settings)["SAGE_VOICE_LOCAL_TOKEN"], "m" * 40)
+
+    def test_with_no_robot_a_placeholder_never_stays_in_the_kernel_s_devices(self):
+        # The placeholder is in .env.example, so public: the kernel would take it as a device's token.
+        placeholder = "reachy=replace-with-a-32-plus-character-token"
+        for had, kept in ((f"{placeholder},lamp={'l' * 40}", {"lamp": "l" * 40}),
+                          (f"mac={'m' * 40},{placeholder}", {"mac": "m" * 40}),
+                          (placeholder, {})):
+            with self.subTest(had=had):
+                (self.root / ".env").write_text(f"SAGE_DEVICES={had}\nSAGE_TZ=Asia/Tokyo\n")
+                self.install(Mac(), robot="")
+                devices = self.devices()
+                self.assertNotIn("replace-with", (self.root / ".env").read_text())
+                self.assertEqual({name: devices[name] for name in kept}, kept)
+                self.assertEqual(set(devices), {*kept, "mac"})
+                self.assertGreaterEqual(len(devices["mac"]), 32)
+                self.assertEqual(self.read(self.root / ".env")["SAGE_TZ"], "Asia/Tokyo")
+                self.assertEqual(stat.S_IMODE((self.root / ".env").stat().st_mode), 0o600)
+                self.settings.unlink()  # the next case is another Mac
+
+    def test_with_no_robot_it_ends_with_the_command_to_type_next_and_opens_no_microphone(self):
+        mac = Mac()
+        end = self.install(mac, robot="").splitlines()[-2:]
+        self.assertIn(TALK, end[0] + end[1])
+        self.assertIn("headphones for the first try", end[0] + end[1])
+        self.assertNotIn("robot", end[0] + end[1])
+        self.assertFalse([line for line in mac.ran if " talk" in line or "reachy_sage_voice.local" in line])
+
+    def test_a_mac_that_later_gets_a_robot_installs_it_over_this_once_the_kernel_has_its_token(self):
+        self.install(Mac(), robot="")
+        mine = self.devices()["mac"]
+        env = self.root / ".env"
+        env.write_text(env.read_text().replace("SAGE_DEVICES=", f"SAGE_DEVICES=reachy={'r' * 40},"))
+        mac = Mac()
+        self.install(mac)
+        voice = self.read(self.settings)
+        self.assertEqual(self.devices(), {"reachy": "r" * 40, "mac": mine})
+        self.assertEqual((voice["SAGE_VOICE_KERNEL_TOKEN"], voice["SAGE_VOICE_LOCAL_TOKEN"]), ("r" * 40, mine))
+        self.assertEqual(voice["REACHY_MINI_HOST"], "reachy-mini.local")
+        self.assertIn("make sage-up", mac.ran)
+
+    def test_make_install_with_no_robot_named_runs_the_installer_and_asks_for_none(self):
+        recipe = subprocess.run(["make", "-n", "install", "ROBOT="], cwd=ROOT, capture_output=True, text=True,
+                                check=False)
+        self.assertIn('make/install.py ""', recipe.stdout, recipe.stderr)
+        self.assertNotIn("usage", recipe.stdout)
 
 
 if __name__ == "__main__":

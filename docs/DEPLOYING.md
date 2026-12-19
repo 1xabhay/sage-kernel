@@ -36,6 +36,10 @@ make sage-up     # starts the VM and the containers, waits until they are health
 Neither builds, deploys or removes anything. After `sage-down`, Sage stays down across a reboot;
 after `sage-up`, a reboot brings it back (the `ai.sage.up` login job runs `make sage-up`).
 
+Deploy with Sage **up**, never after `sage-down`: each deploy below stops and replaces only its own
+service, and checks it against the others, which have to be running. `sage-down` also turns the
+launchd jobs off (`launchctl disable`), and a job that is off does not load ("Bootstrap failed: 5").
+
 The voice services' STT and TTS tests load the real speech models, so they never run beside the
 live pet. `make nightly-on` installs the `ai.sage.nightly` job: at 04:45, once the bot's log has
 been quiet for 15 minutes, it stops Sage, runs the tests and starts Sage again, whatever they did:
@@ -76,6 +80,12 @@ make -C devices/reachy-mini/apps/reachy_sage_voice/services up   # STT and TTS
 make -C devices/reachy-mini/apps/reachy_sage_voice run
 ```
 
+`make -C devices/reachy-mini/apps/reachy_sage_voice deploy` needs a terminal on the Mac with LAN
+access to the robot: it asks the robot's daemon before it loads anything, and refuses if there is
+no answer. An agent's shell (Claude Code's) cannot reach the robot, so the owner runs this one. It
+asks the services the new voice needs (robot, kernel, STT, TTS), not the voice it replaces: a
+running voice that has lost a link does not stop its own replacement.
+
 `make deploy` in the voice app (coming: plan C5): the tests at the SHA, a preflight, a
 `git archive` export into the gitignored `.deploy/voice/<sha>`, run by a launchd LaunchAgent
 (KeepAlive, 10 s throttle) with its env from the voice's config folder outside the repo; the SHA
@@ -90,14 +100,16 @@ whichever worktree deploys. No git command in a checkout changes the running ser
 ```sh
 make -C devices/reachy-mini/apps/reachy_sage_voice/services pocket-on             # HEAD
 make -C devices/reachy-mini/apps/reachy_sage_voice/services pocket-on SHA=<sha>   # a commit; also the rollback
-make -C devices/reachy-mini/apps/reachy_sage_voice/services pocket-off            # back to the Docker TTS
+make -C devices/reachy-mini/apps/reachy_sage_voice/services pocket-off            # the TTS off: no voice until the next pocket-on
 ```
 
 `pocket-on` refuses a dirty tree, exports the commit's `tts` folder with the services'
 `pyproject.toml` and `uv.lock` (an export is never rewritten), builds its environment there once
 (`uv sync --locked`), stops every other TTS, runs the TTS contract tests inside the export, and only
 then loads the agent and waits for it to answer (`POCKET_WAIT_S`, 120 s). The robot has no voice
-while the tests run. Each deploy adds `<UTC time> deploy <sha> tts tests <n> pass` to
+while the tests run. It turns the job on first (`launchctl enable`), so it also runs after a
+`sage-down`, and then the TTS runs while the rest of Sage is down. `pocket-off` unloads the agent and
+removes its plist, and starts nothing: there is no Docker TTS on the Mac any more. Each deploy adds `<UTC time> deploy <sha> tts tests <n> pass` to
 `~/Library/Logs/reachy-sage/DEPLOYS.log`, and the last three exports stay.
 
 If the tests fail or the new agent never answers, the agent that ran before is loaded again and

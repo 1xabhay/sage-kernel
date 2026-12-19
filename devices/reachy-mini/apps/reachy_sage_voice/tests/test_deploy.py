@@ -4,12 +4,16 @@ Every make here runs with HOME in a temp folder and the make variables scrubbed,
 can only land in that folder; the deploy and release checks run in throwaway git repos.
 """
 
+import http.server
+import json
 import os
 import plistlib
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -219,13 +223,15 @@ FAKE = """#!/bin/sh
 # Every tool pocket-on runs, as one script: it logs its name, its arguments, where it ran and the
 # model cache it was given, and keeps launchd's state in a file: the plist that is loaded. The TTS
 # answers on its port while the Docker TTS is started, or an agent is loaded: but never from an
-# export named in `unhealthy`.
+# export named in `unhealthy`. A job that make sage-down turned off (`disabled`) does not load.
 here="@TOOLS@"
 name="$(basename "$0")"
 echo "$name $* | $PWD | ${HF_HOME:-}" >> "$here/ran"
 case "$name $*" in
   uv\\ sync*) mkdir -p .venv/bin && cp "$0" .venv/bin/python ;;
-  launchctl\\ bootstrap*) cp "$3" "$here/loaded" ;;
+  launchctl\\ enable*) rm -f "$here/disabled" ;;
+  launchctl\\ bootstrap*) [ ! -f "$here/disabled" ] || { echo "Bootstrap failed: 5" >&2; exit 5; }
+    cp "$3" "$here/loaded" ;;
   launchctl\\ bootout*) rm -f "$here/loaded" ;;
   launchctl\\ print*) [ -f "$here/loaded" ] ;;
   docker*\\ start\\ *) touch "$here/docker-tts" ;;
@@ -335,7 +341,7 @@ def test_pocket_on_with_failing_tts_tests_starts_nothing_and_says_how_to_get_a_v
     done, ran = pocket(tmp_path, monkeypatch, tests_pass=False)
     assert done.returncode != 0
     assert not [line for line in ran if "bootstrap" in line]
-    assert "pocket-off" in done.stderr
+    assert "pocket-on SHA=" in done.stderr and "pocket-off" not in done.stderr  # it gives no voice
 
 
 def test_pocket_on_without_the_shared_cache_refuses_before_it_fetches_or_stops_anything(
@@ -440,7 +446,19 @@ def test_a_tts_that_never_answers_is_replaced_by_the_agent_that_ran_before(tmp_p
     assert len(deploys(tmp_path)) == 1 and good in deploys(tmp_path)[0]
 
 
-def test_pocket_off_unloads_an_exports_agent_and_brings_the_docker_tts_back(tmp_path, monkeypatch):
+def test_pocket_on_runs_after_sage_down_turned_the_job_off(tmp_path, monkeypatch):
+    # Live 2026-12-14: make sage-down disables the job, and launchd loads no disabled job
+    # ("Bootstrap failed: 5"), so pocket-on failed until someone ran launchctl enable by hand.
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "disabled").touch()
+    done, ran = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    assert loaded(tmp_path) == f"{exported(tmp_path)}/tts"
+    enabled = at(ran, f"launchctl enable gui/{os.getuid()}/{POCKET_LABEL}")
+    assert enabled < at(ran, "launchctl bootstrap")
+
+
+def test_pocket_off_unloads_an_exports_agent_and_starts_no_docker_tts(tmp_path, monkeypatch):
     # pocket-off, and the root's make sage-up and sage-down, know the agent by its label and its
     # plist in ~/Library/LaunchAgents, never by the folder it runs: an export changes nothing.
     done, _ = pocket(tmp_path, monkeypatch)
@@ -454,8 +472,9 @@ def test_pocket_off_unloads_an_exports_agent_and_brings_the_docker_tts_back(tmp_
                 f"COLIMA={tools}/docker --context colima")
     assert done.returncode == 0, done.stderr
     ran = [line.split(" | ")[0] for line in (tools / "ran").read_text().splitlines()]
-    assert ran.index(f"launchctl bootout gui/{os.getuid()}/{POCKET_LABEL}") \
-        < ran.index("docker --context colima start reachy-sage-voice-tts-1")
+    assert f"launchctl bootout gui/{os.getuid()}/{POCKET_LABEL}" in ran
+    # Live 2026-12-14: the Docker TTS container is gone, and pocket-off still started it.
+    assert not [line for line in ran if " start " in line]
     assert not installed.exists() and not (tools / "loaded").exists()
     assert exported(tmp_path).is_dir()  # the exports stay, for the next pocket-on
 
@@ -530,6 +549,61 @@ def test_deploy_refuses_when_deploy_is_not_ignored(tmp_path):
     done = make(app, tmp_path, "deploy")
     assert done.returncode != 0
     assert ".deploy/" in done.stderr
+
+
+class Up(http.server.BaseHTTPRequestHandler):
+    """Every service make status asks, up: the one answer each of them reads as ready."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({"state": "running", "backend_status": {"ready": True},
+                                     "values": [7, 3], "ok": True, "ready": True}).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+@needs_checkout
+def test_deploy_is_not_refused_for_what_the_voice_it_replaces_says_of_itself(tmp_path, monkeypatch):
+    # Live 2026-12-14: the running voice had lost its TTS link, and the deploy that would have
+    # replaced that voice was refused: make status reads the running voice's heartbeat too.
+    app = repo(tmp_path, {"../../../../.gitignore": ".deploy/\n"})
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    # uv sync gives the export this test run's python, and its tests pass; pgrep finds a hand-run
+    # voice, which stops the deploy after the status check and before launchd.
+    (tools / "uv").write_text(f"""#!/bin/sh
+case "$1" in
+  sync) mkdir -p .venv/bin && printf '#!/bin/sh\\nexec "%s" "$@"\\n' "{sys.executable}" \\
+    > .venv/bin/python && chmod +x .venv/bin/python ;;
+  run) echo "1 passed" ;;
+esac
+""")
+    (tools / "pgrep").write_text("#!/bin/sh\necho 1\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    services = http.server.HTTPServer(("127.0.0.1", 0), Up)
+    threading.Thread(target=services.serve_forever, daemon=True).start()
+    # Every address make status asks goes to the fake, the robot's and this machine's too.
+    monkeypatch.setenv("http_proxy", f"http://127.0.0.1:{services.server_port}")
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.setenv("TMPDIR", str(tmp_path))  # where the running voice writes its heartbeat
+    now = time.time()
+    (tmp_path / "reachy-sage-voice-motion.json").write_text(json.dumps({
+        "pid": os.getpid(), "at": now,
+        "layers": {"tts": {"layer": "voice.tts", "ok": False, "detail": "down", "since": now}}}))
+    (tmp_path / "env").touch()
+    try:
+        done = make(app, tmp_path, "deploy", f"ENV_FILE={tmp_path}/env", "LABEL=ai.sage.test-voice",
+                    "REACHY_MINI_HOST=robot.invalid")
+    finally:
+        services.shutdown()
+    assert re.search(r"(?m)^tts +up ", done.stdout), done.stdout + done.stderr  # still asked
+    assert "something is down" not in done.stderr
+    assert "already runs outside launchd" in done.stderr  # past the status check; nothing loaded
+    assert not (tmp_path / "Library/LaunchAgents").exists()
 
 
 @needs_checkout
@@ -652,5 +726,5 @@ def test_with_no_git_checkout_the_tests_that_need_one_skip_and_the_rest_pass():
         cwd=APP, env={**os.environ, "GIT_CEILING_DIRECTORIES": top}, capture_output=True,
         text=True, timeout=240)
     assert done.returncode == 0, done.stdout[-3000:]
-    # The nine here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
-    assert f"{12 + (sys.platform != 'darwin')} skipped" in done.stdout
+    # The ten here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
+    assert f"{13 + (sys.platform != 'darwin')} skipped" in done.stdout

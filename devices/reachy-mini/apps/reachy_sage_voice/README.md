@@ -90,7 +90,7 @@ make deploy RECORDINGS=<folder>  # also record each start's utterances in <folde
 make logs                # follow the running voice's log
 make agents              # the voice's and azelma's LaunchAgents: loaded, pid, last exit
 make undeploy            # stop it and remove the LaunchAgent
-make -C services pocket-on   # azelma natively as its own LaunchAgent; pocket-off back to Docker
+make -C services pocket-on   # azelma natively as its own LaunchAgent; pocket-off stops it
 ```
 
 A lost robot link never ends the voice: it waits for the robot, a log line a
@@ -98,7 +98,8 @@ minute, and carries on when the robot is back, beam routed again.
 
 `make deploy` refuses a dirty tree, exports the commit to `.deploy/voice/<sha>`
 at the monorepo root (git-ignored; the last three stay), runs `uv sync --locked`
-and the whole test suite there, then `make status`, and only then loads
+and the whole test suite there, then `make status` without its `voice.*` lines (the voice
+being replaced may be what is down), and only then loads
 `~/Library/LaunchAgents/ai.sage.reachy-voice.plist` and waits for the log
 (`~/Library/Logs/reachy-sage/bot-<sha>.log`) to show the pipeline running. Each
 deploy adds a line to `~/Library/Logs/reachy-sage/DEPLOYS.log`. One known

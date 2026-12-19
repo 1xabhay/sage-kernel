@@ -55,19 +55,26 @@ class FileMedia:
     def __init__(self, sources: Iterable[str | Path], out: str | Path,
                  clock: Callable[[], float] = time.monotonic) -> None:
         """Read every file in ``sources`` now; a file that is not 16 kHz 16-bit is refused."""
-        clips = [np.zeros(0, dtype=np.float32)]
-        for source in sources:
-            with wave.open(str(source)) as w:
-                if (w.getframerate(), w.getsampwidth()) != (IN_RATE, 2):
-                    raise ValueError(f"{source}: the voice hears 16 kHz 16-bit WAV, this is "
-                                     f"{w.getframerate()} Hz {8 * w.getsampwidth()}-bit")
-                samples = to_float32(w.readframes(w.getnframes())).reshape(-1, w.getnchannels())
-            clips += [samples.mean(axis=1, dtype=np.float32),
-                      np.zeros(int(GAP_S * IN_RATE), dtype=np.float32)]
+        clips = [np.zeros(0, dtype=np.float32), *map(self._clip, sources)]
         self._audio, self._out, self._clock = np.concatenate(clips), Path(out), clock
         self.seconds = len(self._audio) / IN_RATE  # how long the files take to hear
         self._started, self._given = math.inf, 0
         self._played: list[npt.NDArray[np.float32]] = []
+
+    @staticmethod
+    def _clip(source: str | Path) -> npt.NDArray[np.float32]:
+        """Return one file as mono samples, and the silence after it."""
+        with wave.open(str(source)) as w:
+            if (w.getframerate(), w.getsampwidth()) != (IN_RATE, 2):
+                raise ValueError(f"{source}: the voice hears 16 kHz 16-bit WAV, this is "
+                                 f"{w.getframerate()} Hz {8 * w.getsampwidth()}-bit")
+            samples = to_float32(w.readframes(w.getnframes())).reshape(-1, w.getnchannels())
+        return np.concatenate([samples.mean(axis=1, dtype=np.float32),
+                               np.zeros(int(GAP_S * IN_RATE), dtype=np.float32)])
+
+    def hear(self, source: str | Path) -> None:
+        """Hear ``source`` from now on, in place of whatever was left to hear."""
+        self._audio = np.concatenate([np.zeros(self._given, dtype=np.float32), self._clip(source)])
 
     def start_recording(self) -> None:
         """Start the clock the files are heard by."""

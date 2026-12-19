@@ -13,6 +13,7 @@ from pathlib import Path
 
 KERNEL = "sage-kernel-kernel-1"
 SERVICES = ("reachy-sage-voice-searxng-1", "reachy-sage-voice-research-1", "reachy-sage-voice-stt-1")
+OPTIONAL = SERVICES[:2]  # song research and its web search: Sage hears and speaks without them
 JOBS = ("ai.sage.reachy-pocket", "ai.sage.reachy-voice")  # the TTS first: the voice speaks through it
 LOGIN = "ai.sage.up"
 DOCKER = ("docker", "--context", "colima")  # named: the default context has fallen back before (2026-10-20)
@@ -27,11 +28,16 @@ def up(run, agents: Path, uid: str, sleep=time.sleep) -> None:
                      "services' make pocket-plist) first.")
     if run(["colima", "status"], check=False).returncode:
         run(["colima", "start"])
+    started = []
     for name in (KERNEL, *SERVICES):
-        if run([*DOCKER, "start", name], check=False).returncode:
+        if not run([*DOCKER, "start", name], check=False).returncode:
+            started.append(name)
+        elif name in OPTIONAL:
+            print(f"sage-up: {name} did not start (optional): skipped. The voice services' make deploy makes it.")
+        else:
             sys.exit(f"sage-up: there is no container {name}. Run make deploy (the kernel) and the voice "
                      "services' make deploy first.")
-    for name in (KERNEL, *SERVICES):
+    for name in started:
         for _ in range(HEALTHY_WITHIN_S):
             if run([*DOCKER, "inspect", "-f", "{{.State.Health.Status}}", name], check=False).stdout.strip() == "healthy":
                 break

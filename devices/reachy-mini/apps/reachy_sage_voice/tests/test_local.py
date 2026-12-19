@@ -241,7 +241,8 @@ def test_a_mac_with_no_robot_talks_on_its_own_token_alone(monkeypatch):
         monkeypatch.setenv(name, "http://127.0.0.1:1")
     monkeypatch.setenv("SAGE_VOICE_KERNEL_TOKEN", "")
     monkeypatch.setenv("SAGE_VOICE_LOCAL_TOKEN", "its-own")
-    monkeypatch.setattr(local, "check", lambda env, required, reach: check(env, required, lambda env: []))
+    monkeypatch.setattr(local, "check",
+                        lambda env, required, reach: check(env, required, lambda env: []))
     monkeypatch.setattr(local, "sdk_audio", FakeAudio)
     monkeypatch.setattr(local, "talk", talk)
     local.main([])

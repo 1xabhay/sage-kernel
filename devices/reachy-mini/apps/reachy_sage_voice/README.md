@@ -23,6 +23,9 @@ emotes. Every model runs on your own machine.
 
 ## Quick start
 
+On a Mac, `make install ROBOT=<the robot's host>` from the root of the checkout does all of the
+below and the kernel too (see the root README). By hand:
+
 Prerequisites:
 
 - macOS or Linux, with [uv](https://docs.astral.sh/uv/) and Docker (Compose v2).

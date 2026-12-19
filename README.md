@@ -37,7 +37,17 @@ identity, memory, the journal and authorization, and never gets a shell of its o
 
 ### Quick start
 
-You need Docker with Compose v2, `make`, and [Ollama](https://ollama.com) on the
+With a Reachy Mini on your network and a Mac, one command takes a fresh clone to a talking robot
+(`brew install colima docker uv ollama` first). It checks the tools, the robot and Docker, writes
+both settings files with one new token, and deploys every part in order:
+
+```sh
+make install ROBOT=reachy-mini.local
+```
+
+It is tested with a fake Mac; a run on a Mac that has never had Sage is not yet on record.
+
+For the kernel alone, you need Docker with Compose v2, `make`, and [Ollama](https://ollama.com) on the
 same machine. No GPU is needed for the tests.
 
 ```sh

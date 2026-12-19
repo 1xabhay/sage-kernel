@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from updown import DOCKER  # one Docker command for every target: SAGE_DOCKER, by default the colima context
+
 VOICE = "devices/reachy-mini/apps/reachy_sage_voice"
 TOOLS = ("docker", "uv", "ollama")
 DEVICE = "reachy"  # the robot's name in the kernel's SAGE_DEVICES
@@ -76,9 +78,9 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
     if run(["curl", "-sf", "-m", "10", "-o", "/dev/null", f"{status}/status"], check=False).returncode:
         sys.exit(f"make install: no robot answers at {robot}. Is it switched on, on this network, and is "
                  f"that its name? (make install ROBOT=<host>; macOS may ask to allow Local Network.)")
-    if run(["docker", "info"], check=False).returncode:
-        if not which("colima"):
-            sys.exit("make install: Docker does not answer. Start Docker, or: brew install colima")
+    if run([*DOCKER, "info"], check=False).returncode:
+        if "colima" not in DOCKER or not which("colima"):
+            sys.exit(f"make install: Docker does not answer at `{' '.join(DOCKER)}`. Start it, or: brew install colima")
         run(list(VM))
     token = token_for(root, zone)
     if not voice_settings.exists():

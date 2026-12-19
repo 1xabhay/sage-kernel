@@ -20,7 +20,7 @@ if SOURCE:
     import install
 
 TOOLS = {"docker", "uv", "ollama", "colima"}
-ORDER = ("curl", "docker info", "ollama pull qwen3:4b-instruct", "daemon/start", "make up", "services deploy SHA=HEAD",
+ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "daemon/start", "make up", "services deploy SHA=HEAD",
          "services pocket-on", "reachy_sage_voice deploy", "make sage-up")
 
 
@@ -124,12 +124,12 @@ class Install(unittest.TestCase):
         self.assertFalse((self.root / ".env").exists())
 
     def test_docker_that_does_not_answer_is_started_with_colima_big_enough_for_the_services(self):
-        mac = Mac(fails=("docker info",))
+        mac = Mac(fails=("colima info",))
         self.install(mac)
         self.assertLess(mac.index("colima start --cpu 4 --memory 8"), mac.index("ollama pull"))
 
     def test_docker_that_does_not_answer_and_no_colima_says_to_start_docker(self):
-        mac = Mac(tools=TOOLS - {"colima"}, fails=("docker info",))
+        mac = Mac(tools=TOOLS - {"colima"}, fails=("colima info",))
         with self.assertRaises(SystemExit) as stop:
             self.install(mac)
         self.assertIn("Docker", str(stop.exception))

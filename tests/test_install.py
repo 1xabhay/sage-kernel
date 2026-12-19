@@ -19,7 +19,7 @@ if SOURCE:
     sys.path.insert(0, str(ROOT / "make"))
     import install
 
-TOOLS = {"docker", "uv", "ollama", "colima"}
+TOOLS = {"docker", "uv", "ollama", "colima", "brew"}
 ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "daemon/start?wake_up=false",
          "start sage-kernel-kernel-1", "make up", "services deploy SHA=HEAD",
          "services pocket-on", "reachy_sage_voice deploy", "make sage-up")
@@ -58,9 +58,9 @@ class Install(unittest.TestCase):
             "SAGE_DEVICES=reachy=replace-with-a-32-plus-character-token\nSAGE_MODEL=qwen3:4b-instruct\nSAGE_TZ=\n")
         (voice / ".env.example").write_text("SAGE_VOICE_KERNEL_URL=http://127.0.0.1:8776\nSAGE_VOICE_KERNEL_TOKEN=\n")
 
-    def install(self, mac, robot="reachy-mini.local"):
+    def install(self, mac, robot="reachy-mini.local", **more):
         with contextlib.redirect_stdout(io.StringIO()):  # each step is printed as it starts
-            install.install(mac, self.root, self.settings, robot, which=mac.which, zone="Europe/Paris")
+            install.install(mac, self.root, self.settings, robot, which=mac.which, zone="Europe/Paris", **more)
 
     def read(self, file):
         return dict(line.split("=", 1) for line in file.read_text().splitlines() if "=" in line)
@@ -144,6 +144,32 @@ class Install(unittest.TestCase):
         with self.assertRaises(SystemExit) as stop:
             self.install(mac)
         self.assertIn("Docker", str(stop.exception))
+        self.assertNotIn("ollama pull", " ".join(mac.ran))
+
+    def test_an_ollama_that_does_not_answer_is_started_and_waited_for_before_the_pull(self):
+        waits = []
+
+        class Starting(Mac):  # Homebrew's Ollama: not running until started, and then not at once
+            def __call__(self, command, check=True):
+                if "brew services start ollama" in self.ran and len(waits) == 2:
+                    self.fails = ()
+                return super().__call__(command, check)
+        mac = Starting(fails=("ollama list",))
+        self.install(mac, wait=waits.append)
+        self.assertLess(mac.index("brew services start ollama"), mac.index("ollama pull"))
+        self.assertEqual(len(waits), 2)  # it asks again after each wait, and goes on as soon as there is an answer
+
+    def test_an_ollama_that_answers_is_not_started(self):
+        mac = Mac()
+        self.install(mac, wait=self.fail)
+        self.assertLess(mac.index("ollama list"), mac.index("ollama pull"))
+        self.assertNotIn("brew services", " ".join(mac.ran))
+
+    def test_an_ollama_that_never_answers_stops_it_before_the_pull_and_says_what_to_run(self):
+        mac = Mac(fails=("ollama list",))
+        with self.assertRaises(SystemExit) as stop:
+            self.install(mac, wait=lambda seconds: None)
+        self.assertIn("ollama serve", str(stop.exception))
         self.assertNotIn("ollama pull", " ".join(mac.ran))
 
     def test_the_speech_models_cache_is_there_before_the_voice_is_given_its_speech(self):

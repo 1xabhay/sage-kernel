@@ -371,6 +371,13 @@ class HygieneTests(unittest.TestCase):
         runs = re.findall(r"(?m)^\s+run: (.*)$", (ROOT / ".github/workflows/ci.yml").read_text())
         self.assertEqual(runs, ["make hygiene"])
 
+    def test_every_test_file_that_skips_itself_in_the_image_is_named_in_make_source(self):
+        # make test runs inside the image, where these skip: one that make source does not name runs nowhere.
+        for file in sorted((ROOT / "tests").glob("test_*.py")):
+            if re.search(r"(?m)^@unittest\.skipUnless", file.read_text()):
+                with self.subTest(file=file.name):
+                    self.assertIn(f"tests.{file.stem}", recipe("source"))
+
 
 def run(*args: str, **kw) -> subprocess.CompletedProcess:
     return subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False, **kw)

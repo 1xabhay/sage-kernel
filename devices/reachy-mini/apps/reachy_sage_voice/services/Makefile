@@ -27,10 +27,11 @@ test-models:
 test-research:
 	uv run python -m unittest discover -s research -t research
 
-# The word alignment is numpy alone, and the timings' tests fake the model (test-models' discover of
+# The word alignment is numpy alone, and the timings' and the hung-up listener's tests fake the model
+# (test_disconnect on a real server, on a free local port; test-models' discover of
 # tts runs both again: harmless).
 test-align:
-	cd tts && uv run python -m unittest test_align test_timings
+	cd tts && uv run python -m unittest test_align test_timings test_disconnect
 
 # Each image installs only its own group, with hashes.
 lock:

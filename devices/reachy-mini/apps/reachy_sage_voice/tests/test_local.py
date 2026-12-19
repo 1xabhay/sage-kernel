@@ -209,3 +209,20 @@ def test_importing_the_body_loads_no_gstreamer():
     code = ("import sys, reachy_sage_voice.local; "
             "sys.exit('reachy_mini.media.audio_gstreamer' in sys.modules)")
     assert subprocess.run([sys.executable, "-c", code], timeout=120).returncode == 0
+
+
+def test_this_body_uses_its_own_token_when_one_is_set(monkeypatch):
+    # The app's settings hold the robot's token; one device token is one body (PROTOCOL §1).
+    tokens = []
+
+    async def run(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(local, "KernelClient", lambda url, token: tokens.append(token))
+    monkeypatch.setattr(local, "Session", lambda client, manifest: None)
+    monkeypatch.setattr(local, "run", run)
+    asyncio.run(local.talk(None, {"SAGE_VOICE_KERNEL_TOKEN": "robots"}))
+    asyncio.run(local.talk(None, {"SAGE_VOICE_KERNEL_TOKEN": "robots",
+                                  "SAGE_VOICE_LOCAL_TOKEN": "its-own"}))
+    assert tokens == ["robots", "its-own"]
+

@@ -142,8 +142,8 @@ def sdk_audio():
 
 async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     """Run the voice on ``media`` as this body, until cancelled."""
-    client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""),
-                          env.get("SAGE_VOICE_KERNEL_TOKEN", ""))
+    token = env.get("SAGE_VOICE_LOCAL_TOKEN") or env.get("SAGE_VOICE_KERNEL_TOKEN", "")
+    client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""), token)
     session = Session(client, {**MANIFEST,
                                "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]})
     await run(media, lambda name, sound: None, {}, env, session=session)

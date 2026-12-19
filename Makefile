@@ -22,6 +22,11 @@ TEST := SAGE_TAG=$(TEST_TAG) docker compose -p sage-kernel-test-$(LANE) -f compo
 # stop another run in this lane; a network still in use stays, and the last run out removes it.
 TEST_RUN = trap 'docker network rm -f sage-kernel-test-$(LANE)_default > /dev/null' EXIT; $(TEST) run --rm
 LIVE := sage-kernel-kernel-1
+# The Docker command that reaches the live journal (make backup, sage-up, sage-down, restore). By default the
+# colima context by name: the default context has fallen back before (2026-10-20). A machine with another
+# Docker sets SAGE_DOCKER=docker, in the environment or in the checkout's .env, where launchd's jobs find it too.
+SAGE_DOCKER ?= $(or $(shell sed -n 's/^SAGE_DOCKER=//p' .env 2>/dev/null),docker --context colima)
+export SAGE_DOCKER
 DEPLOY_LOG ?= $(HOME)/Library/Logs/reachy-sage/DEPLOYS.log
 # Every project in the monorepo.
 PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
@@ -102,11 +107,11 @@ down:
 # A first install has no journal volume yet: there is nothing to back up, and make up goes on. A volume with
 # no running kernel to read it is still a failure.
 backup:
-	@volumes=$$(docker --context colima volume ls -q) || { echo "make $@: Docker does not answer" >&2; exit 1; }; \
+	@volumes=$$($(SAGE_DOCKER) volume ls -q) || { echo "make $@: Docker does not answer" >&2; exit 1; }; \
 	  echo "$$volumes" | grep -qx sage-kernel_kernel-data \
 	  || { echo "make $@: no journal volume yet (a first install): nothing to back up"; exit 0; }; \
 	  umask 077 && mkdir -p .backups && f=.backups/journal-$$(date -u +%Y%m%dT%H%M%SZ).sqlite3 \
-	  && docker --context colima exec $(LIVE) python3 -c "import sqlite3, sys; sys.stdout.buffer.write(sqlite3.connect(\
+	  && $(SAGE_DOCKER) exec $(LIVE) python3 -c "import sqlite3, sys; sys.stdout.buffer.write(sqlite3.connect(\
 	  'file:/data/kernel.sqlite3?mode=ro', uri=True).serialize())" > $$f && [ -s $$f ] \
 	  && [ "$$($(PYTHON) -c "import sqlite3, sys; print(sqlite3.connect(f'file:{sys.argv[1]}?immutable=1', \
 	  uri=True).execute('pragma integrity_check').fetchone()[0])" $$f)" = ok ] && echo "backup: $$f" \

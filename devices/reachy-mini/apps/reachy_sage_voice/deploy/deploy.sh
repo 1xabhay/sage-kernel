@@ -23,7 +23,8 @@ export_tree() {  # <commit> <out>: the app, at its path from the top, and what i
 	root_files=""
 	git cat-file -e "$1:pyproject.toml" 2>/dev/null && root_files=pyproject.toml  # test_docs reads it
 	# uv sync --locked resolves the path dependencies from the export, so they come along.
-	deps=$(git show "$1:./pyproject.toml" | python3 -I deploy/sources.py "$prefix" | cut -d' ' -f2)
+	# uv's Python, not the Mac's own: a stock python3 is 3.9, and sources.py needs 3.11's tomllib.
+	deps=$(git show "$1:./pyproject.toml" | env -u VIRTUAL_ENV uv run --no-project --python '>=3.11' python -I deploy/sources.py "$prefix" | cut -d' ' -f2)
 	# shellcheck disable=SC2086  # one tracked path per word: none has a space
 	git -C "$top" archive "$1" $root_files "$prefix" $deps | tar -x -C "$2.tmp"
 	[ -f "$2.tmp/$prefix/pyproject.toml" ] || die "git archive of $1 failed"
@@ -70,11 +71,14 @@ deploy() {
 		fi
 	fi
 
-	.venv/bin/python -c 'import sys
+	# What the new voice needs, not the heartbeat of the voice it replaces: that one may be the outage.
+	# ponytail: no heartbeat is an unreadable file, so a rollback to an older status.py runs too.
+	.venv/bin/python -c 'import os, sys
+from pathlib import Path
 from reachy_sage_voice import status
 from reachy_sage_voice.__main__ import load_settings
 load_settings()
-sys.exit(status.main())' || die "make status: something is down (above); nothing was loaded"
+sys.exit(status.main(motion=Path(os.devnull)))' || die "make status: something is down (above); nothing was loaded"
 
 	# One voice drives the robot: a hand-run one (make run) has to stop first.
 	agent=$(launchctl print "gui/$uid/$LABEL" 2>/dev/null | awk '$1 == "pid" { print $3 }')
@@ -93,6 +97,7 @@ sys.exit(status.main())' || die "make status: something is down (above); nothing
 		n=$((n + 1)) && [ "$n" -le 30 ] || die "$LABEL did not unload"
 		sleep 1
 	done
+	launchctl enable "gui/$uid/$LABEL"  # make sage-down disables the job, and launchd loads no disabled one
 	launchctl bootstrap "gui/$uid" "$PLIST"
 	launchctl kickstart -k "gui/$uid/$LABEL"
 

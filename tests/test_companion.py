@@ -65,7 +65,7 @@ class Character(unittest.TestCase):
     def test_a_speaking_body_with_tools_is_a_companion_not_mostly_a_move(self):
         system = policy.compile_prompt(asked(Companion(), "Hi.")[0], "body", DECLARED).system
         self.assertTrue(system.startswith(policy.PERSONA))
-        self.assertIn("companion", policy.PERSONA)
+        self.assertIn("a friend talking aloud", policy.PERSONA)  # main's opening (#76): fits a body that is no robot
         self.assertNotIn("mostly answer with a move", system)
         self.assertNotIn('"reply": ""', system)  # no example teaches silence
 

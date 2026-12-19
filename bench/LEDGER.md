@@ -15,6 +15,106 @@ about 0.1 s at p50.
 frame) to the robot's first audible sample. It is the same clock as BLUEPRINT §5 and an earlier Pipecat voice bot's
 "reply" latency. Target: p50 ≤ 1 s, p95 ≤ 2 s.
 
+## Voice word timings: read from Pocket TTS's own attention (`tts_align.py`, 2026-12-11)
+
+**Question:** can real word start times be read from Pocket TTS's attention for azelma at
+temperature 0.6, int8, and are they better than today's guess from the letters?
+**Verdict:** yes, with caveats. **Run:** the voice app's `bench/tts_align.py`, both speech models
+native with the companion stopped, pocket-tts 4.0.1, 56 sayings of invented lines (12 sentences
+three times, 10 more twice: numbers, names, contractions, one word, 25 words). Nothing was
+changed in the service; `services/tts/align.py` ran as it is.
+
+**The hook.** A forward hook on `flow_lm.transformer.rope` (one module, all 6 layers) and one on
+`flow_lm.conditioner`. The conditioner runs once a model step: with the token ids when the text
+is prompted, with none at an audio frame. The rope then runs once a layer on that step's new
+queries and keys only, so the prompt step's keys are the text's alone (the voice's keys are in
+the cache and never pass). A frame's score is softmax(q·k / 8) over the text tokens, per head.
+- int8 changes nothing: the hook sees float tensors.
+- One score row per audio frame, in order, and one more at the end (the step that stops makes no
+  audio): 56 of 56 sayings. Every chunk held one frame (1852 chunks); the code may send several.
+- Each row was computed before its frame's chunk came out: 1852 of 1852.
+- Cost: none measurable. 12 sentences twice, same seeds: 22.1 ms a frame without, 21.3 with;
+  first audio 63 and 58 ms (medians). The same seed gave the same audio length with the hook.
+- Text: Pocket capitalises the first letter, adds an end mark if none, replaces curly quotes and
+  joins spaces. It does not lowercase, expand numbers ("25" is the pieces `▁ 2 5`) or strip
+  punctuation. `word_spans` mapped 56 of 56 when given the decoded ids' text. Over 50 tokens
+  Pocket splits a text and prompts each part in turn; none of these did (the longest is 33).
+
+**Heads.** Over 18 first takes, the share of voiced frames whose best word does not go back,
+the correlation of frame with best word, and the median start error of the head alone:
+
+| Head (layer, head from 0) | Steady | Correlation | Median error ms |
+|---|---|---|---|
+| **L2H0** | 0.98 | 0.92 | 80 |
+| **L3H8** | 0.99 | 0.91 | 80 |
+| L3H14 | 0.99 | 0.85 | 160 |
+| L5H9 | 0.98 | 0.84 | 160 |
+| L5H2 | 0.99 | 0.76 | 240 |
+| L3H0 | 1.00 | 0.72 | 320 |
+
+The two best are the pair pocket-tts-timestamped names for English. Their mean, words down,
+frames across (80 ms each), ramp ` .:-=+*#%@`, `^` a voiced frame:
+
+```
+Hello there.
+     Hello |%%%%%%%@@*--   ..:.:|
+    there. |.......  -**@@@%%#%#|
+    voiced |       ^^^^^^^^     |
+
+That sounds like a long day, do you want to tell me about it?
+      That |*+***#%@=.                           |
+    sounds |        +*#=:                        |
+      like |          .+*:                       |
+         a |             +.                      |
+      long |              +#*:      :            |
+      day, |                .+*#*:.   .          |
+        do |                    .+..             |
+       you |                      +:             |
+      want |                       ++            |
+        to |                        ..           |
+      tell |                         =+*.        |
+        me |                            +:       |
+     about |                             =++:..  |
+       it? |...                            :+****|
+    voiced |      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^   |
+```
+
+**Accuracy.** Word starts by `Aligner` on L3H8+L2H0, voiced = frame RMS over 0.01, against
+Parakeet's token times on the same audio. 51 of 56 sayings transcribed to the same words; 5 were
+skipped ("seven" heard as "7" three times, "Tomasz" as "Tomash" twice). Absolute error:
+
+| Word starts by | Words | Median ms | p90 ms | Within 80 ms | Within 160 ms | Median signed ms |
+|---|---|---|---|---|---|---|
+| **Attention** | 376 | 80 | 160 | 45% | 85% | -80 |
+| Attention, numbers | 12 | 80 | 80 | 58% | 100% | -80 |
+| Attention, names | 10 | 40 | 88 | 80% | 100% | 0 |
+| Attention, first words | 51 | 160 | 240 | 20% | 39% | +160 |
+| Attention, other words | 325 | 80 | 160 | 49% | 92% | -80 |
+| Today's guess (streamed) | 376 | 254 | 592 | 13% | 30% | -236 |
+| Today's guess, numbers | 12 | 169 | 335 | 25% | 50% | -169 |
+| Today's guess, names | 10 | 199 | 368 | 20% | 50% | -199 |
+| Letters over the real length | 376 | 210 | 416 | 17% | 37% | -160 |
+
+- Starts never went backwards; no word was zero-length (0 of 376); the last word's end was the
+  audio's end in 51 of 51. One to five quiet frames follow the last voiced one (most often 3).
+- **The reference is the limit.** Parakeet's times are 80 ms apart, as the frames are, so every
+  error is a multiple of 80 ms. Its first word is early: 190 ms (median) before the first 10 ms
+  of audio louder than silence, where the attention's first word (the first voiced frame) is at
+  0 ms (p10 -40, p90 +20). The first-word row measures the reference, not the alignment.
+- Other words open one frame before Parakeet's or on it (79% within 80 ms and 99% within
+  160 ms if half a frame is added). Whether that lead is real could not be told at 80 ms.
+- The skip escape never ran: no jump past a word in 51 sayings, and the current word's score
+  was never under 0.13 (1st percentile 0.37, median 0.68) against `GONE` = 0.001. Thresholds of
+  0, 0.01 and 0.05, and "first later word" for "best", gave the same table.
+- 8 words opened on an unvoiced frame; holding words through unvoiced frames changed the table
+  by one point (within 80 ms: 45% to 46%). Azelma mostly leaves 4 to 7 quiet frames (0.3 to
+  0.6 s) before she starts: the voiced rule for the first word is what matters.
+
+**Not measured:** a skipped word (none happened); a text Pocket splits (over 50 tokens);
+several frames in one chunk (none came, natively); the Colima image; two requests at once (the
+hook is on the one shared model); starts finer than 80 ms; real pauses (too few inside these
+sentences to check starts after them against the audio).
+
 ## Spoken commands to body plans (`evals/test_body_commands.py`, 2026-10-23)
 
 **Question:** when the device grammar misses, does the kernel's model turn a spoken command into `body_plan`?

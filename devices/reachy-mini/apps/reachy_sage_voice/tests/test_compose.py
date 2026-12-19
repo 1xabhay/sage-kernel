@@ -54,6 +54,12 @@ def test_the_voice_s_senses_are_the_last_to_be_killed_or_starved_in_a_shared_vm(
         assert services[name]["cpu_shares"] > 1024, name  # Docker's default
 
 
+def test_no_service_asks_for_more_cpus_than_a_default_colima_vm_has():
+    """Docker refuses a container whose cpus is above the machine's: a new Colima VM has 2."""
+    for name, service in yaml.safe_load(COMPOSE.read_text())["services"].items():
+        assert float(service.get("cpus", 0)) <= 2, name
+
+
 def test_a_port_on_every_interface_is_caught():
     bad = {"services": {
         "a": {**SEALED, "ports": ["8781:8000"]},

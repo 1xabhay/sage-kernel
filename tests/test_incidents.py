@@ -54,6 +54,30 @@ class Open(unittest.TestCase):
         self.assertTrue(asked, done.stderr)
         self.assertEqual([call for call in asked if not call.startswith("--context colima ")], [], done.stderr)
 
+    def test_another_docker_than_colima_s_is_asked_only_when_sage_docker_names_it(self):
+        """The other side of the test above, for a machine with no Colima: SAGE_DOCKER, from the environment or
+        the checkout's .env (where launchd's jobs find it too), is the whole Docker command of make backup."""
+        with tempfile.TemporaryDirectory() as tmp:
+            log, fake, root = Path(tmp, "docker.log"), Path(tmp, "bin", "docker"), Path(tmp, "root")
+            fake.parent.mkdir()
+            root.mkdir()
+            fake.write_text('#!/bin/sh\necho "$*" >> "$FAKE_LOG"\nexit 1\n')
+            fake.chmod(0o755)
+            (root / "Makefile").write_text((ROOT / "Makefile").read_text())
+            env = {"PATH": f"{fake.parent}:/usr/bin:/bin", "HOME": tmp, "FAKE_LOG": str(log)}  # never the real docker
+            for where in ("environment", ".env"):
+                with self.subTest(where=where):
+                    log.unlink(missing_ok=True)
+                    if where == ".env":
+                        (root / ".env").write_text("SAGE_MODEL=m\nSAGE_DOCKER=docker --context other\n")
+                    extra = {"SAGE_DOCKER": "docker --context other"} if where == "environment" else {}
+                    done = subprocess.run(["make", "backup"], cwd=root, env={**env, **extra}, capture_output=True,
+                                          text=True, check=False)
+                    asked = log.read_text().splitlines() if log.exists() else []
+                    self.assertNotEqual(done.returncode, 0)
+                    self.assertTrue(asked, done.stderr)
+                    self.assertEqual([call for call in asked if not call.startswith("--context other ")], [], done.stderr)
+
     def test_the_quiet_bench_fails_when_sage_speaks_to_a_quarter_of_the_lines_not_meant_for_it(self):
         """2026-11-05 and 11-09: Sage spoke to the TV and to talk not meant for it. Measured again on 11-10, the
         live model still put words to 12 of 44 such lines, and the bench that counted them passed. It now fails

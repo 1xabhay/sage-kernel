@@ -25,6 +25,8 @@ make hygiene        # what CI runs: source, docs, lint, vuln, secrets, test
   starts that command as a subprocess with a fake Ollama.
 - `make eval` (serial lane): replays live conversations from the gitignored `evals/local/`
   through the kernel against the host's Ollama. `SAGE_MODEL=phi4-mini make eval` picks the model.
+- `python3 -m evals.noise` (serial lane, Sage stopped): the same evals K times, for their run-to-run noise
+  ([evals/README.md](../evals/README.md)).
 
 ## Reachy Mini (devices/reachy-mini)
 
@@ -34,8 +36,10 @@ make -C devices/reachy-mini test-all                             # that, each ap
 make -C devices/common/sage_device test                          # the body-agnostic device package
 make -C devices/reachy-mini/apps/reachy_sage_voice test          # the voice app, no robot
 make -C devices/reachy-mini/apps/reachy_sage_voice integration   # the voice against the real kernel on a free loopback port
+make -C devices/reachy-mini/apps/reachy_sage_voice conformance   # the kernel's device suite against the body with no robot
 make -C devices/reachy-mini/apps/reachy_sage_voice/robot test    # what is installed on the robot: health logger, guard, journal (stdlib)
-make -C devices/reachy-mini/apps/reachy_sage_voice/services test # STT, TTS and research contract tests, native: loads the real speech models
+make -C devices/reachy-mini/apps/reachy_sage_voice/services test # research, the word alignment and the timings, native: no speech model
+make -C devices/reachy-mini/apps/reachy_sage_voice/services test-models # STT and TTS contract tests, native: loads the real speech models, Sage stopped
 make -C devices/reachy-mini/apps/reachy_sage_voice/services test-research # research alone: the web and Shazam are fakes, no model
 make -C devices/reachy-mini/apps/reachy_sage_voice/services test-docker   # all three again, in the sealed images
 make -C devices/reachy-mini/apps/reachy_sim test                 # the MuJoCo sim, headless (2-3 min)
@@ -44,17 +48,17 @@ make -C devices/reachy-mini/apps/reachy_sim lint
 
 CI (`.github/workflows/reachy.yml`, on pull requests and on pushes to `main` and `live`) runs
 `make lint imports vuln test` for the workspace, `sage_device`, the voice app and the sim, plus the
-voice app's `integration`, the robot tests, and the services' `vuln` and `test-research`.
+voice app's `integration` and `conformance`, the robot tests, and the services' `vuln` and `test` (no speech model).
 `devices/reachy-mini/tests/test_conventions.py` fails if a project under `devices/` drops out.
 
 Run on the Mac only, never in CI:
 
-- The STT and TTS contract tests (`services test`): they load Parakeet and Pocket from the
-  Hugging Face cache in `services/.local/hf`, fetched on the first run. `test_only_azelma_is_baked_in`
+- The STT and TTS contract tests (`services test-models`: by hand with Sage stopped, and nightly): they
+  load Parakeet and Pocket from the shared Hugging Face cache (`.deploy/hf` in the main checkout; `services/.local/hf` until that exists), fetched on the first run. `test_only_azelma_is_baked_in`
   runs whenever `HF_HOME` is set, as `make` sets it.
 - `services test-docker`: the only run inside the sealed images, and the only one of the TTS image.
   The services' `deploy` target tests the new STT and research images before it switches to them; the
-  TTS runs natively (`pocket-on`) and nothing tests it on the way up.
+  TTS runs natively, and `pocket-on` runs its contract tests inside the commit's export before it starts the agent.
 - `make eval` (kernel) and the voice app's `eval-voice-*` targets: they need a model or recordings.
 
 ## Experiments

@@ -53,10 +53,15 @@ deploy() {
 	env -u VIRTUAL_ENV uv sync --locked
 
 	rc=0
+	if [ -n "${SAGE_INSTALL:-}" ]; then  # make install: the owner's own deploy never sets it
+		echo "deploy: SAGE_INSTALL is set: the tests are not run on this Mac; CI ran them before $sha was published"
+		tests="" tested="tests skipped (SAGE_INSTALL)"
+	else
 	# The export sits inside the main checkout: stop git there, or tests read that repo.
 	tests=$(GIT_CEILING_DIRECTORIES=$out env -u VIRTUAL_ENV uv run --frozen pytest -q -rfE -p no:cacheprovider 2>&1) || rc=$?
 	printf '%s\n' "$tests" | tail -n 12
-	passed=$(printf '%s\n' "$tests" | grep -oE '[0-9]+ passed' | tail -n 1 | cut -d' ' -f1)
+	tested="tests $(printf '%s\n' "$tests" | grep -oE '[0-9]+ passed' | tail -n 1 | cut -d' ' -f1) pass"
+	fi
 	note=""
 	if [ "$rc" -ne 0 ]; then
 		failed=$(printf '%s\n' "$tests" | sed -n 's/^FAILED \([^ ]*\).*/\1/p')
@@ -112,7 +117,7 @@ sys.exit(status.main(motion=Path(os.devnull)))' || die "make status: something i
 	echo "deploy: $sha is running ($LABEL, log $log)"
 
 	mkdir -p "$(dirname "$DEPLOY_LOG")"
-	echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) deploy $sha voice tests $passed pass$note" >> "$DEPLOY_LOG"
+	echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) deploy $sha voice $tested$note" >> "$DEPLOY_LOG"
 
 	# The last three exports stay, for rollback; only .deploy/voice is touched.
 	cd "$DEPLOY_ROOT/.deploy/voice" && touch "$sha"

@@ -31,6 +31,9 @@ DEVICE = "reachy"  # the robot's name in the kernel's SAGE_DEVICES
 MAC = "mac"  # the body with no robot (make talk)
 URLS = ("SAGE_VOICE_KERNEL_URL", "SAGE_VOICE_STT_URL", "SAGE_VOICE_TTS_URL")
 PLACEHOLDER = "replace-with"
+# No test suite runs on the person's Mac: CI ran them at the commit. Each deploy skips its tests for this,
+# says so, and keeps its health checks; the owner's own deploys never pass it (docs/DEPLOYING.md).
+SKIP = "SAGE_INSTALL=1"
 # ponytail: the VM the author runs the services in; a guess for another Mac, never measured on one.
 VM = ("colima", "start", "--cpu", "4", "--memory", "8")
 
@@ -133,16 +136,20 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
         else:
             sys.exit("make install: Ollama does not answer. Start it in another terminal with: ollama serve "
                      "(or open the Ollama app), then run make install again: what is done is kept.")
-    body = [["make", "-C", VOICE, "deploy"], ["make", "sage-up"]] if robot else [["uv", "sync", "--directory", VOICE]]
+    body = [["make", "-C", VOICE, "deploy", SKIP], ["make", "sage-up"]] if robot else [["uv", "sync", "--directory", VOICE]]
     for step in (["ollama", "pull", model],
                  *([["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"]]
                    if robot else []),  # the voice wakes it
-                 # A kernel that is there but stopped (after sage-down): make up copies the journal through
+                 # A kernel that is there but stopped (after sage-down): make backup copies the journal through
                  # a running kernel and refuses without one. On a first install there is none, and this is silent.
                  ["sh", "-c", f"{' '.join(DOCKER)} start sage-kernel-kernel-1 > /dev/null 2>&1 || true"],
-                 ["make", "up"],
-                 ["make", "-C", f"{VOICE}/services", "deploy", "SHA=HEAD"],
-                 ["make", "-C", f"{VOICE}/services", "pocket-on"],
+                 # make up without its test run: the image of HEAD, the journal copied, then that image started.
+                 # A backup that fails stops here, so no kernel is replaced over an uncopied journal.
+                 ["make", "image"],
+                 ["make", "backup"],
+                 ["sh", "-c", "SAGE_TAG=$(git rev-parse --short=12 HEAD) make up-tag"],
+                 ["make", "-C", f"{VOICE}/services", "deploy", "SHA=HEAD", SKIP],
+                 ["make", "-C", f"{VOICE}/services", "pocket-on", SKIP],
                  *body):
         print(f"install: {' '.join(step)}", flush=True)
         run(step)

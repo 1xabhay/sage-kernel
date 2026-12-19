@@ -219,13 +219,15 @@ FAKE = """#!/bin/sh
 # Every tool pocket-on runs, as one script: it logs its name, its arguments, where it ran and the
 # model cache it was given, and keeps launchd's state in a file: the plist that is loaded. The TTS
 # answers on its port while the Docker TTS is started, or an agent is loaded: but never from an
-# export named in `unhealthy`.
+# export named in `unhealthy`. A job that make sage-down turned off (`disabled`) does not load.
 here="@TOOLS@"
 name="$(basename "$0")"
 echo "$name $* | $PWD | ${HF_HOME:-}" >> "$here/ran"
 case "$name $*" in
   uv\\ sync*) mkdir -p .venv/bin && cp "$0" .venv/bin/python ;;
-  launchctl\\ bootstrap*) cp "$3" "$here/loaded" ;;
+  launchctl\\ enable*) rm -f "$here/disabled" ;;
+  launchctl\\ bootstrap*) [ ! -f "$here/disabled" ] || { echo "Bootstrap failed: 5" >&2; exit 5; }
+    cp "$3" "$here/loaded" ;;
   launchctl\\ bootout*) rm -f "$here/loaded" ;;
   launchctl\\ print*) [ -f "$here/loaded" ] ;;
   docker*\\ start\\ *) touch "$here/docker-tts" ;;
@@ -438,6 +440,17 @@ def test_a_tts_that_never_answers_is_replaced_by_the_agent_that_ran_before(tmp_p
     assert loaded(tmp_path) == f"{exported(tmp_path, good)}/tts"
     assert plistlib.loads(installed.read_bytes())["WorkingDirectory"] == loaded(tmp_path)
     assert len(deploys(tmp_path)) == 1 and good in deploys(tmp_path)[0]
+
+
+def test_pocket_on_runs_after_sage_down_turned_the_job_off(tmp_path, monkeypatch):
+    # Live 2026-12-14: make sage-down disables the job, and launchd loads no disabled job
+    # ("Bootstrap failed: 5"), so pocket-on failed until someone ran launchctl enable by hand.
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "disabled").touch()
+    done, ran = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    assert loaded(tmp_path) == f"{exported(tmp_path)}/tts"
+    assert at(ran, f"launchctl enable gui/{os.getuid()}/{POCKET_LABEL}") < at(ran, "launchctl bootstrap")
 
 
 def test_pocket_off_unloads_an_exports_agent_and_brings_the_docker_tts_back(tmp_path, monkeypatch):

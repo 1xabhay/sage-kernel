@@ -1,5 +1,10 @@
 """make install ROBOT=<host>: from a fresh clone to a talking robot, in one command.
 
+make install with no ROBOT: the same for a Mac with no robot. Nothing is asked of a robot, the token is
+the one of the device named mac, and in place of the robot's voice and sage-up it readies the voice's
+environment and says how to talk (make talk). Every deploy has already started what make talk needs;
+sage-up would refuse, since it requires the robot's voice job.
+
 It checks what must be there before anything is downloaded (the tools, the robot, Docker), writes the
 two settings files with one new token, and then runs the targets a person would run by hand, in
 order: the kernel, the speech and research services, the native text to speech, the voice, and
@@ -23,6 +28,8 @@ from updown import DOCKER  # one Docker command for every target: SAGE_DOCKER, b
 VOICE = "devices/reachy-mini/apps/reachy_sage_voice"
 TOOLS = ("docker", "uv", "ollama")
 DEVICE = "reachy"  # the robot's name in the kernel's SAGE_DEVICES
+MAC = "mac"  # the body with no robot (make talk)
+URLS = ("SAGE_VOICE_KERNEL_URL", "SAGE_VOICE_STT_URL", "SAGE_VOICE_TTS_URL")
 PLACEHOLDER = "replace-with"
 # ponytail: the VM the author runs the services in; a guess for another Mac, never measured on one.
 VM = ("colima", "start", "--cpu", "4", "--memory", "8")
@@ -49,22 +56,34 @@ def fill(file: Path, values: dict[str, str]) -> None:
     file.chmod(0o600)
 
 
-def token_for(root: Path, zone: str) -> str:
-    """Return the robot's token from the kernel's .env, written with a new one if there is no .env."""
+def token_for(root: Path, zone: str, device: str = DEVICE) -> str:
+    """Return the device's token from the kernel's .env, written with a new one if there is no .env.
+
+    A .env with no token for the robot is the owner's to edit; the Mac's own body is added to it.
+    """
     env = root / ".env"
     if not env.exists():
         token = secrets.token_urlsafe(32)
         text = (root / ".env.example").read_text()
         placeholder = next(v for v in settings(root / ".env.example")["SAGE_DEVICES"].split("=") if PLACEHOLDER in v)
         env.touch(mode=0o600)
-        env.write_text(text.replace(placeholder, token))
+        env.write_text(text.replace(f"{DEVICE}={placeholder}", f"{device}={token}"))
         fill(env, {"SAGE_TZ": zone})
         return token
-    devices = dict(d.split("=", 1) for d in settings(env).get("SAGE_DEVICES", "").split(",") if "=" in d)
-    if PLACEHOLDER in devices.get(DEVICE, PLACEHOLDER):
+    have = settings(env).get("SAGE_DEVICES", "").strip()
+    devices = dict(d.split("=", 1) for d in have.split(",") if "=" in d)
+    if device == MAC and MAC not in devices:
+        token = secrets.token_urlsafe(32)
+        lines = env.read_text().splitlines()
+        at = next((i for i, line in enumerate(lines) if line.startswith("SAGE_DEVICES=")), len(lines))
+        lines[at:at + 1] = [f"SAGE_DEVICES={have + ',' if have else ''}{MAC}={token}"]
+        env.write_text("\n".join(lines) + "\n")
+        env.chmod(0o600)
+        return token
+    if PLACEHOLDER in devices.get(device, PLACEHOLDER):
         sys.exit(f"make install: {env} has no token for the robot. Add {DEVICE}=<32 or more random characters> "
                  "to its SAGE_DEVICES, or move the file away to have a new one written.")
-    return devices[DEVICE]
+    return devices[device]
 
 
 def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.which, zone: str = "",
@@ -74,10 +93,10 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
     if missing:
         sys.exit(f"make install: {', '.join(missing)} not found. Install with: brew install {' '.join(missing)}")
     env = root / ".env"
-    if env.exists():
+    if robot and env.exists():
         token_for(root, zone)  # refuses here, before anything runs, if it holds no token for the robot
     status = f"http://{robot}:8000/api/daemon"
-    if run(["curl", "-sf", "-m", "10", "-o", "/dev/null", f"{status}/status"], check=False).returncode:
+    if robot and run(["curl", "-sf", "-m", "10", "-o", "/dev/null", f"{status}/status"], check=False).returncode:
         sys.exit(f"make install: no robot answers at {robot}. Is it switched on, on this network, and is "
                  f"that its name? (make install ROBOT=<host>; macOS may ask to allow Local Network.)")
     if run([*DOCKER, "compose", "version"], check=False).returncode:  # a plugin: it answers without a daemon
@@ -88,12 +107,14 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
         if "colima" not in DOCKER or not which("colima"):
             sys.exit(f"make install: Docker does not answer at `{' '.join(DOCKER)}`. Start it, or: brew install colima")
         run(list(VM))
-    token = token_for(root, zone)
+    token = token_for(root, zone, DEVICE if robot else MAC)
     if not voice_settings.exists():
         voice_settings.parent.mkdir(parents=True, exist_ok=True)
         voice_settings.touch(mode=0o600)
         voice_settings.write_text((root / VOICE / ".env.example").read_text())
-    fill(voice_settings, {"SAGE_VOICE_KERNEL_TOKEN": token, "REACHY_MINI_HOST": robot})
+    example = settings(root / VOICE / ".env.example")
+    fill(voice_settings, {"SAGE_VOICE_KERNEL_TOKEN": token, "REACHY_MINI_HOST": robot} if robot
+         else {"SAGE_VOICE_LOCAL_TOKEN": token, **{key: example[key] for key in URLS}})
     (root / ".deploy" / "hf").mkdir(parents=True, exist_ok=True)  # pocket-on refuses without the shared cache
     model = settings(env).get("SAGE_MODEL") or settings(root / ".env.example")["SAGE_MODEL"]
     answers = ["sh", "-c", "ollama list > /dev/null 2>&1"]
@@ -107,19 +128,21 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
         else:
             sys.exit("make install: Ollama does not answer. Start it in another terminal with: ollama serve "
                      "(or open the Ollama app), then run make install again: what is done is kept.")
+    body = [["make", "-C", VOICE, "deploy"], ["make", "sage-up"]] if robot else [["uv", "sync", "--directory", VOICE]]
     for step in (["ollama", "pull", model],
-                 ["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"],  # the voice wakes it
+                 *([["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"]]
+                   if robot else []),  # the voice wakes it
                  # A kernel that is there but stopped (after sage-down): make up copies the journal through
                  # a running kernel and refuses without one. On a first install there is none, and this is silent.
                  ["sh", "-c", f"{' '.join(DOCKER)} start sage-kernel-kernel-1 > /dev/null 2>&1 || true"],
                  ["make", "up"],
                  ["make", "-C", f"{VOICE}/services", "deploy", "SHA=HEAD"],
                  ["make", "-C", f"{VOICE}/services", "pocket-on"],
-                 ["make", "-C", VOICE, "deploy"],
-                 ["make", "sage-up"]):
+                 *body):
         print(f"install: {' '.join(step)}", flush=True)
         run(step)
-    print("sage: installed and up. Say hello to your robot.")
+    print("sage: installed and up. Say hello to your robot." if robot else
+          f"sage: installed. To talk to it, type this, with headphones for the first try:\n  make -C {VOICE} talk")
 
 
 def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -138,7 +161,7 @@ def _zone() -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or not sys.argv[1]:
-        sys.exit("usage: make install ROBOT=<the robot's host name or address>, such as reachy-mini.local")
+    if len(sys.argv) > 2:
+        sys.exit("usage: make install, or with a robot: make install ROBOT=<its host name or address>")
     install(_run, Path.cwd(), Path.home() / "Library" / "Application Support" / "reachy_mini" / "sage_voice" / ".env",
-            sys.argv[1], zone=_zone())
+            "".join(sys.argv[1:]), zone=_zone())

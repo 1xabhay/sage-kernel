@@ -278,7 +278,8 @@ class Install(unittest.TestCase):
         self.assertIn("make sage-up", mac.ran)
 
     def test_make_install_with_no_robot_named_runs_the_installer_and_asks_for_none(self):
-        recipe = subprocess.run(["make", "-n", "install", "ROBOT="], cwd=ROOT, capture_output=True, text=True)
+        recipe = subprocess.run(["make", "-n", "install", "ROBOT="], cwd=ROOT, capture_output=True, text=True,
+                                check=False)
         self.assertIn('make/install.py ""', recipe.stdout, recipe.stderr)
         self.assertNotIn("usage", recipe.stdout)
 

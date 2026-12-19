@@ -621,6 +621,23 @@ def test_the_export_carries_the_path_dependencies_the_lock_needs(tmp_path):
         assert (out / PREFIX / path / "sage_device/__init__.py").is_file(), path
 
 
+@needs_checkout
+def test_the_export_needs_no_python_of_the_macs_own(tmp_path, monkeypatch):
+    # A stock Mac's python3 is 3.9.6, with no tomllib: the export then left the path dependencies
+    # out and said nothing. uv, which the deploy needs anyway, brings a Python that has it.
+    app = repo(tmp_path)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "python3").write_text("#!/bin/sh\necho \"No module named 'tomllib'\" >&2\nexit 1\n")
+    (tools / "python3").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    out = tmp_path / "export"
+    done = subprocess.run(["sh", "deploy/deploy.sh", "export", "HEAD", str(out)], cwd=app,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert (out / SHARED / "pyproject.toml").is_file(), done.stderr
+
+
 # make release
 
 

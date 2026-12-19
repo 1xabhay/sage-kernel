@@ -118,8 +118,6 @@ def _zone() -> str:
 
 
 if __name__ == "__main__":
-    if sys.version_info < (3, 11):
-        sys.exit("make install: python3 is older than 3.11. Install with: brew install python")
     if len(sys.argv) != 2 or not sys.argv[1]:
         sys.exit("usage: make install ROBOT=<the robot's host name or address>, such as reachy-mini.local")
     install(_run, Path.cwd(), Path.home() / "Library" / "Application Support" / "reachy_mini" / "sage_voice" / ".env",

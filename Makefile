@@ -208,6 +208,7 @@ sage-down:
 install:
 	$(MAIN_ONLY)
 	@[ -n "$(ROBOT)" ] || { echo "usage: make install ROBOT=<the robot's host name or address>, such as reachy-mini.local" >&2; exit 1; }
+	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "make install: $(PYTHON) is older than 3.11. Install with: brew install python" >&2; exit 1; }
 	$(PYTHON) make/install.py "$(ROBOT)"
 
 # A throwaway native kernel: free port, temp state, the conformance suite's fake model.

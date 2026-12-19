@@ -19,6 +19,11 @@ sage/      the binary: a journal file, the device protocol over HTTP
 routines/  sage-routines: a device that posts due routines as messages (below)
 wasm/      sage-core for a browser tab with no server: JSON in, JSON out (`make wasm`)
 vectors/   golden cases any implementation must pass (JSON, language-neutral)
+rv/        a RISC-V RV32IM user-mode machine, the first step of running the core on
+           a real instruction set (rv/README.md)
+guest/     sage-core as a bare RISC-V program for that machine: one JSON request in,
+           one JSON answer out (`make guest`); the vectors and the simulator's
+           histories run in it, byte for byte, and the vectors under QEMU too
 ```
 
 Measured on 2026-10-20 (Mac, Colima, `qwen3:1.7b`): a 2.5 MB binary, 752 KiB of
@@ -75,13 +80,46 @@ left out are found with the `search_memory` tool, which the binary offers as its
 ## Run
 
 ```sh
-make test   # unit tests, golden vectors and HTTP tests, in Docker (rust 1.99.1, pinned)
+make test   # unit tests, golden vectors, the simulator and HTTP tests, in Docker (rust 1.99.1, pinned,
+            # with qemu-user and the riscv-tests source for rv: Dockerfile.test)
+make sim    # the simulator alone (below)
+make histories  # 100 of the simulator's histories through the guest in rv (rv/README.md); about 6 minutes
+make guest  # sage-core as a RISC-V ELF file, in the build volume; `make test` builds and runs it
 make up     # the kernel on 127.0.0.1:8786; needs SAGE_DEVICES and SAGE_OWNERS in .env
 make down
 make lock   # after changing dependencies
 make eval   # live conversations (evals/local/cases.json) against Ollama on the host; appends to evals/local/LEDGER.md
             # SAGE_MODEL=qwen2.5:7b to compare a model, SAGE_EVAL_CASE=recall to run one case
 ```
+
+## Simulator
+
+The core is a machine: the journal is its tape and `step` its transition. `core/tests/sim.rs`
+drives it through random histories that a seed makes again exactly. A history is 200
+inputs: devices come and go, messages arrive and are retried, the model's answers come in
+order, late, twice or for a turn that never was, results and approvals come from the right
+device or the wrong one, with Stops, ticks, summaries, and time that jumps past deadlines
+and quiet spells. After every step it checks the rules in the table above that the state
+and the facts can show: the journal, read back from its JSON, replays to the live state;
+one turn per conversation and no message left waiting without one; a repeated message or
+result causes nothing; a late answer delivers nothing; a turn waits for the model or for
+results, never neither; tiers; one result per effect, from its target; nothing outlives its
+deadline past a tick; Stop reaches every acting body; no summary while anything acts.
+
+```sh
+make test                       # 100 seeds, with everything else
+SAGE_SIM_SEED=22 make sim       # one seed
+SAGE_SIM_SEEDS=30000 make sim   # more seeds
+```
+
+A failure prints the seed, the broken rule and the history up to it, in the shape of a
+vector's steps. A seed that finds a bug stays as a test named for the rule. Found so far:
+times did not read back from the journal exactly (fixed, `float_roundtrip`), and an
+approval given after the tool's device left still delivers the effect (open, an ignored test).
+
+It does not cover the shell: threads, sockets, the journal file, the clock and the real
+model. Nor does it check prompts, inputs the core refuses as invalid, or time going back,
+which the core does not define.
 
 ## Routines
 

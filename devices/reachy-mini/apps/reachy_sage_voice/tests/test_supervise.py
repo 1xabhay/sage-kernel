@@ -35,3 +35,10 @@ def test_a_chip_that_cannot_be_read_is_logged_not_raised(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
         supervise.beam(ROBOT, get, write, tmp_path / "before.json")
     assert "no route to host" in caplog.text
+
+
+def test_the_wait_stays_at_the_cap_however_long_the_robot_is_gone():
+    # After 1024 failed connections (about three hours with the robot off) the doubling no longer
+    # fit a float: the voice died with OverflowError and launchd restarted it, 44 times in the log.
+    assert supervise.backoff(1024) == supervise.MAX_BACKOFF_S
+    assert supervise.backoff(10**6) == supervise.MAX_BACKOFF_S

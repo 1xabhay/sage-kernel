@@ -30,6 +30,19 @@ def recipe(target: str) -> str:
 
 @unittest.skipUnless((ROOT / "compose.yaml").exists(), "checks the source tree; the image ships without it")
 class DeployTests(unittest.TestCase):
+    def test_the_default_model_is_the_one_the_live_pet_runs_everywhere_it_is_named(self):
+        # The model the evals and their bars were measured on. One name, in every place a newcomer meets it.
+        named = {
+            "compose.yaml": r"SAGE_MODEL: \$\{SAGE_MODEL:-([^}]+)\}",
+            ".env.example": r"^SAGE_MODEL=(\S+)$",
+            "README.md": r"^ollama pull (\S+)\s+# the default live-turn model",
+            "Makefile": r"make eval picks the model \(default ([^)]+)\)",
+            "evals/test_live_conversation.py": r'os\.environ\.get\("SAGE_MODEL", "([^"]+)"\)',
+        }
+        for file, pattern in named.items():
+            with self.subTest(file=file):
+                self.assertEqual(re.findall(pattern, (ROOT / file).read_text(), re.MULTILINE), ["qwen3:4b-instruct"])
+
     def test_every_published_port_binds_to_loopback_only(self):
         ports = re.findall(r'^\s+- "([^"]+)"$', service("kernel").split("ports:", 1)[-1].split(":\n", 1)[0],
                            re.MULTILINE)
@@ -98,6 +111,34 @@ class LiveDataTests(unittest.TestCase):
     def test_each_lane_tests_in_its_own_project(self):
         makefile = (ROOT / "Makefile").read_text()
         self.assertRegex(makefile, r"(?m)^TEST := .*docker compose -p sage-kernel-test-\$\(LANE\) -f compose.test.yaml$")
+
+    def test_a_test_run_removes_its_own_network_whether_it_passes_or_fails(self):
+        # docker compose run --rm removes the container and leaves the project's network: one per lane, until
+        # Docker has no subnet left. Only that one network goes: never a down, never another project's.
+        with tempfile.TemporaryDirectory() as tmp:
+            main, bin_, calls = Path(tmp, "main"), Path(tmp, "bin"), Path(tmp, "calls")
+            main.mkdir()
+            bin_.mkdir()
+            (bin_ / "docker").write_text(  # a fake: never the real one
+                '#!/bin/sh\necho "$*" >> "$DOCKER_CALLS"\ncase " $* " in *" run "*) exit "$RUN_EXIT" ;; esac\n')
+            (bin_ / "docker").chmod(0o755)
+            for name in ("Makefile", "compose.test.yaml"):
+                (main / name).write_text((ROOT / name).read_text())
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+            subprocess.run([*git, "init", "-q"], cwd=main, check=True)
+            subprocess.run([*git, "add", "."], cwd=main, check=True)
+            subprocess.run([*git, "commit", "-qm", "m"], cwd=main, check=True)
+            env = {"PATH": f"{bin_}:/usr/bin:/bin", "DOCKER_CALLS": str(calls), "HOME": tmp}
+            for target in ("unit", "conformance", "eval"):
+                for code in ("0", "1"):
+                    with self.subTest(target=target, run_exit=code):
+                        calls.unlink(missing_ok=True)
+                        run = subprocess.run(["make", "-s", target], cwd=main, env={**env, "RUN_EXIT": code},
+                                             capture_output=True, text=True, check=False)
+                        self.assertEqual(run.returncode != 0, code != "0", run.stderr)
+                        after = calls.read_text().splitlines()
+                        self.assertRegex(after[-2], r"^compose -p sage-kernel-test-main -f compose.test.yaml run --rm ")
+                        self.assertEqual(after[-1], "network rm -f sage-kernel-test-main_default")
 
     def test_up_and_down_run_only_from_the_main_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -300,6 +341,45 @@ def run(*args: str, **kw) -> subprocess.CompletedProcess:
     return subprocess.run(args, cwd=ROOT, capture_output=True, text=True, check=False, **kw)
 
 
+def dependabot(ecosystem: str) -> str:
+    """The text of one entry of .github/dependabot.yml (stdlib only, no YAML parser)."""
+    text = (ROOT / ".github/dependabot.yml").read_text()
+    match = re.search(rf"(?ms)^  - package-ecosystem: {ecosystem}\n(.*?)(?=^  - |\Z)", text)
+    if match is None:
+        raise AssertionError(f"dependabot.yml has no {ecosystem} entry")
+    return match.group(1)
+
+
+@unittest.skipUnless((ROOT / ".github").exists(), "checks the source tree; not in the image")
+class DependabotTests(unittest.TestCase):
+    """One advisory opens one pull request, and none proposes what is pinned on purpose."""
+
+    def test_the_uv_entry_lists_every_folder_that_holds_a_lockfile(self):
+        locks = run("git", "ls-files", "-co", "--exclude-standard", "uv.lock", "*/uv.lock")
+        holders = sorted("/" + str(Path(lock).parent) for lock in locks.stdout.split())
+        self.assertIn("/devices/reachy-mini", holders)
+        listed = re.search(r"(?m)^    directories:\n((?:      - .*\n)+)", dependabot("uv"))
+        self.assertIsNotNone(listed, "the uv entry has no directories list")
+        self.assertEqual(sorted(re.findall(r"- (\S+)", listed[1])), holders)
+
+    def test_uv_opens_security_updates_only_and_all_of_them_in_one_pull_request(self):
+        uv = dependabot("uv")
+        self.assertRegex(uv, r"(?m)^    open-pull-requests-limit: 0$")
+        self.assertRegex(
+            uv,
+            r"(?m)^    groups:\n      [\w-]+:\n        applies-to: security-updates\n"
+            r'        patterns: \["\*"\]$',
+        )
+
+    def test_docker_never_proposes_another_python_minor_or_major(self):
+        self.assertRegex((ROOT / "Dockerfile").read_text(), r"(?m)^FROM python:3\.12")
+        self.assertRegex(
+            dependabot("docker"),
+            r"(?m)^    ignore:\n      - dependency-name: python\n        update-types:"
+            r' \["version-update:semver-major", "version-update:semver-minor"\]$',
+        )
+
+
 @unittest.skipUnless((ROOT / "Makefile").exists(), "checks the source tree; the image ships without it")
 class ReleaseTests(unittest.TestCase):
     """One image per commit: built from git archive of a clean HEAD, tested, then deployed unchanged."""
@@ -353,6 +433,12 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(script=script):
                 result = run(sys.executable, script, "--self-test")
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_every_release_tag_has_a_changelog_section(self):
+        changelog = (ROOT / "CHANGELOG.md").read_text()
+        for tag in run("git", "tag", "--list", "v*", "kernel/v*").stdout.split():
+            with self.subTest(tag=tag):
+                self.assertIn(f"\n## [{tag.rpartition('v')[2]}]", changelog)
 
     def test_the_kernel_meets_the_project_conventions(self):
         result = run(sys.executable, "make/conventions.py", "--strict", ".")

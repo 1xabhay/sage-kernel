@@ -2,6 +2,8 @@
 //! bench/LEDGER.md): a reply must not repeat a recent one or reuse its opening or closing,
 //! and must not claim a sense the body lacks. Plain word matching: no regex engine.
 
+use alloc::{borrow::ToOwned, format, string::String, vec, vec::Vec};
+
 /// Replies in a conversation a new reply must not repeat.
 pub const RECENT: usize = 3;
 /// A reply that opens or closes with the same words as a recent one is a template filled in twice.

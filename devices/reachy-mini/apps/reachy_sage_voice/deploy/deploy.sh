@@ -23,7 +23,8 @@ export_tree() {  # <commit> <out>: the app, at its path from the top, and what i
 	root_files=""
 	git cat-file -e "$1:pyproject.toml" 2>/dev/null && root_files=pyproject.toml  # test_docs reads it
 	# uv sync --locked resolves the path dependencies from the export, so they come along.
-	deps=$(git show "$1:./pyproject.toml" | python3 -I deploy/sources.py "$prefix" | cut -d' ' -f2)
+	# uv's Python, not the Mac's own: a stock python3 is 3.9, and sources.py needs 3.11's tomllib.
+	deps=$(git show "$1:./pyproject.toml" | env -u VIRTUAL_ENV uv run --no-project --python '>=3.11' python -I deploy/sources.py "$prefix" | cut -d' ' -f2)
 	# shellcheck disable=SC2086  # one tracked path per word: none has a space
 	git -C "$top" archive "$1" $root_files "$prefix" $deps | tar -x -C "$2.tmp"
 	[ -f "$2.tmp/$prefix/pyproject.toml" ] || die "git archive of $1 failed"

@@ -18,6 +18,8 @@ daemon's POST /api/audio/config/apply turns every value into a float, which the 
 Stdlib only, like status.py.
 """
 
+from __future__ import annotations  # a stock Mac's python3 is 3.9
+
 import argparse
 import json
 import subprocess

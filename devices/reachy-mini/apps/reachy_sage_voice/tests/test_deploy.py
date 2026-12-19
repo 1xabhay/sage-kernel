@@ -577,7 +577,9 @@ def test_deploy_is_not_refused_for_what_the_voice_it_replaces_says_of_itself(tmp
 case "$1" in
   sync) mkdir -p .venv/bin && printf '#!/bin/sh\\nexec "%s" "$@"\\n' "{sys.executable}" \\
     > .venv/bin/python && chmod +x .venv/bin/python ;;
-  run) echo "1 passed" ;;
+  run) case "$*" in
+    *sources.py*) for last; do :; done; exec "{sys.executable}" -I deploy/sources.py "$last" ;;
+    *) echo "1 passed" ;; esac ;;
 esac
 """)
     (tools / "pgrep").write_text("#!/bin/sh\necho 1\n")
@@ -619,6 +621,23 @@ def test_the_export_carries_the_path_dependencies_the_lock_needs(tmp_path):
     for path in path_sources():  # at the same relative path, so the lock's path still holds
         assert (out / PREFIX / path / "pyproject.toml").is_file(), path
         assert (out / PREFIX / path / "sage_device/__init__.py").is_file(), path
+
+
+@needs_checkout
+def test_the_export_needs_no_python_of_the_macs_own(tmp_path, monkeypatch):
+    # A stock Mac's python3 is 3.9.6, with no tomllib: the export then left the path dependencies
+    # out and said nothing. uv, which the deploy needs anyway, brings a Python that has it.
+    app = repo(tmp_path)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "python3").write_text("#!/bin/sh\necho \"No module named 'tomllib'\" >&2\nexit 1\n")
+    (tools / "python3").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    out = tmp_path / "export"
+    done = subprocess.run(["sh", "deploy/deploy.sh", "export", "HEAD", str(out)], cwd=app,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    assert (out / SHARED / "pyproject.toml").is_file(), done.stderr
 
 
 # make release
@@ -726,5 +745,5 @@ def test_with_no_git_checkout_the_tests_that_need_one_skip_and_the_rest_pass():
         cwd=APP, env={**os.environ, "GIT_CEILING_DIRECTORIES": top}, capture_output=True,
         text=True, timeout=240)
     assert done.returncode == 0, done.stdout[-3000:]
-    # The ten here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
-    assert f"{13 + (sys.platform != 'darwin')} skipped" in done.stdout
+    # The eleven here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
+    assert f"{14 + (sys.platform != 'darwin')} skipped" in done.stdout

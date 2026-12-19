@@ -4,6 +4,7 @@ The HTTP layer is a fake ``urlopen``: each URL answers JSON, an HTTP error, or
 nothing at all.
 """
 
+import ast
 import io
 import json
 import os
@@ -12,6 +13,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import pytest
+
+import reachy_sage_voice
 from reachy_sage_voice.status import main, render
 
 NO_VOICE = Path("/nonexistent/reachy-sage-voice-motion.json")
@@ -206,3 +210,13 @@ def test_an_optional_layer_down_is_a_warning_and_a_required_one_fails(tmp_path):
                               "detail": "no answer"}
     code, lines = status(UP, motion=heartbeat(tmp_path / "beat.json", layers))
     assert code == 1 and lines["voice.kernel"].split()[1] == "down"
+
+
+@pytest.mark.parametrize("name", ["status.py", "chip.py", "preflight.py"])
+def test_what_make_runs_with_the_macs_own_python3_runs_on_its_3_9(name):
+    # make status, preflight and -C robot beam-* use plain python3, which is 3.9.6 on a stock Mac:
+    # there `X | None` in a signature raises unless annotations are never evaluated.
+    tree = ast.parse((Path(reachy_sage_voice.__file__).parent / name).read_text(),
+                     feature_version=(3, 9))
+    assert any(isinstance(node, ast.ImportFrom) and node.module == "__future__"
+               and node.names[0].name == "annotations" for node in tree.body)

@@ -880,7 +880,8 @@ class Persona(unittest.TestCase):
     def test_a_speech_body_with_no_moves_is_told_what_it_is_by_its_manifest_alone(self):
         """A Mac's microphone and speaker, or glasses: no robot, and nobody "in front of" it."""
         body = "A Mac computer: its microphone and speaker. No camera, nothing that moves."
-        system = policy.compile_prompt(asked(source="mac"), "mac", {"senses": ("speech",), "tools": (), "body": body}).system
+        declared = {"senses": ("speech",), "tools": (), "body": body}
+        system = policy.compile_prompt(asked(source="mac"), "mac", declared).system
         self.assertTrue(system.startswith("You are Sage, a friend talking aloud with the person;"))
         self.assertIn(body, system)
         for wording in ("robot", "in front of you"):

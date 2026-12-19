@@ -21,6 +21,9 @@ and every protocol change is listed under **Protocol**.
 
 ### Changed
 
+- The plain speech persona fits any body: "You are Sage, a friend talking aloud with the person" (it said
+  "a small robot friend talking with the person in front of you"). A body's own `body` text says what it is.
+  A body that declares `moves` (the Reachy voice) keeps its own persona, unchanged.
 - The voice's local text to speech times each streamed word by Pocket TTS's own attention to its
   text instead of the word's share of a guessed sentence length: a word goes out with the 80 ms
   frame it starts in (starts within 160 ms of the recogniser's for 85% of words, against 30%;

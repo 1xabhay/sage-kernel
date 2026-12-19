@@ -337,7 +337,7 @@ def test_pocket_on_with_failing_tts_tests_starts_nothing_and_says_how_to_get_a_v
     done, ran = pocket(tmp_path, monkeypatch, tests_pass=False)
     assert done.returncode != 0
     assert not [line for line in ran if "bootstrap" in line]
-    assert "pocket-off" in done.stderr
+    assert "pocket-on SHA=" in done.stderr and "pocket-off" not in done.stderr  # it gives no voice
 
 
 def test_pocket_on_without_the_shared_cache_refuses_before_it_fetches_or_stops_anything(
@@ -453,7 +453,7 @@ def test_pocket_on_runs_after_sage_down_turned_the_job_off(tmp_path, monkeypatch
     assert at(ran, f"launchctl enable gui/{os.getuid()}/{POCKET_LABEL}") < at(ran, "launchctl bootstrap")
 
 
-def test_pocket_off_unloads_an_exports_agent_and_brings_the_docker_tts_back(tmp_path, monkeypatch):
+def test_pocket_off_unloads_an_exports_agent_and_starts_no_docker_tts(tmp_path, monkeypatch):
     # pocket-off, and the root's make sage-up and sage-down, know the agent by its label and its
     # plist in ~/Library/LaunchAgents, never by the folder it runs: an export changes nothing.
     done, _ = pocket(tmp_path, monkeypatch)
@@ -467,8 +467,9 @@ def test_pocket_off_unloads_an_exports_agent_and_brings_the_docker_tts_back(tmp_
                 f"COLIMA={tools}/docker --context colima")
     assert done.returncode == 0, done.stderr
     ran = [line.split(" | ")[0] for line in (tools / "ran").read_text().splitlines()]
-    assert ran.index(f"launchctl bootout gui/{os.getuid()}/{POCKET_LABEL}") \
-        < ran.index("docker --context colima start reachy-sage-voice-tts-1")
+    assert f"launchctl bootout gui/{os.getuid()}/{POCKET_LABEL}" in ran
+    # Live 2026-12-14: the Docker TTS container is gone, and pocket-off still started it.
+    assert not [line for line in ran if " start " in line]
     assert not installed.exists() and not (tools / "loaded").exists()
     assert exported(tmp_path).is_dir()  # the exports stay, for the next pocket-on
 

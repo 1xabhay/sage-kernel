@@ -15,6 +15,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from updown import DOCKER  # one Docker command for every target: SAGE_DOCKER, by default the colima context
@@ -66,7 +67,8 @@ def token_for(root: Path, zone: str) -> str:
     return devices[DEVICE]
 
 
-def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.which, zone: str = "") -> None:
+def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.which, zone: str = "",
+            wait=time.sleep) -> None:
     """Check, write the settings, then deploy each part in order; stop at the first step that fails."""
     missing = [tool for tool in TOOLS if not which(tool)]
     if missing:
@@ -94,6 +96,17 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
     fill(voice_settings, {"SAGE_VOICE_KERNEL_TOKEN": token, "REACHY_MINI_HOST": robot})
     (root / ".deploy" / "hf").mkdir(parents=True, exist_ok=True)  # pocket-on refuses without the shared cache
     model = settings(env).get("SAGE_MODEL") or settings(root / ".env.example")["SAGE_MODEL"]
+    answers = ["sh", "-c", "ollama list > /dev/null 2>&1"]
+    if run(answers, check=False).returncode:  # Homebrew's Ollama does not run until it is started
+        if which("brew"):
+            run(["brew", "services", "start", "ollama"], check=False)
+        for _ in range(30):  # seconds: the server answers within a few of its start
+            if not run(answers, check=False).returncode:
+                break
+            wait(1)
+        else:
+            sys.exit("make install: Ollama does not answer. Start it in another terminal with: ollama serve "
+                     "(or open the Ollama app), then run make install again: what is done is kept.")
     for step in (["ollama", "pull", model],
                  ["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"],  # the voice wakes it
                  # A kernel that is there but stopped (after sage-down): make up copies the journal through

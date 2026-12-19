@@ -13,6 +13,11 @@ export SAGE_VOICE_BUILD ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 run:
 	$(if $(shell command -v caffeinate 2>/dev/null),caffeinate -i -s) uv run python -m reachy_sage_voice
 
+# The voice with no robot (README, "With no robot"): this Mac's default microphone and speaker,
+# until Ctrl-C. With files instead: make talk IN=a.wav OUT=reply.wav.
+talk:
+	uv run python -m reachy_sage_voice.local $(if $(IN),--in $(IN) --out $(OUT))
+
 # A scripted showcase for filming (demo/scripted.py): the real robot, voice and kernel on a throwaway
 # journal, with a scripted model. Stops the live voice while it runs and starts it again on Ctrl-C.
 # demo-dry plays the body's part with no robot and checks both beats come.

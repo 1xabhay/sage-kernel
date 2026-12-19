@@ -1,13 +1,16 @@
-"""A body with no robot: the voice pipeline over WAV files instead of ``ReachyMini.media``.
+"""A body with no robot: the voice pipeline over WAV files or this computer's own microphone.
 
     python -m reachy_sage_voice.local --in a.wav [b.wav] --out reply.wav
 
-hears the files as one side of a conversation and writes what Sage says back. The settings are
+hears the files as one side of a conversation and writes what Sage says back. With no ``--in`` it
+talks on the default microphone and speaker until interrupted (``make talk``). The settings are
 the voice's own (README, "Settings"); the kernel token is this body's own device token.
 
 ``FileMedia`` is the microphone and the speaker the transport asks for (``transport.ReachyMedia``):
 16 kHz WAV files heard at the pace a microphone delivers them, then silence, and whatever is
-spoken written to one 24 kHz WAV (the TTS's rate) when playing stops.
+spoken written to one 24 kHz WAV (the TTS's rate) when playing stops. ``DeviceMedia`` is the
+same over the Reachy SDK's GStreamer audio, which with no robot's sound card opens the default
+devices with WebRTC echo cancellation (reachy_mini 1.14, ``media/audio_gstreamer.py``).
 """
 
 import argparse
@@ -25,8 +28,8 @@ import numpy as np
 import numpy.typing as npt
 from sage_device.kernel import KernelClient, Session
 
-from reachy_sage_voice.__main__ import load_settings
-from reachy_sage_voice.pipeline import run
+from reachy_sage_voice.__main__ import check, load_settings
+from reachy_sage_voice.pipeline import REQUIRED, run
 from reachy_sage_voice.transport import to_float32, to_pcm16
 
 #: What this body declares to the kernel (protocol §2): it hears and speaks, and nothing else.
@@ -105,6 +108,31 @@ class FileMedia:
         """Play nothing: a robot's recorded sounds are not this body's."""
 
 
+class DeviceMedia:
+    """The SDK's audio object as the transport's media: every name is the SDK's own, but one."""
+
+    def __init__(self, audio) -> None:
+        """Wrap ``audio``, a ``reachy_mini.media.audio_gstreamer.GStreamerAudio``."""
+        self._audio = audio
+
+    def __getattr__(self, name: str):
+        """Hand every other call to the SDK's audio."""
+        return getattr(self._audio, name)
+
+    def push_audio_sample(self, data: npt.NDArray[np.float32]) -> None:
+        """Play mono on every channel: the SDK's MediaManager does this, its audio class not."""
+        if data.ndim == 1:
+            data = np.column_stack((data,) * self._audio.get_output_channels())
+        self._audio.push_audio_sample(data)
+
+
+def sdk_audio():
+    """Open the default microphone and speaker. Imported here: files need no GStreamer."""
+    from reachy_mini.media.audio_gstreamer import GStreamerAudio
+
+    return GStreamerAudio()
+
+
 async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     """Run the voice on ``media`` as this body, until cancelled."""
     client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""),
@@ -115,21 +143,30 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Hear the WAV files, write the reply, and stop."""
+    """Hear the WAV files, write the reply, and stop; with no files, talk until interrupted."""
     parser = argparse.ArgumentParser(prog="python -m reachy_sage_voice.local", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--in", dest="sources", nargs="+", required=True, metavar="WAV",
-                        help="what the body hears: 16 kHz 16-bit WAV files, one turn each")
-    parser.add_argument("--out", required=True, metavar="WAV", help="what Sage says, 24 kHz")
+    parser.add_argument("--in", dest="sources", nargs="+", metavar="WAV",
+                        help="what the body hears: 16 kHz 16-bit WAV files, one turn each; "
+                             "without it, the default microphone and speaker")
+    parser.add_argument("--out", metavar="WAV", help="what Sage says, 24 kHz: with --in")
     # ponytail: a fixed wait, not "the reply has ended"; raise it for a slow model or a long answer.
     parser.add_argument("--wait", type=float, default=15.0, metavar="S",
                         help="seconds to go on after the last file, for the reply (default 15)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     load_settings()
-    media = FileMedia(args.sources, args.out)
-    with contextlib.suppress(TimeoutError):  # heard, answered, and the reply is written
-        asyncio.run(asyncio.wait_for(talk(media), media.seconds + args.wait))
+    if bool(args.sources) != bool(args.out):
+        parser.error("--in and --out go together")
+    if args.sources:
+        media = FileMedia(args.sources, args.out)
+        limit = media.seconds + args.wait
+    else:
+        check(os.environ, REQUIRED, None)  # before any device is opened
+        media, limit = DeviceMedia(sdk_audio()), None
+    # Heard, answered, and the reply is written; or Ctrl-C on the devices.
+    with contextlib.suppress(TimeoutError, KeyboardInterrupt):
+        asyncio.run(asyncio.wait_for(talk(media), limit))
 
 
 if __name__ == "__main__":

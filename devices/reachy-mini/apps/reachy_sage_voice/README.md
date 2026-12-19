@@ -283,16 +283,25 @@ cd ../reachy_sim && uv run pytest -q tests/test_device.py
 
 ## With no robot
 
-The same voice with WAV files as its microphone and speaker (`reachy_sage_voice/local.py`): it
-declares a body that hears and speaks, with no moves, no tools and no camera.
+The same voice on this Mac's microphone and speaker, or on WAV files
+(`reachy_sage_voice/local.py`): it declares a body that hears and speaks, with no moves, no tools
+and no camera.
 
 ```sh
-uv run python -m reachy_sage_voice.local --in question.wav --out reply.wav
+make talk                                 # the Mac's default microphone and speaker, until Ctrl-C
+make talk IN=question.wav OUT=reply.wav   # WAV files instead
 ```
+
+`make talk` with no files has not yet been run on real devices. Wear headphones for the first try:
+on open speakers the microphone hears the reply, and the echo cancellation is untested here. It
+uses the Mac's default input and output (System Settings, Sound), so earbuds need no setting, and
+macOS asks once to let the terminal use the microphone. It refuses to start, before opening a
+device, if a setting is missing or the kernel, STT or TTS does not answer.
 
 Each `--in` file is one turn: 16 kHz 16-bit WAV, heard in real time. What Sage says is written to
 `--out` at 24 kHz, `--wait` seconds (default 15) after the last file. It needs the kernel, STT and
-TTS settings above, with a device token of its own in `SAGE_VOICE_KERNEL_TOKEN`.
+TTS settings above, with a device token of its own in `SAGE_VOICE_KERNEL_TOKEN`: the kernel's
+token for the device named `mac`, never the robot's.
 
 ## Development
 

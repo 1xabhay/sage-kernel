@@ -5,6 +5,7 @@ import random
 import threading
 import time
 import wave
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -534,6 +535,22 @@ def test_presence_goes_through_the_voices_own_kernel_session(monkeypatch):
         asyncio.run(asyncio.wait_for(voice_pipeline.run(FakeMedia(), no_emote, MOVES, ENV,
                                                         presence=lambda: True), 15))
     assert seen["presence"] is seen["voice"]
+
+
+def test_a_run_given_a_session_uses_it_and_builds_no_reachy_manifest(monkeypatch):
+    # A body that is not a Reachy (local.py) has no moves and declares its own manifest.
+    quiet_mic(monkeypatch, attempts=0)
+    used, original, session = [], voice_pipeline.build, SimpleNamespace(watching=False)
+
+    def build(*args, **kwargs):
+        used.append(kwargs["session"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(voice_pipeline, "build", build)
+    with pytest.raises(RobotLinkLostError):
+        asyncio.run(asyncio.wait_for(
+            voice_pipeline.run(FakeMedia(), no_emote, {}, ENV, session=session), 15))
+    assert used == [session]
 
 
 def test_a_dead_motion_link_seen_by_the_executor_ends_the_run():

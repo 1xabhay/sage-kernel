@@ -378,6 +378,35 @@ def test_pocket_on_adds_a_line_to_the_deploy_log_only_when_the_tts_runs(tmp_path
     assert re.fullmatch(f"{stamp} deploy {head(tmp_path)} tts tests 7 pass", line)
 
 
+def test_an_installs_pocket_on_runs_no_tests_says_so_and_still_waits_for_the_tts(
+        tmp_path, monkeypatch):
+    # make install passes SAGE_INSTALL=1: the commit's tests ran before it was published, and a
+    # stranger's Mac does not run them again. The owner's own pocket-on keeps them (above).
+    done, ran = pocket(tmp_path, monkeypatch, "SAGE_INSTALL=1", tests_pass=False)  # if they ran
+    assert done.returncode == 0, done.stderr
+    assert not [line for line in ran if "unittest" in line]
+    assert "SAGE_INSTALL" in done.stdout and "not run" in done.stdout
+    assert at(ran, "docker --context colima stop") < at(ran, "launchctl bootstrap")
+    assert ran[at(ran, "launchctl bootstrap") + 1].startswith("curl ")  # it still waits for health
+    (line,) = deploys(tmp_path)
+    stamp = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+    assert re.fullmatch(rf"{stamp} deploy {head(tmp_path)} tts tests skipped \(SAGE_INSTALL\)", line)
+
+
+def test_an_installs_pocket_on_still_brings_back_the_agent_that_ran_before(tmp_path, monkeypatch):
+    done, _ = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    before = loaded(tmp_path)
+    services = tmp_path / "repo" / PREFIX / "services"
+    (services / "tts" / "app.py").write_text("# a later commit\n")
+    git(tmp_path / "repo", "commit", "-qam", "later")
+    (tmp_path / "tools" / "unhealthy").write_text(head(tmp_path) + "\n")
+    done, ran = pocket(tmp_path, monkeypatch, "SAGE_INSTALL=1", "POCKET_WAIT_S=1")
+    assert done.returncode != 0
+    assert not [line for line in ran if "unittest" in line]
+    assert loaded(tmp_path) == before
+
+
 def test_pocket_on_keeps_the_last_three_exports_and_a_rollback_builds_nothing(
         tmp_path, monkeypatch):
     services, shas = services_repo(tmp_path), []
@@ -572,16 +601,18 @@ def test_deploy_turns_the_job_on_before_it_loads_it():
     assert 0 < enable < script.find("launchctl bootstrap")
 
 
-@needs_checkout
-def test_deploy_is_not_refused_for_what_the_voice_it_replaces_says_of_itself(tmp_path, monkeypatch):
-    # Live 2026-12-14: the running voice had lost its TTS link, and the deploy that would have
-    # replaced that voice was refused: make status reads the running voice's heartbeat too.
+def deploy_up_to_launchd(tmp_path, monkeypatch, *args: str) -> subprocess.CompletedProcess:
+    """Run make deploy in a throwaway repo, every service up, until it would touch launchd.
+
+    What uv was asked to run is in ``tmp_path / "uv.log"``.
+    """
     app = repo(tmp_path, {"../../../../.gitignore": ".deploy/\n"})
     tools = tmp_path / "tools"
     tools.mkdir()
     # uv sync gives the export this test run's python, and its tests pass; pgrep finds a hand-run
     # voice, which stops the deploy after the status check and before launchd.
     (tools / "uv").write_text(f"""#!/bin/sh
+echo "$*" >> "{tmp_path}/uv.log"
 case "$1" in
   sync) mkdir -p .venv/bin && printf '#!/bin/sh\\nexec "%s" "$@"\\n' "{sys.executable}" \\
     > .venv/bin/python && chmod +x .venv/bin/python ;;
@@ -606,14 +637,35 @@ esac
         "layers": {"tts": {"layer": "voice.tts", "ok": False, "detail": "down", "since": now}}}))
     (tmp_path / "env").touch()
     try:
-        done = make(app, tmp_path, "deploy", f"ENV_FILE={tmp_path}/env", "LABEL=ai.sage.test-voice",
-                    "REACHY_MINI_HOST=robot.invalid")
+        return make(app, tmp_path, "deploy", f"ENV_FILE={tmp_path}/env", "LABEL=ai.sage.test-voice",
+                    "REACHY_MINI_HOST=robot.invalid", *args)
     finally:
         services.shutdown()
+
+
+@needs_checkout
+def test_deploy_is_not_refused_for_what_the_voice_it_replaces_says_of_itself(tmp_path, monkeypatch):
+    # Live 2026-12-14: the running voice had lost its TTS link, and the deploy that would have
+    # replaced that voice was refused: make status reads the running voice's heartbeat too.
+    done = deploy_up_to_launchd(tmp_path, monkeypatch)
+    assert "pytest" in (tmp_path / "uv.log").read_text()  # the owner's deploy runs the tests
     assert re.search(r"(?m)^tts +up ", done.stdout), done.stdout + done.stderr  # still asked
     assert "something is down" not in done.stderr
     assert "already runs outside launchd" in done.stderr  # past the status check; nothing loaded
     assert not (tmp_path / "Library/LaunchAgents").exists()
+
+
+@needs_checkout
+def test_an_installs_deploy_runs_no_tests_says_so_and_still_asks_what_the_voice_needs(
+        tmp_path, monkeypatch):
+    # make install passes SAGE_INSTALL=1: the commit's tests ran in CI, and a stranger's Mac does
+    # not run 1,300 of them again. Only the tests go: the status check and the rest stay.
+    done = deploy_up_to_launchd(tmp_path, monkeypatch, "SAGE_INSTALL=1")
+    asked = (tmp_path / "uv.log").read_text()
+    assert "sync --locked" in asked and "pytest" not in asked
+    assert "SAGE_INSTALL" in done.stdout and "not run" in done.stdout
+    assert re.search(r"(?m)^tts +up ", done.stdout), done.stdout + done.stderr  # still asked
+    assert "already runs outside launchd" in done.stderr  # and still one voice at a time
 
 
 @needs_checkout
@@ -753,5 +805,5 @@ def test_with_no_git_checkout_the_tests_that_need_one_skip_and_the_rest_pass():
         cwd=APP, env={**os.environ, "GIT_CEILING_DIRECTORIES": top}, capture_output=True,
         text=True, timeout=240)
     assert done.returncode == 0, done.stdout[-3000:]
-    # The eleven here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
-    assert f"{14 + (sys.platform != 'darwin')} skipped" in done.stdout
+    # The twelve here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
+    assert f"{15 + (sys.platform != 'darwin')} skipped" in done.stdout

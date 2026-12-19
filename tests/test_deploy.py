@@ -140,6 +140,41 @@ class LiveDataTests(unittest.TestCase):
                         self.assertRegex(after[-2], r"^compose -p sage-kernel-test-main -f compose.test.yaml run --rm ")
                         self.assertEqual(after[-1], "network rm -f sage-kernel-test-main_default")
 
+    def test_a_first_deploy_has_no_journal_to_back_up_and_a_later_one_never_skips_the_backup(self):
+        # A new machine has no journal volume: make up must not stop at the backup. Once the volume is there,
+        # the backup runs as before, and a deploy without a good copy goes no further.
+        with tempfile.TemporaryDirectory() as tmp:
+            main, bin_, calls = Path(tmp, "main"), Path(tmp, "bin"), Path(tmp, "calls")
+            main.mkdir()
+            bin_.mkdir()
+            (bin_ / "docker").write_text(  # fakes: never the real docker, never the live port
+                '#!/bin/sh\necho "$*" >> "$DOCKER_CALLS"\ncase " $* " in *" volume ls "*) echo "$VOLUMES" ;; '
+                '*" inspect "*) echo "sage-kernel_kernel-data->/data " ;; esac\n')
+            (bin_ / "curl").write_text("#!/bin/sh\nprintf 401\n")
+            for fake in bin_.iterdir():
+                fake.chmod(0o755)
+            for name in ("Makefile", "compose.test.yaml"):
+                (main / name).write_text((ROOT / name).read_text())
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+            subprocess.run([*git, "init", "-q"], cwd=main, check=True)
+            subprocess.run([*git, "add", "."], cwd=main, check=True)
+            subprocess.run([*git, "commit", "-qm", "m"], cwd=main, check=True)
+            env = {"PATH": f"{bin_}:/usr/bin:/bin", "DOCKER_CALLS": str(calls), "HOME": tmp}
+            first = subprocess.run(["make", "-s", "up"], cwd=main, env={**env, "VOLUMES": "other"},
+                                   capture_output=True, text=True, check=False)
+            ran = calls.read_text()
+            self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+            self.assertIn("nothing to back up", first.stdout)
+            self.assertNotIn(" exec ", ran)
+            self.assertIn("compose up -d --wait kernel", ran)
+            calls.unlink()
+            later = subprocess.run(["make", "-s", "up"], cwd=main, env={**env, "VOLUMES": "sage-kernel_kernel-data"},
+                                   capture_output=True, text=True, check=False)
+            ran = calls.read_text()
+            self.assertNotEqual(later.returncode, 0)  # the fake exec writes no journal
+            self.assertIn(" exec sage-kernel-kernel-1 ", ran)
+            self.assertNotIn("compose up", ran)
+
     def test_up_and_down_run_only_from_the_main_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
             main, lane, bin_ = Path(tmp, "main"), Path(tmp, "lane"), Path(tmp, "bin")

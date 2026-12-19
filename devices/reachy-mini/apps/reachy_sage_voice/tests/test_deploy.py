@@ -564,6 +564,13 @@ class Up(http.server.BaseHTTPRequestHandler):
         pass
 
 
+def test_deploy_turns_the_job_on_before_it_loads_it():
+    # Live 2026-12-19 (make install over a Sage that was down): make sage-down disables the job,
+    # launchd loads no disabled job ("Bootstrap failed: 5"), and the deploy stopped at its last step.
+    script = (APP / "deploy" / "deploy.sh").read_text()
+    assert 0 < script.find('launchctl enable "gui/$uid/$LABEL"') < script.find("launchctl bootstrap")
+
+
 @needs_checkout
 def test_deploy_is_not_refused_for_what_the_voice_it_replaces_says_of_itself(tmp_path, monkeypatch):
     # Live 2026-12-14: the running voice had lost its TTS link, and the deploy that would have

@@ -41,7 +41,7 @@ You need Docker with Compose v2, `make`, and [Ollama](https://ollama.com) on the
 same machine. No GPU is needed for the tests.
 
 ```sh
-ollama pull qwen3:1.7b                     # the default live-turn model (SAGE_MODEL)
+ollama pull qwen3:4b-instruct              # the default live-turn model (SAGE_MODEL)
 cp .env.example .env && chmod 600 .env     # then set SAGE_DEVICES, see below
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # a token for your device
 make up                                    # the kernel, on 127.0.0.1:8776 only

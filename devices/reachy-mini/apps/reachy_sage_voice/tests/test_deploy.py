@@ -149,7 +149,8 @@ def test_the_pocket_template_keeps_azelma_alive_offline_and_names_no_home():
     assert plist["ThrottleInterval"] == 10
     assert plist["ProgramArguments"] == ["@SERVICES@/.venv/bin/python", "app.py"]
     assert plist["WorkingDirectory"] == "@SERVICES@/tts"
-    assert plist["EnvironmentVariables"] == {"HF_HUB_OFFLINE": "1", "HF_HOME": "@SERVICES@/.local/hf",
+    # The model cache is one folder for every export, so it is never inside @SERVICES@.
+    assert plist["EnvironmentVariables"] == {"HF_HUB_OFFLINE": "1", "HF_HOME": "@HF@",
                                              "PORT": "@PORT@"}
     assert plist["StandardOutPath"] == plist["StandardErrorPath"] == "@LOG@"
     assert "/Users/" not in text and "/home/" not in text and "~" not in text
@@ -168,6 +169,308 @@ def test_the_pocket_agent_renders_for_this_checkout(tmp_path):
     assert plist["StandardOutPath"] == f"{tmp_path}/Library/Logs/reachy-sage/tts-pocket.log"
     if shutil.which("plutil"):
         assert subprocess.run(["plutil", "-lint", "-s", str(out)]).returncode == 0
+
+
+def services_repo(tmp_path: Path) -> Path:
+    """Make a throwaway repo with the services' Makefile and what the native TTS is built from."""
+    services = tmp_path / "repo" / PREFIX / "services"
+    (services / "tts").mkdir(parents=True)
+    for name in ("Makefile", "pocket.plist.in", "pocket.sh", "pyproject.toml", "uv.lock"):
+        shutil.copy(APP / "services" / name, services / name)
+    (services / "tts" / "app.py").write_text("")
+    (services / "stt").mkdir()
+    (services / "stt" / "app.py").write_text("")
+    (tmp_path / "repo" / ".gitignore").write_text(".deploy/\n.local/\n")
+    git(tmp_path / "repo", "init", "-q")
+    git(tmp_path / "repo", "add", ".")
+    git(tmp_path / "repo", "commit", "-qm", "init")
+    return services
+
+
+def cache(services: Path, tmp_path: Path, *args: str) -> str:
+    """HF_HOME as the services' Makefile exports it to every recipe, test-models included."""
+    done = make(services, tmp_path, "-pn", "test-models", *args)
+    return re.search(r"(?m)^HF_HOME := (.*)$", done.stdout)[1]
+
+
+def test_the_model_cache_is_one_folder_outside_every_checkout_and_export(tmp_path):
+    # 870 MB of weights: one copy under the main checkout's .deploy, whichever worktree or export
+    # runs, so test-models (by hand and nightly) and the agent read the same files.
+    services = services_repo(tmp_path)
+    shared = tmp_path / "repo" / ".deploy" / "hf"
+    shared.mkdir(parents=True)
+    assert cache(services, tmp_path) == str(shared)
+    out = tmp_path / "pocket.plist"
+    assert make(services, tmp_path, "pocket-plist", f"POCKET_PLIST={out}").returncode == 0
+    assert plistlib.loads(out.read_bytes())["EnvironmentVariables"]["HF_HOME"] == str(shared)
+    git(tmp_path / "repo", "worktree", "add", "-q", str(tmp_path / "other"))
+    assert cache(tmp_path / "other" / PREFIX / "services", tmp_path) == str(shared)
+
+
+def test_until_the_shared_cache_exists_the_checkouts_own_is_used(tmp_path):
+    # Before the one-time move, and in a copy with no git (the Space): nothing is fetched again.
+    services = services_repo(tmp_path)
+    assert cache(services, tmp_path) == f"{services}/.local/hf"
+    shutil.copytree(services, tmp_path / "copy")
+    assert cache(tmp_path / "copy", tmp_path) == f"{tmp_path}/copy/.local/hf"
+
+
+FAKE = """#!/bin/sh
+# Every tool pocket-on runs, as one script: it logs its name, its arguments, where it ran and the
+# model cache it was given, and keeps launchd's state in a file: the plist that is loaded. The TTS
+# answers on its port while the Docker TTS is started, or an agent is loaded: but never from an
+# export named in `unhealthy`.
+here="@TOOLS@"
+name="$(basename "$0")"
+echo "$name $* | $PWD | ${HF_HOME:-}" >> "$here/ran"
+case "$name $*" in
+  uv\\ sync*) mkdir -p .venv/bin && cp "$0" .venv/bin/python ;;
+  launchctl\\ bootstrap*) cp "$3" "$here/loaded" ;;
+  launchctl\\ bootout*) rm -f "$here/loaded" ;;
+  launchctl\\ print*) [ -f "$here/loaded" ] ;;
+  docker*\\ start\\ *) touch "$here/docker-tts" ;;
+  docker*\\ stop\\ *) [ ! -f "$here/no-docker-tts" ] || { echo "No such container" >&2; exit 1; }
+    rm -f "$here/docker-tts" ;;
+  curl*) { [ -f "$here/docker-tts" ] || { [ -f "$here/loaded" ] \\
+    && ! grep -qf "$here/unhealthy" "$here/loaded" 2>/dev/null; }; } && echo '{"ready": true}' ;;
+  python*unittest*) echo "Ran 7 tests in 0.1s" >&2; [ ! -f "$here/tests-fail" ] ;;
+esac
+"""
+POCKET_LABEL = "ai.sage.test-pocket"
+
+
+def pocket(tmp_path: Path, monkeypatch, *args: str, tests_pass: bool = True, cached: bool = True):
+    """Run pocket-on in a throwaway repo of the services, every tool it runs a fake; what ran.
+
+    The label and the port are not the live TTS's either, should a real tool ever be reached.
+    """
+    services, tools = tmp_path / "repo" / PREFIX / "services", tmp_path / "tools"
+    if not services.exists():
+        services_repo(tmp_path)
+    if cached:
+        (tmp_path / "repo" / ".deploy" / "hf").mkdir(parents=True, exist_ok=True)
+    tools.mkdir(exist_ok=True)
+    for name in ("uv", "curl", "launchctl", "docker"):
+        (tools / name).write_text(FAKE.replace("@TOOLS@", str(tools)))
+        (tools / name).chmod(0o755)
+    (tools / "ran").write_text("")
+    (tools / "tests-fail").unlink(missing_ok=True)
+    if not tests_pass:
+        (tools / "tests-fail").touch()
+    monkeypatch.setenv("PATH", f"{tools}:/usr/bin:/bin")
+    done = make(services, tmp_path, "pocket-on", f"POCKET_LABEL={POCKET_LABEL}", "POCKET_PORT=1",
+                f"COLIMA={tools}/docker --context colima", *args)
+    # The Makefile reads the running services' tag (docker inspect) each time it is parsed.
+    ran = (tools / "ran").read_text().splitlines()
+    return done, [line for line in ran if not line.startswith("docker inspect ")]
+
+
+def at(ran: list[str], needle: str) -> int:
+    """Where the first command with ``needle`` in it ran."""
+    return next(i for i, line in enumerate(ran) if needle in line)
+
+
+def head(tmp_path: Path) -> str:
+    return git(tmp_path / "repo", "rev-parse", "--short=7", "HEAD").strip()
+
+
+def exported(tmp_path: Path, sha: str = "") -> Path:
+    """Where pocket-on exports a commit (HEAD unless named): under the main checkout's .deploy."""
+    return tmp_path / "repo" / ".deploy" / "tts" / (sha or head(tmp_path))
+
+
+def test_pocket_on_runs_the_tts_from_an_export_of_one_commit(tmp_path, monkeypatch):
+    services = services_repo(tmp_path)
+    first = head(tmp_path)
+    (services / "tts" / "app.py").write_text("# a later commit\n")
+    git(tmp_path / "repo", "commit", "-qam", "later")
+    done, _ = pocket(tmp_path, monkeypatch, f"SHA={first}")
+    assert done.returncode == 0, done.stderr
+    export = exported(tmp_path, first)
+    assert (export / "tts" / "app.py").read_text() == ""  # the commit named, not the checkout
+    # What the TTS runs on and what its lock needs: no other service, and no Makefile to run there.
+    built = {".venv", ".built"}  # made there, once
+    assert {p.name for p in export.iterdir()} - built == {"tts", "pyproject.toml", "uv.lock"}
+    plist = plistlib.loads(
+        (tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist").read_bytes())
+    assert plist["ProgramArguments"] == [f"{export}/.venv/bin/python", "app.py"]
+    assert plist["WorkingDirectory"] == f"{export}/tts"
+    # The weights are shared: an export never holds, or fetches, its own.
+    assert plist["EnvironmentVariables"]["HF_HOME"] == f"{tmp_path}/repo/.deploy/hf"
+
+
+def test_pocket_on_never_rewrites_an_export(tmp_path, monkeypatch):
+    # The running TTS may be in it.
+    pocket(tmp_path, monkeypatch)
+    export = exported(tmp_path)
+    (export / "tts" / "app.py").write_text("# as it was exported\n")
+    done, _ = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    assert (export / "tts" / "app.py").read_text() == "# as it was exported\n"
+
+
+def test_pocket_on_runs_the_tts_tests_in_the_export_before_it_starts_the_agent(
+        tmp_path, monkeypatch):
+    done, ran = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    export, shared = exported(tmp_path), tmp_path / "repo" / ".deploy" / "hf"
+    assert f"uv sync --no-default-groups --group tts --locked | {export} | {shared}" in ran
+    tests = ran.index(f"python -m unittest -q test_app | {export}/tts | {shared}")
+    # After the old TTS is stopped, so never two copies of the model; before the new one starts.
+    assert at(ran, "docker --context colima stop reachy-sage-voice-tts-1") < tests
+    assert at(ran, "launchctl bootout") < tests < at(ran, "launchctl bootstrap")
+
+
+def test_pocket_on_runs_on_a_mac_that_has_no_docker_tts(tmp_path, monkeypatch):
+    # The first real run, 2026-12-13: the container was long gone and its stop ended the deploy.
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "no-docker-tts").touch()
+    done, ran = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    assert at(ran, "docker --context colima stop") < at(ran, "launchctl bootstrap")
+
+
+def test_pocket_on_with_failing_tts_tests_starts_nothing_and_says_how_to_get_a_voice_back(
+        tmp_path, monkeypatch):
+    done, ran = pocket(tmp_path, monkeypatch, tests_pass=False)
+    assert done.returncode != 0
+    assert not [line for line in ran if "bootstrap" in line]
+    assert "pocket-off" in done.stderr
+
+
+def test_pocket_on_without_the_shared_cache_refuses_before_it_fetches_or_stops_anything(
+        tmp_path, monkeypatch):
+    # The weights are 870 MB: the one-time move is by hand (docs/DEPLOYING.md), never a new fetch.
+    done, ran = pocket(tmp_path, monkeypatch, cached=False)
+    assert done.returncode != 0
+    assert "no model cache" in done.stderr and "DEPLOYING.md" in done.stderr
+    assert ran == [] and not (tmp_path / "repo" / ".deploy").exists()
+
+
+def deploys(tmp_path: Path) -> list[str]:
+    """Return the lines of the deploy log every deploy on this Mac adds to."""
+    log = tmp_path / "Library" / "Logs" / "reachy-sage" / "DEPLOYS.log"
+    return log.read_text().splitlines() if log.exists() else []
+
+
+def test_pocket_on_refuses_a_dirty_tree(tmp_path, monkeypatch):
+    services = services_repo(tmp_path)
+    (services / "tts" / "app.py").write_text("# not committed\n")
+    done, ran = pocket(tmp_path, monkeypatch)
+    assert done.returncode != 0
+    assert "dirty" in done.stderr
+    assert ran == [] and not (tmp_path / "repo" / ".deploy" / "tts").exists()
+
+
+def test_pocket_on_adds_a_line_to_the_deploy_log_only_when_the_tts_runs(tmp_path, monkeypatch):
+    done, _ = pocket(tmp_path, monkeypatch, tests_pass=False)
+    assert done.returncode != 0 and deploys(tmp_path) == []
+    done, _ = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    (line,) = deploys(tmp_path)
+    stamp = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+    assert re.fullmatch(f"{stamp} deploy {head(tmp_path)} tts tests 7 pass", line)
+
+
+def test_pocket_on_keeps_the_last_three_exports_and_a_rollback_builds_nothing(
+        tmp_path, monkeypatch):
+    services, shas = services_repo(tmp_path), []
+    for n in range(4):
+        (services / "tts" / "app.py").write_text(f"# commit {n}\n")
+        git(tmp_path / "repo", "commit", "-qam", f"commit {n}")
+        shas.append(head(tmp_path))
+        done, _ = pocket(tmp_path, monkeypatch)
+        assert done.returncode == 0, done.stderr
+    kept = lambda: {path.name for path in exported(tmp_path).parent.iterdir()}  # noqa: E731
+    assert kept() == set(shas[1:])
+
+    done, ran = pocket(tmp_path, monkeypatch, f"SHA={shas[1]}")  # the rollback: the oldest kept
+    assert done.returncode == 0, done.stderr
+    assert not [line for line in ran if line.startswith(("uv ", "python app.py fetch"))]
+    assert at(ran, "unittest -q test_app") < at(ran, "launchctl bootstrap")  # still tested first
+    plist = plistlib.loads(
+        (tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist").read_bytes())
+    assert plist["WorkingDirectory"] == f"{exported(tmp_path, shas[1])}/tts"
+    assert deploys(tmp_path)[-1].endswith(f" deploy {shas[1]} tts tests 7 pass")
+    # The export rolled back to is the newest again: the next deploy removes the oldest, not it.
+    (services / "tts" / "app.py").write_text("# one more\n")
+    git(tmp_path / "repo", "commit", "-qam", "one more")
+    assert pocket(tmp_path, monkeypatch)[0].returncode == 0
+    assert kept() == {shas[1], shas[3], head(tmp_path)}
+
+
+def loaded(tmp_path: Path) -> str:
+    """Return the folder of the agent launchd holds now."""
+    return plistlib.loads((tmp_path / "tools" / "loaded").read_bytes())["WorkingDirectory"]
+
+
+def test_failing_tts_tests_bring_back_the_agent_that_ran_before(tmp_path, monkeypatch):
+    # Before, a failed gate left the robot mute until someone ran make pocket-off.
+    services = services_repo(tmp_path)
+    good = head(tmp_path)
+    assert pocket(tmp_path, monkeypatch)[0].returncode == 0
+    (services / "tts" / "app.py").write_text("# a commit whose tests fail\n")
+    git(tmp_path / "repo", "commit", "-qam", "bad")
+    done, ran = pocket(tmp_path, monkeypatch, tests_pass=False)
+    assert done.returncode != 0
+    assert "tests fail" in done.stderr and "running again" in done.stderr
+    assert at(ran, "unittest -q test_app") < at(ran, "launchctl bootstrap")
+    installed = tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist"  # the next login's
+    assert loaded(tmp_path) == f"{exported(tmp_path, good)}/tts"
+    assert plistlib.loads(installed.read_bytes())["WorkingDirectory"] == loaded(tmp_path)
+    assert len(deploys(tmp_path)) == 1 and good in deploys(tmp_path)[0]
+
+
+def test_a_tts_that_never_answers_is_replaced_by_the_agent_that_ran_before(tmp_path, monkeypatch):
+    services = services_repo(tmp_path)
+    good = head(tmp_path)
+    assert pocket(tmp_path, monkeypatch)[0].returncode == 0
+    (services / "tts" / "app.py").write_text("# a commit that never answers\n")
+    git(tmp_path / "repo", "commit", "-qam", "bad")
+    (tmp_path / "tools" / "unhealthy").write_text(f"{head(tmp_path)}\n")
+    done, ran = pocket(tmp_path, monkeypatch, "POCKET_WAIT_S=2")
+    assert done.returncode != 0
+    assert "not healthy" in done.stderr and "running again" in done.stderr
+    boots = [line.split(" | ")[0].split()[1] for line in ran if line.startswith("launchctl boot")]
+    # The old one out, the new one in and out again, the old one back in.
+    assert boots == ["bootout", "bootstrap", "bootout", "bootstrap"]
+    installed = tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist"
+    assert loaded(tmp_path) == f"{exported(tmp_path, good)}/tts"
+    assert plistlib.loads(installed.read_bytes())["WorkingDirectory"] == loaded(tmp_path)
+    assert len(deploys(tmp_path)) == 1 and good in deploys(tmp_path)[0]
+
+
+def test_pocket_off_unloads_an_exports_agent_and_brings_the_docker_tts_back(tmp_path, monkeypatch):
+    # pocket-off, and the root's make sage-up and sage-down, know the agent by its label and its
+    # plist in ~/Library/LaunchAgents, never by the folder it runs: an export changes nothing.
+    done, _ = pocket(tmp_path, monkeypatch)
+    assert done.returncode == 0, done.stderr
+    installed = tmp_path / "Library" / "LaunchAgents" / f"{POCKET_LABEL}.plist"
+    assert installed.exists()
+    tools = tmp_path / "tools"
+    (tools / "ran").write_text("")
+    done = make(tmp_path / "repo" / PREFIX / "services", tmp_path, "pocket-off",
+                f"POCKET_LABEL={POCKET_LABEL}", "POCKET_PORT=1",
+                f"COLIMA={tools}/docker --context colima")
+    assert done.returncode == 0, done.stderr
+    ran = [line.split(" | ")[0] for line in (tools / "ran").read_text().splitlines()]
+    assert ran.index(f"launchctl bootout gui/{os.getuid()}/{POCKET_LABEL}") \
+        < ran.index("docker --context colima start reachy-sage-voice-tts-1")
+    assert not installed.exists() and not (tools / "loaded").exists()
+    assert exported(tmp_path).is_dir()  # the exports stay, for the next pocket-on
+
+
+# The nightly speech-model tests (the root's make nightly-on): make status shows the last night
+
+
+def test_status_shows_the_last_night_of_the_speech_model_tests(tmp_path):
+    assert re.search(r"(?m)^status: nightly-last$", (APP / "Makefile").read_text())
+    assert "never ran" in make(APP, tmp_path, "nightly-last").stdout
+    log = tmp_path / "Library/Logs/reachy-sage/nightly.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("2026-12-09T09:52:10Z pass (431 s)\n2026-12-10T09:51:02Z fail tts (388 s)\n")
+    done = make(APP, tmp_path, "nightly-last")
+    assert done.stdout == "nightly      2026-12-10T09:51:02Z fail tts (388 s)\n", done.stderr
 
 
 # make env

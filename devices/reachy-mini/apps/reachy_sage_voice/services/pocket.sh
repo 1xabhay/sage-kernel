@@ -76,6 +76,7 @@ if [ -f "$src/$POCKET_PID" ]; then  # one started before launchd
 	rm "$src/$POCKET_PID"
 fi
 launchctl bootout "$agent" 2>/dev/null || true
+launchctl enable "$agent"  # make sage-down disables the job, and launchd loads no disabled one
 quiet || back "the old TTS still holds 127.0.0.1:$POCKET_PORT"
 rc=0
 tests=$(cd tts && HF_HUB_OFFLINE=1 ../.venv/bin/python -m unittest -q test_app 2>&1) || rc=$?

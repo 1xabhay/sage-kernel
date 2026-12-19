@@ -105,8 +105,8 @@ class FakeKernel:
                 if r["path"] == "/v1/events" and (kind is None or r["body"]["kind"] == kind)]
 
 
-@pytest.fixture
-def kernel():
+def scripted_server():
+    """Serve a FakeKernel on a free loopback port, and stop it after."""
     fake = FakeKernel()
 
     class Handler(BaseHTTPRequestHandler):
@@ -141,6 +141,9 @@ def kernel():
     yield fake
     server.shutdown()
     server.server_close()
+
+
+kernel = pytest.fixture(scripted_server, name="kernel")
 
 
 @pytest.fixture

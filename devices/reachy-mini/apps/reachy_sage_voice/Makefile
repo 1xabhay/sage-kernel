@@ -6,6 +6,12 @@ test:
 integration:
 	uv run pytest -q -m integration tests/integration
 
+# The kernel's device conformance suite (conformance/test_device.py) against the body with no
+# robot, heard and spoken for by tests/device_cmd.py. CPU only, no speech model.
+conformance:
+	SAGE_DEVICE_CMD="uv run --project $(CURDIR) python $(CURDIR)/tests/device_cmd.py" \
+	  uv run pytest -q $(ROOT)/conformance/test_device.py
+
 # The voice on the robot. Reads the environment and .env: see README.md, "Settings".
 # On a Mac, caffeinate keeps it awake while it runs: idle sleep drops the robot link. No flag holds
 # a closed lid on battery (live 2026-10-28: "Clamshell Sleep"), and -s holds only on AC.

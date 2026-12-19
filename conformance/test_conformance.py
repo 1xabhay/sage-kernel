@@ -30,7 +30,7 @@ COMMAND = shlex.split(os.environ.get("SAGE_KERNEL_CMD", f"{sys.executable} -m sa
 TOKENS = {"reachy": "reachy-" + "r" * 32, "mock": "mock-" + "m" * 32,
           "phone": "phone-" + "p" * 32}  # a second body: text only, no senses, no tools
 TYPED = {"medium": "text"}
-CODES = {"invalid", "unauthorized", "not_found", "busy", "unknown_pending", "forbidden", "reset",
+CODES = {"invalid", "unauthorized", "not_found", "busy", "unknown_pending", "duplicate", "forbidden", "reset",
          "hello_first", "stale", "protocol_mismatch", "rate_limited", "storage"}
 EMOTE = {"name": "emote", "description": "Show a feeling with the body, just before speaking.",
          "inputSchema": {"type": "object", "properties": {"name": {"enum": ["cheerful1", "sad1"]}},
@@ -1420,6 +1420,23 @@ class Conformance(unittest.TestCase):
         messages = self.provider.requests[-1]["messages"]
         told = [m for m in messages if "I looked everywhere" in words(m)]
         self.assertEqual(told, [messages[-2]], "not told once, just before its own body's next line")
+
+    def test_one_sentence_heard_by_two_bodies_is_answered_once(self):
+        kernel = self.kernel()
+        self.hello(kernel)
+        self.hello(kernel, token=TOKENS["mock"])
+        self.phone_hello(kernel)
+        heard = {"medium": "speech"}
+        self.assertEqual(self.submit(kernel, "r1", "Is the tea ready yet?", input=heard)[0], 200)
+        late = self.submit(kernel, "m1", "is the tea ready yet", TOKENS["mock"], input=heard)
+        self.assertRefused(late, 409, "duplicate")  # the first to arrive is answered
+        self.assertIn("tea", self.reply_for(kernel, "r1")["text"])
+        self.assertEqual(self.submit(kernel, "p1", "Is the tea ready yet?", TOKENS["phone"], input=TYPED)[0], 200)
+        self.reply_for(kernel, "p1", token=TOKENS["phone"])  # a typed line is never a duplicate
+        replies = [e["turn_id"] for token in (TOKENS["reachy"], TOKENS["mock"])
+                   for e in self.journaled(kernel, token) if e["kind"] == "reply"]
+        self.assertEqual(replies, ["r1"])  # one reply across the two bodies that heard it
+        self.assertNotIn("turn", self.effects(kernel, token=TOKENS["mock"]))  # the refused line started no turn
 
 if __name__ == "__main__":
     unittest.main()

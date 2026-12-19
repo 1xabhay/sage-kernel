@@ -159,7 +159,7 @@ class Kernel:
             status, reason = data.get("status"), data.get("reason")
             if kind == "submitted":
                 state, more = policy.submit(state, source, turn_id, text, timing, self.journal.seen(source, turn_id),
-                                            data.get("input"), when=self._when())
+                                            data.get("input"), when=self._when(), now=self.clock())
                 if more:  # the person spoke to the kernel: it may start or end quiet
                     self.disposition, _ = disposition.step(self.disposition, "spoke", self.clock(), text, self.timings)
                     state = replace(state, quiet_until=self.disposition.quiet_until)

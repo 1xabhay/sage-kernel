@@ -8,11 +8,12 @@ segment with HEARD, so the test pins the path and not what a speech model hears.
 
 import asyncio
 import contextlib
+import time
 import wave
 
 import numpy as np
 import pytest
-from rig import transcribes
+from rig import WORD_S, transcribes
 from test_voice_kernel import APP, rig, wait_for  # noqa: F401 (a fixture)
 
 from reachy_sage_voice import local
@@ -79,3 +80,45 @@ def test_room_noise_with_no_voice_in_it_is_never_sent_to_be_transcribed_or_answe
     if out.exists():
         with wave.open(str(out)) as w:
             assert w.getnframes() == 0
+
+
+LONG = ("One two three four five six seven eight nine ten. Red blue green pink grey gold tan teal "
+        "lime rose. Cat dog cow pig hen fox bat owl ant bee.")
+
+
+def test_a_line_spoken_over_a_long_reply_stops_it_and_is_answered_itself(rig, tmp_path):  # noqa: F811
+    first, second = "Please count to twenty for me.", "Actually, tell me something else instead."
+    rig.tts.script("POST", "/v1/audio/transcriptions", (200, {"text": first}),
+                   (200, {"text": second}))
+    rig.replies = {first: (LONG, {}), second: ("Sure. Here is a new answer.", {})}
+    media = local.FileMedia([CLIP], tmp_path / "reply.wav")
+    heard = {}
+
+    def played():
+        return sum(len(chunk) for chunk in media._played) / local.OUT_RATE
+
+    def barge_in():
+        wait_for(lambda: played() > 0, 20)
+        time.sleep(0.5)  # the reply is 3 s long; the speaker stops about 1 s after this
+        media.hear(CLIP)
+        wait_for(lambda: [r for r in rig.journal("result") if r["status"] == "interrupted"], 10)
+        heard["s"] = played()
+        return wait_for(lambda: [r for r in rig.journal("result") if r["status"] == "done"], 15)
+
+    async def go():
+        voice = asyncio.ensure_future(local.talk(media, settings(rig)))
+        done = asyncio.ensure_future(asyncio.to_thread(barge_in))
+        await asyncio.wait({voice, done}, return_when=asyncio.FIRST_COMPLETED)
+        voice.cancel()
+        return await asyncio.gather(done, voice, return_exceptions=True)
+
+    finished, stopped = asyncio.run(go())
+    assert not isinstance(finished, Exception), (finished, stopped)
+    counting, other = rig.journal("submitted")
+    assert (counting["text"], other["text"]) == (first, second)
+    cut, answered = rig.journal("result")
+    assert cut["status"] == "interrupted" and cut["turn_id"] == counting["turn_id"]
+    assert cut["text"] and LONG.startswith(cut["text"]) and cut["text"] != LONG
+    assert heard["s"] < 0.8 * len(LONG.split()) * WORD_S  # the speaker stopped well short of it
+    assert answered["status"] == "done" and answered["turn_id"] == other["turn_id"]
+    assert rig.tts_inputs()[-1] == "Here is a new answer."

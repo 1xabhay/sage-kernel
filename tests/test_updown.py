@@ -4,6 +4,8 @@ Host-only (make source): the image ships without make/. Nothing here touches Doc
 Ollama: every command goes to a fake runner that records it and answers from a table.
 """
 
+import contextlib
+import io
 import plistlib
 import re
 import sys
@@ -107,10 +109,29 @@ class UpDown(unittest.TestCase):
         self.assertFalse([line for line in machine.ran if "bootstrap" in line or line == "colima start"])
 
     def test_up_with_a_container_that_was_never_made_says_to_deploy_and_loads_no_job(self):
-        machine = Machine(missing={updown.SERVICES[1]})
+        machine = Machine(missing={updown.KERNEL})
         with self.assertRaisesRegex(SystemExit, "deploy"):
             self.up(machine)
         self.assertFalse([line for line in machine.ran if "launchctl" in line])
+
+    def test_up_without_song_research_and_its_search_says_so_and_brings_up_the_rest(self):
+        optional = set(updown.OPTIONAL)
+        self.assertEqual(optional, {name for name in updown.SERVICES if "stt" not in name})
+        machine, said = Machine(missing=optional), io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.up(machine)
+        for name in optional:
+            self.assertRegex(said.getvalue(), rf"(?m)^sage-up: {name} .*skipped")
+            self.assertFalse([line for line in machine.ran if "inspect" in line and name in line])  # no wait for it
+        self.assertEqual((machine.running, machine.loaded), (self.everything - optional, set(updown.JOBS)))
+
+    def test_up_without_the_kernel_or_the_speech_to_text_stops_and_loads_no_job(self):
+        for name in (updown.KERNEL, updown.SERVICES[-1]):
+            with self.subTest(name=name):
+                machine = Machine(missing={name})
+                with self.assertRaisesRegex(SystemExit, f"{name}.*deploy"):
+                    self.up(machine)
+                self.assertFalse([line for line in machine.ran if "launchctl" in line])
 
     def test_up_with_a_job_that_was_never_installed_says_which_and_how(self):
         (self.agents / "ai.sage.reachy-voice.plist").unlink()

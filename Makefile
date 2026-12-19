@@ -73,14 +73,9 @@ CHECK_LIVE = @docker inspect -f '{{range .Mounts}}{{.Name}}->{{.Destination}} {{
   echo "live: $$(docker inspect -f '{{.Config.Image}}' $(LIVE)), sage-kernel_kernel-data -> /data, hello answers"
 
 # The kernel on 127.0.0.1:8776 (the old kernel keeps 8765/8766). Needs SAGE_DEVICES in the environment or .env.
-# A first install has no journal volume yet, so nothing to back up. Asked of the daemon make backup names; if
-# it does not answer, the deploy stops. A volume with no kernel to read it still stops at the backup, as before.
 deploy:
 	$(MAIN_ONLY)
-	@mkdir -p .deploy && set -o pipefail && volumes=$$(docker --context colima volume ls -q) \
-	  && if echo "$$volumes" | grep -qx sage-kernel_kernel-data; then $(MAKE) image test backup; \
-	  else echo "make $@: no journal volume yet (a first install): nothing to back up"; $(MAKE) image test; fi \
-	  2>&1 | tee .deploy/$(SHA).log
+	@mkdir -p .deploy && set -o pipefail && $(MAKE) image test backup 2>&1 | tee .deploy/$(SHA).log
 	SAGE_TAG=$(SHA) docker compose up -d --wait kernel
 	$(CHECK_LIVE)
 	@mkdir -p $(dir $(DEPLOY_LOG)) && n=$$(awk '/^Ran [0-9]+ tests? in/ {s += $$2} END {print s + 0}' .deploy/$(SHA).log) \
@@ -104,8 +99,13 @@ down:
 
 # A consistent, read-only copy of the live journal (sqlite's serialize over a mode=ro connection, inside the
 # running container), mode 600, integrity-checked. Safe at any time: it never writes to the container.
+# A first install has no journal volume yet: there is nothing to back up, and make up goes on. A volume with
+# no running kernel to read it is still a failure.
 backup:
-	@umask 077 && mkdir -p .backups && f=.backups/journal-$$(date -u +%Y%m%dT%H%M%SZ).sqlite3 \
+	@volumes=$$(docker --context colima volume ls -q) || { echo "make $@: Docker does not answer" >&2; exit 1; }; \
+	  echo "$$volumes" | grep -qx sage-kernel_kernel-data \
+	  || { echo "make $@: no journal volume yet (a first install): nothing to back up"; exit 0; }; \
+	  umask 077 && mkdir -p .backups && f=.backups/journal-$$(date -u +%Y%m%dT%H%M%SZ).sqlite3 \
 	  && docker --context colima exec $(LIVE) python3 -c "import sqlite3, sys; sys.stdout.buffer.write(sqlite3.connect(\
 	  'file:/data/kernel.sqlite3?mode=ro', uri=True).serialize())" > $$f && [ -s $$f ] \
 	  && [ "$$($(PYTHON) -c "import sqlite3, sys; print(sqlite3.connect(f'file:{sys.argv[1]}?immutable=1', \

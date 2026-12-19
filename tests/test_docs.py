@@ -9,8 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "make" / "docs.py"
 FIRST_SCREEN = (
-    "Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say leaves "
-    "the machine.",
+    ("Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say "
+     "leaves the machine."),
     "git clone https://github.com/1xabhay/sage-kernel ~/sage-kernel",
     "sh ~/sage-kernel/install.sh",
     "**Requirements:** an Apple Silicon Mac",

@@ -568,7 +568,8 @@ def test_deploy_turns_the_job_on_before_it_loads_it():
     # Live 2026-12-19 (make install over a Sage that was down): make sage-down disables the job,
     # launchd loads no disabled job ("Bootstrap failed: 5"), and the deploy stopped at its last step.
     script = (APP / "deploy" / "deploy.sh").read_text()
-    assert 0 < script.find('launchctl enable "gui/$uid/$LABEL"') < script.find("launchctl bootstrap")
+    enable = script.find('launchctl enable "gui/$uid/$LABEL"')
+    assert 0 < enable < script.find("launchctl bootstrap")
 
 
 @needs_checkout

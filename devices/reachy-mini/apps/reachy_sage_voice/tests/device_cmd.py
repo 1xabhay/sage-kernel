@@ -7,6 +7,8 @@ The suite (conformance/test_device.py at the repo root) gives the kernel's addre
 what the body shows from stdout. This body hears and speaks, so: each line is heard as the golden
 clip (``FileMedia.hear``) with a fake STT that transcribes it as that line, and each reply is
 printed, as the text the fake TTS was given to say, when the body reports its result.
+The suite's person talks to the body, so each line is heard with someone in view: the gate
+(``sage_device.gate``) answers it, where a line from nobody it can see only gets a look.
 """
 
 import asyncio
@@ -14,12 +16,13 @@ import contextlib
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from rig import speaks, transcribes
 from sage_device.kernel import Session
 
-from reachy_sage_voice import local
+from reachy_sage_voice import local, pipeline
 
 from conftest import scripted_server
 
@@ -40,9 +43,10 @@ async def main(fake, out: str) -> None:
     voice = asyncio.ensure_future(local.talk(media, {
         "SAGE_VOICE_KERNEL_URL": os.environ["SAGE_KERNEL_URL"],
         "SAGE_VOICE_KERNEL_TOKEN": os.environ["SAGE_TOKEN"],
-        "SAGE_VOICE_STT_URL": fake.url, "SAGE_VOICE_TTS_URL": fake.url}))
+        "SAGE_VOICE_STT_URL": fake.url, "SAGE_VOICE_TTS_URL": fake.url, "SAGE_VOICE_FACE_S": "60"}))
     while line := await asyncio.to_thread(sys.stdin.readline):
         transcribes(fake, line.strip())
+        pipeline._face_at = time.monotonic()  # someone in view, as test_scenarios' lines
         media.hear(CLIP)
     voice.cancel()
     with contextlib.suppress(asyncio.CancelledError):

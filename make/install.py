@@ -91,7 +91,7 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
     (root / ".deploy" / "hf").mkdir(parents=True, exist_ok=True)  # pocket-on refuses without the shared cache
     model = settings(env).get("SAGE_MODEL") or settings(root / ".env.example")["SAGE_MODEL"]
     for step in (["ollama", "pull", model],
-                 ["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start"],
+                 ["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"],  # the voice wakes it
                  ["make", "up"],
                  ["make", "-C", f"{VOICE}/services", "deploy", "SHA=HEAD"],
                  ["make", "-C", f"{VOICE}/services", "pocket-on"],

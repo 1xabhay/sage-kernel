@@ -21,6 +21,8 @@ and every protocol change is listed under **Protocol**.
 
 ### Changed
 
+- A `SAGE_DEVICES` token that is still the placeholder from `.env.example` (`replace-with...`) stops the
+  kernel at start, naming the device: the placeholder is public and was accepted as a token.
 - The plain speech persona fits any body: "You are Sage, a friend talking aloud with the person" (it said
   "a small robot friend talking with the person in front of you"). A body's own `body` text says what it is.
   A body that declares `moves` (the Reachy voice) keeps its own persona, unchanged.

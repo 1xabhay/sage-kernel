@@ -70,16 +70,21 @@ def token_for(root: Path, zone: str, device: str = DEVICE) -> str:
         env.write_text(text.replace(f"{DEVICE}={placeholder}", f"{device}={token}"))
         fill(env, {"SAGE_TZ": zone})
         return token
-    have = settings(env).get("SAGE_DEVICES", "").strip()
-    devices = dict(d.split("=", 1) for d in have.split(",") if "=" in d)
-    if device == MAC and MAC not in devices:
-        token = secrets.token_urlsafe(32)
-        lines = env.read_text().splitlines()
-        at = next((i for i, line in enumerate(lines) if line.startswith("SAGE_DEVICES=")), len(lines))
-        lines[at:at + 1] = [f"SAGE_DEVICES={have + ',' if have else ''}{MAC}={token}"]
-        env.write_text("\n".join(lines) + "\n")
-        env.chmod(0o600)
-        return token
+    have = [d.strip() for d in settings(env).get("SAGE_DEVICES", "").split(",") if d.strip()]
+    devices = dict(d.split("=", 1) for d in have if "=" in d)
+    if device == MAC:
+        # A placeholder is in .env.example, so public: the kernel must never be given it as a token.
+        keep = [d for d in have if PLACEHOLDER not in d]
+        if PLACEHOLDER in devices.get(MAC, PLACEHOLDER):
+            devices[MAC] = secrets.token_urlsafe(32)
+            keep.append(f"{MAC}={devices[MAC]}")
+        if keep != have:
+            lines = env.read_text().splitlines()
+            at = next((i for i, line in enumerate(lines) if line.startswith("SAGE_DEVICES=")), len(lines))
+            lines[at:at + 1] = ["SAGE_DEVICES=" + ",".join(keep)]
+            env.write_text("\n".join(lines) + "\n")
+            env.chmod(0o600)
+        return devices[MAC]
     if PLACEHOLDER in devices.get(device, PLACEHOLDER):
         sys.exit(f"make install: {env} has no token for the robot. Add {DEVICE}=<32 or more random characters> "
                  "to its SAGE_DEVICES, or move the file away to have a new one written.")

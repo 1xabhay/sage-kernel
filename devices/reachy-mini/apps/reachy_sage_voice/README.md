@@ -90,7 +90,7 @@ make deploy RECORDINGS=<folder>  # also record each start's utterances in <folde
 make logs                # follow the running voice's log
 make agents              # the voice's and azelma's LaunchAgents: loaded, pid, last exit
 make undeploy            # stop it and remove the LaunchAgent
-make -C services pocket-on   # azelma natively as its own LaunchAgent; pocket-off back to Docker
+make -C services pocket-on   # azelma natively as its own LaunchAgent; pocket-off stops it
 ```
 
 A lost robot link never ends the voice: it waits for the robot, a log line a

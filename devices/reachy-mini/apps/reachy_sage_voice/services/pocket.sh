@@ -31,11 +31,11 @@ old=""  # a copy of the plist that was installed, whatever it ran: an export, or
 trap '[ -z "$old" ] || rm -f "$old"' EXIT
 back() {  # <why>: the agent that ran before, loaded again, so a failed deploy leaves a voice
 	launchctl bootout "$agent" 2>/dev/null || true
-	[ -n "$old" ] || die "$1: nothing is started. make pocket-off brings the Docker TTS back."
+	[ -n "$old" ] || die "$1: nothing is started. make pocket-on SHA=<previous> (grep tts $DEPLOY_LOG)"
 	quiet || true
 	cp "$old" "$POCKET_PLIST"
 	launchctl bootstrap "gui/$uid" "$POCKET_PLIST" && healthy || die "$1, and the agent that ran before did \
-not come back ($POCKET_PLIST, log $POCKET_LOG): make pocket-on SHA=<previous>, or make pocket-off"
+not come back ($POCKET_PLIST, log $POCKET_LOG): make pocket-on SHA=<previous>"
 	die "$1. The agent that ran before is running again; $sha is not deployed."
 }
 

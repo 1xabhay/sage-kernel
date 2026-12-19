@@ -124,3 +124,40 @@ def test_a_line_spoken_over_a_long_reply_stops_it_and_is_answered_itself(
     assert heard["s"] < 4.0  # the speaker stopped well short of the whole reply
     assert answered["status"] == "done" and answered["turn_id"] == other["turn_id"]
     assert rig.tts_inputs()[-1] == "Here is a new answer."
+
+
+def test_two_bodies_that_hear_one_line_speak_one_answer_between_them(rig, tmp_path, caplog):  # noqa: F811
+    transcribes(rig.tts, HEARD)  # both hear the same words
+    outs = {device: tmp_path / f"{device}.wav" for device in ("mock", "phone")}
+
+    def answered():
+        done = [r for r in rig.journal("result") if r["status"] == "done"]
+        if done:
+            time.sleep(6)  # longer than a body waits on a busy kernel before it says so (5 s)
+        return done
+
+    async def go():
+        voices = [asyncio.ensure_future(local.talk(local.FileMedia([CLIP], out),
+                                                   settings(rig, device)))
+                  for device, out in outs.items()]
+        done = asyncio.ensure_future(asyncio.to_thread(wait_for, answered, 30))
+        await asyncio.wait({*voices, done}, return_when=asyncio.FIRST_COMPLETED)
+        for voice in voices:
+            voice.cancel()
+        return await asyncio.gather(done, *voices, return_exceptions=True)
+
+    finished, *stopped = asyncio.run(go())
+    assert not isinstance(finished, Exception), (finished, stopped)
+    assert [r["path"] for r in rig.tts.requests].count("/v1/audio/transcriptions") == 2  # both did
+    (submitted,) = rig.journal("submitted")
+    assert caplog.text.count("kernel refused the turn: {'code': 'duplicate'") == 1  # the other's
+    (reply,) = rig.journal("reply")
+    assert [r["status"] for r in rig.journal("result")] == ["done"]
+    assert " ".join(rig.tts_inputs()) == reply["text"]  # said once, and nothing else said
+    seconds = {}
+    for device, out in outs.items():
+        if out.exists():
+            with wave.open(str(out)) as w:
+                seconds[device] = w.getnframes() / w.getframerate()
+    loser = next(device for device in outs if device != submitted["source"])
+    assert seconds[submitted["source"]] > 0.5 and not seconds.get(loser)

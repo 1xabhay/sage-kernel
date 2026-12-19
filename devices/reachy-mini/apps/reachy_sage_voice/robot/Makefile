@@ -73,7 +73,7 @@ media-reset:
 
 # The mic chip's ASR beam on the right channel, conference output kept on the left (chip.py).
 # beam-on keeps what it read in .beam-before.json; beam-off writes that back. Nothing is saved on
-# the chip, so a power cycle undoes it too (then beam-check fails, and so does make status).
+# the chip, so a power cycle undoes it too (then beam-check fails, and make status warns).
 beam-on:
 	$(CHIP) on --robot $(ROBOT) --gain $(GAIN)
 

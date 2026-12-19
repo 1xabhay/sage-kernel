@@ -78,6 +78,10 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
     if run(["curl", "-sf", "-m", "10", "-o", "/dev/null", f"{status}/status"], check=False).returncode:
         sys.exit(f"make install: no robot answers at {robot}. Is it switched on, on this network, and is "
                  f"that its name? (make install ROBOT=<host>; macOS may ask to allow Local Network.)")
+    if run([*DOCKER, "compose", "version"], check=False).returncode:  # a plugin: it answers without a daemon
+        sys.exit('make install: `docker compose` does not answer. Install with: brew install docker-compose, then '
+                 'add what Homebrew prints to ~/.docker/config.json: "cliPluginsExtraDirs": '
+                 '["/opt/homebrew/lib/docker/cli-plugins"]')
     if run([*DOCKER, "info"], check=False).returncode:
         if "colima" not in DOCKER or not which("colima"):
             sys.exit(f"make install: Docker does not answer at `{' '.join(DOCKER)}`. Start it, or: brew install colima")

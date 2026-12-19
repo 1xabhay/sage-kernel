@@ -1,6 +1,8 @@
 """The body with no robot: WAV files as the microphone, a WAV file as the speaker."""
 
 import asyncio
+import subprocess
+import sys
 import wave
 
 import numpy as np
@@ -103,3 +105,107 @@ def test_the_command_hears_its_files_then_waits_for_the_reply_and_stops(tmp_path
     clip = write_wav(tmp_path / "in.wav", np.zeros(1600, dtype=np.int16))
     local.main(["--in", str(clip), str(clip), "--out", str(tmp_path / "out.wav"), "--wait", "0.1"])
     assert heard == [0.2]
+
+
+# --- the Mac's own microphone and speaker (make talk) ------------------------------
+# No audio device is opened here: FakeAudio stands in for the SDK's GStreamerAudio.
+
+
+class FakeAudio:
+    """What the adapter needs of the Reachy SDK's GStreamerAudio, with no device behind it."""
+
+    def __init__(self):
+        self.calls, self.pushed = [], []
+
+    def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return lambda *args: self.calls.append((name, *args))
+
+    def get_output_channels(self):
+        return 2
+
+    def get_output_audio_samplerate(self):
+        return 16000
+
+    def push_audio_sample(self, data):
+        self.pushed.append(data)
+
+
+def test_the_device_adapter_has_every_name_the_transport_asks_of_a_media():
+    from reachy_sage_voice.transport import ReachyMedia
+
+    audio = FakeAudio()
+    media = local.DeviceMedia(audio)
+    names = [name for name in vars(ReachyMedia) if not name.startswith("_")]
+    assert len(names) == 8
+    for name in names:
+        assert callable(getattr(media, name)), name
+    media.start_recording()
+    media.play_sound("a.wav")
+    assert audio.calls == [("start_recording",), ("play_sound", "a.wav")]
+    assert media.get_output_audio_samplerate() == 16000
+
+
+def test_a_mono_push_reaches_the_sdk_audio_as_two_channels():
+    # The SDK's MediaManager does this for the robot; its raw audio class takes (n, 2) as is.
+    audio = FakeAudio()
+    spoken = np.linspace(-1, 1, 320, dtype=np.float32)
+    local.DeviceMedia(audio).push_audio_sample(spoken)
+    (pushed,) = audio.pushed
+    assert pushed.shape == (320, 2) and pushed.dtype == np.float32
+    assert np.array_equal(pushed[:, 0], spoken) and np.array_equal(pushed[:, 1], spoken)
+
+
+def test_the_command_with_no_files_talks_on_the_macs_devices_after_checking_the_settings(
+        monkeypatch):
+    order, audio = [], FakeAudio()
+
+    async def talk(media):
+        order.append(media)
+
+    monkeypatch.setattr(local, "check", lambda env, required, reach: order.append(required))
+    monkeypatch.setattr(local, "sdk_audio", lambda: order.append("opened") or audio)
+    monkeypatch.setattr(local, "talk", talk)
+    local.main([])
+    required, opened, media = order  # the settings are checked before any device is opened
+    assert {"SAGE_VOICE_KERNEL_URL", "SAGE_VOICE_KERNEL_TOKEN"} <= set(required)
+    assert opened == "opened" and isinstance(media, local.DeviceMedia)
+    media.push_audio_sample(np.zeros(4, dtype=np.float32))
+    assert audio.pushed[0].shape == (4, 2)
+
+
+def test_the_command_with_no_files_and_no_kernel_settings_refuses_and_opens_no_device(
+        monkeypatch):
+    for name in ("SAGE_VOICE_KERNEL_URL", "SAGE_VOICE_KERNEL_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(local, "sdk_audio", lambda: pytest.fail("opened a device"))
+    monkeypatch.setattr(local, "talk", lambda media: pytest.fail("talked"))
+    with pytest.raises(SystemExit, match="set SAGE_VOICE_KERNEL_URL, SAGE_VOICE_KERNEL_TOKEN"):
+        local.main([])
+
+
+def test_the_command_with_files_hears_the_files_and_opens_no_device(tmp_path, monkeypatch):
+    heard = []
+
+    async def talk(media):
+        heard.append(media)
+
+    monkeypatch.setattr(local, "sdk_audio", lambda: pytest.fail("opened a device"))
+    monkeypatch.setattr(local, "talk", talk)
+    clip = write_wav(tmp_path / "in.wav", np.zeros(160, dtype=np.int16))
+    local.main(["--in", str(clip), "--out", str(tmp_path / "out.wav"), "--wait", "0.1"])
+    assert [type(media) for media in heard] == [FileMedia]
+
+
+def test_files_in_need_a_file_out(tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        local.main(["--in", str(tmp_path / "in.wav")])
+    assert "--in and --out go together" in capsys.readouterr().err
+
+
+def test_importing_the_body_loads_no_gstreamer():
+    # File mode and these tests need no GStreamer: the SDK's audio class is imported on use.
+    code = ("import sys, reachy_sage_voice.local; "
+            "sys.exit('reachy_mini.media.audio_gstreamer' in sys.modules)")
+    assert subprocess.run([sys.executable, "-c", code], timeout=120).returncode == 0

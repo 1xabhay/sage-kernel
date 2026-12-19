@@ -99,8 +99,13 @@ down:
 
 # A consistent, read-only copy of the live journal (sqlite's serialize over a mode=ro connection, inside the
 # running container), mode 600, integrity-checked. Safe at any time: it never writes to the container.
+# A first install has no journal volume yet: there is nothing to back up, and make up goes on. A volume with
+# no running kernel to read it is still a failure.
 backup:
-	@umask 077 && mkdir -p .backups && f=.backups/journal-$$(date -u +%Y%m%dT%H%M%SZ).sqlite3 \
+	@volumes=$$(docker --context colima volume ls -q) || { echo "make $@: Docker does not answer" >&2; exit 1; }; \
+	  echo "$$volumes" | grep -qx sage-kernel_kernel-data \
+	  || { echo "make $@: no journal volume yet (a first install): nothing to back up"; exit 0; }; \
+	  umask 077 && mkdir -p .backups && f=.backups/journal-$$(date -u +%Y%m%dT%H%M%SZ).sqlite3 \
 	  && docker --context colima exec $(LIVE) python3 -c "import sqlite3, sys; sys.stdout.buffer.write(sqlite3.connect(\
 	  'file:/data/kernel.sqlite3?mode=ro', uri=True).serialize())" > $$f && [ -s $$f ] \
 	  && [ "$$($(PYTHON) -c "import sqlite3, sys; print(sqlite3.connect(f'file:{sys.argv[1]}?immutable=1', \

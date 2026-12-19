@@ -88,7 +88,11 @@ def on(robot: str, gain: float, record: Path, get: Callable = urllib.request.url
         wrong = [f"error: {error}"]
     if not wrong:
         return True, f"routed: L {CONFERENCE}, R {ASR_BEAM} (ASR beam), gain {gain}; before {before}"
-    back = _apply(robot, now, get, write)
+    try:
+        back = _apply(robot, now, get, write)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):  # no write gets through
+        return False, (f"{', '.join(wrong)}: cannot write the chip as {robot}; "
+                       f"it needs SSH key login (ssh-copy-id {robot})")
     if first and not back:
         record.unlink()
     return False, f"{', '.join(wrong)} did not read back; put back as read{'' if not back else f', except {back}'}"

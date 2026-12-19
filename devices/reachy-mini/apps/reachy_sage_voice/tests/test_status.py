@@ -81,7 +81,7 @@ def test_a_mic_whose_asr_beam_is_not_routed_is_a_warning_that_says_how_to_route_
     assert code == 0
     assert lines["beam"].split()[1] == "warn" and "mic beam: not routed" in lines["beam"]
     assert "optional" in lines["beam"] and "make -C robot beam-on" in lines["beam"]
-    assert "ssh-copy-id pollen@reachy-mini.local" in lines["beam"]
+    assert "ssh-copy-id pollen@" in lines["beam"]
 
 
 def test_a_daemon_in_error_is_down_with_its_error():

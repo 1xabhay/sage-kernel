@@ -178,6 +178,7 @@ missing one stops the app with its name.
 | `SAGE_VOICE_VISION_MODEL` | none (no sight) | The local vision model (Ollama) that turns a camera frame into a sentence when asked "What do you see?", "What am I holding?": only the words go to the kernel, the frame is never kept, and people are only "a person". Named, the body declares the `vision` sense and describes what it sees. Off by default: on a 16 GB Mac a second model beside the kernel's evicts it (measured 2026-11-08) |
 | `SAGE_VOICE_VISION_URL` | `http://127.0.0.1:11434` | Its Ollama |
 | `SAGE_VOICE_SCENE_S` | `0` | Every this many seconds, while quiet, a changed scene is told to the kernel, so replies can refer to it; `0`: only when asked |
+| `SAGE_VOICE_LOCAL_BODY` | a Mac's microphone and speaker | With no robot only (below): what the body is, as the model is told it, for another body with the same parts |
 | `SAGE_VOICE_IDLE` | `1` | `0`: no idle motion and no glance toward your voice when you start speaking |
 | `SAGE_VOICE_IDLE_SCALE` | `1` | Multiplies every idle amplitude (head about 12° yaw, 6° pitch, 4° roll, body sway 8°, antennas), within fixed limits: `0.5` calmer, `1.5` livelier, `0` still |
 | `SAGE_VOICE_MOTION_SPEED` | `1` | With the motion arbiter (the default; `SAGE_VOICE_ARBITER=0` rolls back to the old path): how fast moves go (looks, turns, glances, home; at `1` the body turns at most 45°/s, the head 90°/s), from `0.25` to `2`: `0.5` slower and softer, `2` twice as fast |
@@ -279,6 +280,19 @@ It never reaches the live kernel or its journal.
 ```sh
 cd ../reachy_sim && uv run pytest -q tests/test_device.py
 ```
+
+## With no robot
+
+The same voice with WAV files as its microphone and speaker (`reachy_sage_voice/local.py`): it
+declares a body that hears and speaks, with no moves, no tools and no camera.
+
+```sh
+uv run python -m reachy_sage_voice.local --in question.wav --out reply.wav
+```
+
+Each `--in` file is one turn: 16 kHz 16-bit WAV, heard in real time. What Sage says is written to
+`--out` at 24 kHz, `--wait` seconds (default 15) after the last file. It needs the kernel, STT and
+TTS settings above, with a device token of its own in `SAGE_VOICE_KERNEL_TOKEN`.
 
 ## Development
 

@@ -13,7 +13,7 @@ import wave
 
 import numpy as np
 import pytest
-from rig import WORD_S, transcribes
+from rig import transcribes
 from test_voice_kernel import APP, rig, wait_for  # noqa: F401 (a fixture)
 
 from reachy_sage_voice import local
@@ -86,7 +86,9 @@ LONG = ("One two three four five six seven eight nine ten. Red blue green pink g
         "lime rose. Cat dog cow pig hen fox bat owl ant bee.")
 
 
-def test_a_line_spoken_over_a_long_reply_stops_it_and_is_answered_itself(rig, tmp_path):  # noqa: F811
+def test_a_line_spoken_over_a_long_reply_stops_it_and_is_answered_itself(
+        rig, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("rig.WORD_S", 0.2)  # a 6 s reply: a slow machine stops it late, not never
     first, second = "Please count to twenty for me.", "Actually, tell me something else instead."
     rig.tts.script("POST", "/v1/audio/transcriptions", (200, {"text": first}),
                    (200, {"text": second}))
@@ -99,7 +101,7 @@ def test_a_line_spoken_over_a_long_reply_stops_it_and_is_answered_itself(rig, tm
 
     def barge_in():
         wait_for(lambda: played() > 0, 20)
-        time.sleep(0.5)  # the reply is 3 s long; the speaker stops about 1 s after this
+        time.sleep(0.5)  # the speaker stops about 1 s after this, 2 s on a busy machine
         media.hear(CLIP)
         wait_for(lambda: [r for r in rig.journal("result") if r["status"] == "interrupted"], 10)
         heard["s"] = played()
@@ -119,6 +121,6 @@ def test_a_line_spoken_over_a_long_reply_stops_it_and_is_answered_itself(rig, tm
     cut, answered = rig.journal("result")
     assert cut["status"] == "interrupted" and cut["turn_id"] == counting["turn_id"]
     assert cut["text"] and LONG.startswith(cut["text"]) and cut["text"] != LONG
-    assert heard["s"] < 0.8 * len(LONG.split()) * WORD_S  # the speaker stopped well short of it
+    assert heard["s"] < 4.0  # the speaker stopped well short of the whole reply
     assert answered["status"] == "done" and answered["turn_id"] == other["turn_id"]
     assert rig.tts_inputs()[-1] == "Here is a new answer."

@@ -10,6 +10,8 @@
 Exits 1 if any fails. Stdlib only, like status.py.
 """
 
+from __future__ import annotations  # a stock Mac's python3 is 3.9
+
 import io
 import os
 import pathlib

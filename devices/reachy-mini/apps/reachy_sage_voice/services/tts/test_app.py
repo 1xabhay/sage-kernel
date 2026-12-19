@@ -17,8 +17,24 @@ POCKET_VOICES = {"alba", "anna", "azelma", "bill_boerst", "caro_davy", "charles"
                  "fantine", "george", "jane", "javert", "jean", "marius", "mary", "michael", "paul",
                  "peter_yearsley", "stuart_bell", "vera"}
 ENDPOINTS = ("/v1/audio/speech", "/dev/captioned_speech")
-# app.py's own claim for a streamed sentence's guessed length: "off by up to a quarter".
-GUESS_TOLERANCE = 0.25
+# app.py's own claim for a streamed sentence's guessed length: within a quarter for most
+# sayings, never off by half. The voice is sampled (TEMPERATURE), so one sentence said twice
+# differs by a fifth: no single saying can be held to a quarter, a dozen can be held to most.
+GUESS_TOLERANCE, GUESS_WORST, GUESS_MOST = 0.25, 0.5, 2 / 3
+SAYINGS = (
+    "I watched the rain on the window this morning.",
+    "It was lovely.",
+    "Hello there.",
+    "How are you today?",
+    "Good morning!",
+    "I was watching the light on your desk.",
+    "Yes.",
+    "That sounds like a long day, do you want to tell me about it?",
+    "I think the kettle has just finished boiling.",
+    "There were 25 birds on the fence at seven o'clock.",
+    "Okay, I will be quiet now.",
+    "I don't know that one, but I would like to hear more about how it went yesterday.",
+)
 client = None
 
 
@@ -139,26 +155,41 @@ class CaptionedSpeechContract(unittest.TestCase):
             ends = t["end_time"]
         self.assertLessEqual(ends, seconds(base64.b64decode(c["audio"])) + 0.01)
 
-    def test_streamed_frame_by_frame_each_sentences_words_on_its_first_frame(self):
-        chunks = self.caption("Hello there. How are you today?", stream=True)
-        worded = [i for i, c in enumerate(chunks) if c["timestamps"]]
-        self.assertEqual([[t["word"] for t in chunks[i]["timestamps"]] for i in worded],
-                         [["Hello", "there."], ["How", "are", "you", "today?"]])
-        self.assertEqual(worded[0], 0)
-        self.assertGreater(worded[1], 1)  # the first sentence came as several frames
-        first = sum(seconds(base64.b64decode(c["audio"])) for c in chunks[:worded[1]])
-        start = chunks[worded[1]]["timestamps"][0]["start_time"]
-        self.assertAlmostEqual(start, first, delta=0.002)
+    def test_streamed_words_start_in_order_inside_the_audio_each_with_or_before_its_chunk(self):
+        # Timed by Pocket's own attention (align.py), so no fallback to the guess is logged. A
+        # streamed word's end is its chunk's end: the real one is not known when it goes out.
+        for text in ("The kettle is on. Would you like some tea?", "Good night.",
+                     "I counted 12 sparrows by the gate this morning, and one sat on the sill."):
+            with self.subTest(text), self.assertNoLogs("tts"):
+                chunks = self.caption(text, stream=True)
+                stamps = [t for c in chunks for t in c["timestamps"]]
+                self.assertEqual([t["word"] for t in stamps], text.split())  # one start a word
+                starts = [t["start_time"] for t in stamps]
+                self.assertEqual(starts, sorted(starts))
+                sent = 0.0  # seconds of audio before the chunk
+                for c in chunks:
+                    for t in c["timestamps"]:
+                        self.assertGreaterEqual(t["start_time"], sent - 0.001)
+                    sent += seconds(base64.b64decode(c["audio"]))
+                self.assertLess(starts[-1], sent)  # the last word starts in the audio,
+                self.assertLessEqual(stamps[-1]["end_time"], sent + 0.001)  # and ends inside it
 
-    def test_a_streamed_sentences_words_end_within_a_quarter_of_its_real_audio(self):
-        # Its words go out before its audio is made, timed by a guess (PAUSE_S, LETTERS_PER_S): an
-        # interruption reports the words heard only as well as that guess holds.
-        text = "I watched the rain on the window this morning. It was lovely."
-        chunks = self.caption(text, stream=True)
-        second = [i for i, c in enumerate(chunks) if c["timestamps"]][1]
-        real = sum(seconds(base64.b64decode(c["audio"])) for c in chunks[:second])
-        guessed = chunks[0]["timestamps"][-1]["end_time"]
-        self.assertLess(abs(guessed - real) / real, GUESS_TOLERANCE, (guessed, real))
+    def test_most_guessed_sentences_end_within_a_quarter_of_their_audio_and_none_off_by_half(self):
+        # A sentence that cannot be aligned (here: none can) has its words go out before its
+        # audio is made, timed by a guess (PAUSE_S, LETTERS_PER_S): an interruption then reports
+        # the words heard only as well as that guess holds.
+        off = []
+        for text in SAYINGS:
+            with mock.patch.object(app.align, "word_spans", return_value=None), \
+                    self.assertLogs("tts", "WARNING"):
+                chunks = self.caption(text, stream=True)
+            worded = [i for i, c in enumerate(chunks) if c["timestamps"]]
+            sentence = chunks[: (worded[1:] or [None])[0]]
+            real = sum(seconds(base64.b64decode(c["audio"])) for c in sentence)
+            off.append(abs(chunks[0]["timestamps"][-1]["end_time"] - real) / real)
+        self.assertLess(max(off), GUESS_WORST, off)
+        within = sum(o < GUESS_TOLERANCE for o in off) / len(off)
+        self.assertGreaterEqual(within, GUESS_MOST, off)
 
     def test_a_word_spoken_as_several_is_still_one_entry(self):
         # "25" is said as two words, and a name respelled for the voice ("Mee-kah,") is mapped back

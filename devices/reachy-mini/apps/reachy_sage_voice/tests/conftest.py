@@ -105,8 +105,8 @@ class FakeKernel:
                 if r["path"] == "/v1/events" and (kind is None or r["body"]["kind"] == kind)]
 
 
-@pytest.fixture
-def kernel():
+def scripted_server():
+    """Serve a FakeKernel on a free loopback port, and stop it after."""
     fake = FakeKernel()
 
     class Handler(BaseHTTPRequestHandler):
@@ -114,9 +114,13 @@ def kernel():
             url = urlparse(self.path)
             length = int(self.headers.get("Content-Length") or 0)
             raw = self.rfile.read(length) if length else b""
+            try:
+                body = json.loads(raw) if raw else None
+            except ValueError:
+                body = raw  # not JSON: the STT's uploaded audio
             fake.requests.append({
                 "method": self.command, "path": url.path, "query": parse_qs(url.query),
-                "headers": dict(self.headers), "body": json.loads(raw) if raw else None})
+                "headers": dict(self.headers), "body": body})
             status, body = fake.answer(self.command, url.path)
             data = body if isinstance(body, bytes) else json.dumps(body).encode()
             self.send_response(status)
@@ -137,6 +141,9 @@ def kernel():
     yield fake
     server.shutdown()
     server.server_close()
+
+
+kernel = pytest.fixture(scripted_server, name="kernel")
 
 
 @pytest.fixture

@@ -10,6 +10,7 @@ import json
 import math
 import re
 from dataclasses import asdict, dataclass, field, replace
+from difflib import SequenceMatcher
 
 from sage import character, manifest, speech
 
@@ -193,6 +194,8 @@ class Turn:
     input: dict = field(default_factory=dict)
     addressed: bool = False  # the body judged the line was said to Sage, or it was typed
     speaker: str = "unknown"  # owner | guest | unknown, as the body's voiceprint has it
+    said: str = ""  # this lane's last spoken line, normalised, and when it was submitted (same utterance)
+    said_at: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -384,10 +387,17 @@ def clock_answer(line: str, dt) -> str:
     return ""
 
 
+# Two bodies in one room hear one sentence: the first to submit it is answered. The other is refused when its
+# spoken line comes within SAME_S of the first's and reads the same (two recognisers spell one sentence two ways).
+# ponytail: a character ratio over the whole line; token or phonetic matching if real pairs of transcripts miss.
+SAME_S, SAME_RATIO = 5.0, 0.8
+
+
 def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict, seen: bool, input: dict | None = None,
-           when: str = "", addressed: bool = False, speaker: str = "unknown", now: float = 0.0):
+           when: str = "", addressed: bool = False, speaker: str = "unknown", now: float | None = None):
     """`addressed` and `speaker` are the body's marks on the line (PROTOCOL.md §3): a line said to Sage opens
-    or continues the conversation, and only such a line, not from a guest, is ever written to memory."""
+    or continues the conversation, and only such a line, not from a guest, is ever written to memory.
+    With `now`, a spoken line another body submitted first is refused (same utterance)."""
     state = focus(state, source)
     if seen:
         return state, ()  # a retry after a lost response never starts a second turn
@@ -396,6 +406,10 @@ def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict,
     if state.turn.status == "unknown":
         raise Refused("unknown_pending", "A reply was interrupted by a restart. The device that started it "
                                          "must send acknowledged with its turn_id.")
+    said = _normal(text) if now is not None and (input or {}).get("medium") == "speech" else ""
+    if said and any(t.said and now - t.said_at <= SAME_S and SequenceMatcher(None, said, t.said).ratio() >= SAME_RATIO
+                    for t in state.lanes):
+        raise Refused("duplicate", "Another body heard this line first and answers it. Drop this turn; do not retry.")
     # `when` rides in the turn's input, so the exchange keeps it and the line is rebuilt byte for byte (cache).
     addressed = addressed or (input or {}).get("medium") == "text"  # typed to it: no TV types
     speaker = speaker if speaker in SPEAKERS else "unknown"
@@ -403,9 +417,9 @@ def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict,
     if addressed:
         if state.said >= SESSION_TURNS:  # a long conversation is written in pieces, and goes on
             state, closing = _close(state, "cap")
-        state = replace(state, spoke_at=now, said=state.said + 1)
+        state = replace(state, spoke_at=now or 0.0, said=state.said + 1)
     turn = Turn(turn_id, source, "active", text, dict(timing), {**(input or {}), **({"when": when} if when else {})},
-                addressed, speaker)
+                addressed, speaker, said, now if said else 0.0)
     kept = _unheard(input)
     marks = {**({"addressed": True} if addressed else {}), **({"speaker": speaker} if speaker != "unknown" else {})}
     return replace(state, turn=turn), closing + (

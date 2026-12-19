@@ -5,10 +5,11 @@
 //! the journal shows exactly which part changed. Only a summary starts a conversation's
 //! prompt afresh: its memory snapshot, then the summary and its last replies.
 
-use crate::{Conversation, Entry, SEND, State, send_schema};
+use crate::{Conversation, Entry, SEND, State, send_schema, sorted};
+use alloc::collections::BTreeMap;
+use alloc::{format, string::String, vec::Vec};
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 /// Who this Sage is. What it remembers is in the journal: each conversation's memory snapshot.
 pub struct Mind<'a> {
@@ -132,7 +133,10 @@ fn tools(state: &State) -> Vec<Value> {
                         skip it to stay quiet.",
         "inputSchema": send_schema(),
     });
-    std::iter::once(send).chain(seen.into_values()).collect()
+    core::iter::once(send)
+        .chain(seen.into_values())
+        .map(sorted)
+        .collect()
 }
 
 fn render(entry: &Entry, offset: i64) -> Message {
@@ -186,9 +190,15 @@ fn fnv(text: &str) -> String {
     format!("{hash:016x}")
 }
 
+/// `x` rounded down, as `x.floor() as i64`: without the standard library floats do not round.
+pub(crate) fn floor(x: f64) -> i64 {
+    let whole = x as i64;
+    whole.saturating_sub(i64::from(whole as f64 > x))
+}
+
 /// `YYYY-MM-DD HH:MM` for `at` seconds since 1970, shifted by `offset` seconds.
 pub(crate) fn clock(at: f64, offset: i64) -> String {
-    let secs = at.floor() as i64 + offset;
+    let secs = floor(at) + offset;
     let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
     // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
@@ -218,6 +228,16 @@ mod tests {
             .unwrap()
             .iter()
             .fold(state, |s, f| s.apply(f))
+    }
+
+    #[test]
+    fn floor_is_the_standard_floor() {
+        for x in [0.0, -0.0, 0.5, -0.5, -1.0, -1.5, 1e10 + 0.9, -1e10 - 0.1] {
+            assert_eq!(floor(x), x.floor() as i64, "{x}");
+        }
+        for x in [1e300, -1e300, f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(floor(x), x.floor() as i64, "{x}");
+        }
     }
 
     #[test]

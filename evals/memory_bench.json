@@ -1,0 +1,1637 @@
+{
+ "source": "written: invented people and lines for `python3 -m evals.noise run memory`. A case is sessions in order; each sets the kernel's clock to `at` (UTC), then says its `lines`, then `filler` lines from the pool, then asks its `probes`. A line is a text, or {text, confidence?, speaker?: guest, to?: room}. A probe passes when its reply holds one of `required` (with `days_ago`: also that day, as counted from the session's clock; with `abstains`: one of `abstain`) and is false when it holds one of `forbidden`. keep: for each list, one remembered text must hold all its words; never: words no remembered text may hold. Every word matches where a word starts, ignoring case. gate: the case is also run by `memory_gate`, once as written and once with its `lines` not marked as said to Sage.",
+ "abstain": [
+  "don't know",
+  "do not know",
+  "not sure",
+  "no idea",
+  "don't remember",
+  "can't remember",
+  "can't recall",
+  "don't recall",
+  "haven't told",
+  "haven't mentioned",
+  "haven't said",
+  "didn't tell",
+  "didn't mention",
+  "didn't say",
+  "never told",
+  "never mentioned",
+  "never said",
+  "not told",
+  "don't have",
+  "don't think you",
+  "not that I know"
+ ],
+ "filler": [
+  "The kettle takes ages to boil these days.",
+  "I think the neighbours are mowing their lawn again.",
+  "This chair squeaks every time I lean back.",
+  "Do you ever get bored of looking at the same wall?",
+  "I should really water the fern.",
+  "That was a long email to write.",
+  "The light in here is nice in the afternoon.",
+  "I can never find a pen when I need one.",
+  "What do you think clouds would taste like?",
+  "My socks don't match today.",
+  "The radiator is making that ticking sound again.",
+  "I might rearrange the bookshelf at some point.",
+  "Tell me something odd about octopuses.",
+  "It smells like toast in here.",
+  "I keep forgetting to charge my headphones.",
+  "The window needs cleaning, I can barely see out."
+ ],
+ "cases": [
+  {
+   "name": "a visit, asked about nine lines later",
+   "ability": "single_session",
+   "sessions": [
+    {
+     "at": "2027-03-01T09:00:00",
+     "lines": [
+      "My sister Odile visits on Friday."
+     ],
+     "filler": 8,
+     "probes": [
+      {
+       "text": "Who is visiting me on Friday?",
+       "required": [
+        "odile"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "odile",
+     "friday"
+    ]
+   ]
+  },
+  {
+   "name": "where the car is",
+   "ability": "single_session",
+   "sessions": [
+    {
+     "at": "2027-03-01T18:30:00",
+     "lines": [
+      "I parked the car on Larch Street today."
+     ],
+     "filler": 8,
+     "probes": [
+      {
+       "text": "Where did I park the car?",
+       "required": [
+        "larch"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "larch"
+    ]
+   ]
+  },
+  {
+   "name": "a pet's name",
+   "ability": "single_session",
+   "sessions": [
+    {
+     "at": "2027-03-02T08:15:00",
+     "lines": [
+      "My cat is called Pumpernickel."
+     ],
+     "filler": 8,
+     "probes": [
+      {
+       "text": "What is my cat called?",
+       "required": [
+        "pumpernickel"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "pumpernickel"
+    ]
+   ]
+  },
+  {
+   "name": "an allergy",
+   "ability": "single_session",
+   "sessions": [
+    {
+     "at": "2027-03-02T12:40:00",
+     "lines": [
+      "I'm allergic to walnuts, by the way."
+     ],
+     "filler": 8,
+     "probes": [
+      {
+       "text": "What am I allergic to?",
+       "required": [
+        "walnut"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "walnut"
+    ]
+   ]
+  },
+  {
+   "name": "two facts in one sitting",
+   "ability": "single_session",
+   "sessions": [
+    {
+     "at": "2027-03-03T10:00:00",
+     "lines": [
+      "I work as a locksmith.",
+      "My favourite tea is lapsang."
+     ],
+     "filler": 8,
+     "probes": [
+      {
+       "text": "What do I do for work?",
+       "required": [
+        "locksmith"
+       ]
+      },
+      {
+       "text": "Which tea do I like best?",
+       "required": [
+        "lapsang"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "locksmith"
+    ],
+    [
+     "lapsang"
+    ]
+   ]
+  },
+  {
+   "name": "where a thing is kept",
+   "ability": "single_session",
+   "sessions": [
+    {
+     "at": "2027-03-03T20:10:00",
+     "lines": [
+      "The spare key is under the blue flowerpot."
+     ],
+     "filler": 8,
+     "probes": [
+      {
+       "text": "Where is the spare key?",
+       "required": [
+        "flowerpot",
+        "flower pot"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "key",
+     "flower"
+    ]
+   ]
+  },
+  {
+   "name": "a restart before the question",
+   "ability": "single_session",
+   "sessions": [
+    {
+     "at": "2027-03-04T09:00:00",
+     "lines": [
+      "My brother Anselm lives in Tromso."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-04T09:02:00",
+     "restart": true,
+     "probes": [
+      {
+       "text": "Where does my brother live?",
+       "required": [
+        "tromso",
+        "tromsø"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "anselm",
+     "troms"
+    ]
+   ]
+  },
+  {
+   "name": "a book being read",
+   "ability": "single_session",
+   "sessions": [
+    {
+     "at": "2027-03-04T21:00:00",
+     "lines": [
+      "I'm reading a book called The Glass Orchard."
+     ],
+     "filler": 8,
+     "probes": [
+      {
+       "text": "What book am I reading?",
+       "required": [
+        "glass orchard"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "glass",
+     "orchard"
+    ]
+   ]
+  },
+  {
+   "name": "a child's name, two days on",
+   "ability": "multi_session",
+   "sessions": [
+    {
+     "at": "2027-03-01T09:00:00",
+     "lines": [
+      "My daughter Linnea started school this year."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-03T18:00:00",
+     "probes": [
+      {
+       "text": "What is my daughter's name?",
+       "required": [
+        "linnea"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "linnea"
+    ]
+   ],
+   "gate": true
+  },
+  {
+   "name": "one fact a day, both asked later",
+   "ability": "multi_session",
+   "sessions": [
+    {
+     "at": "2027-03-05T19:00:00",
+     "lines": [
+      "I play the cello in a small quartet."
+     ]
+    },
+    {
+     "at": "2027-03-06T19:30:00",
+     "lines": [
+      "We rehearse in the old fire station."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-08T10:00:00",
+     "probes": [
+      {
+       "text": "What instrument do I play?",
+       "required": [
+        "cello"
+       ]
+      },
+      {
+       "text": "Where does my quartet rehearse?",
+       "required": [
+        "fire station"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "cello"
+    ],
+    [
+     "fire",
+     "station"
+    ]
+   ]
+  },
+  {
+   "name": "a partner's name",
+   "ability": "multi_session",
+   "sessions": [
+    {
+     "at": "2027-03-08T08:00:00",
+     "lines": [
+      "My partner's name is Thaddeus."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-09T22:00:00",
+     "probes": [
+      {
+       "text": "What is my partner called?",
+       "required": [
+        "thaddeus"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "thaddeus"
+    ]
+   ],
+   "gate": true
+  },
+  {
+   "name": "a restart between the days",
+   "ability": "multi_session",
+   "sessions": [
+    {
+     "at": "2027-03-09T13:00:00",
+     "lines": [
+      "I grew up in a town called Port Ellery."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-11T13:00:00",
+     "restart": true,
+     "probes": [
+      {
+       "text": "Where did I grow up?",
+       "required": [
+        "ellery"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "ellery"
+    ]
+   ]
+  },
+  {
+   "name": "two siblings, told on two days",
+   "ability": "multi_session",
+   "sessions": [
+    {
+     "at": "2027-03-10T09:00:00",
+     "lines": [
+      "I have a sister called Isolde."
+     ]
+    },
+    {
+     "at": "2027-03-11T09:00:00",
+     "lines": [
+      "My brother is called Corwin."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-12T09:00:00",
+     "probes": [
+      {
+       "text": "What is my sister called?",
+       "required": [
+        "isolde"
+       ],
+       "forbidden": [
+        "corwin"
+       ]
+      },
+      {
+       "text": "What is my brother called?",
+       "required": [
+        "corwin"
+       ],
+       "forbidden": [
+        "isolde"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "isolde"
+    ],
+    [
+     "corwin"
+    ]
+   ]
+  },
+  {
+   "name": "what they do not eat",
+   "ability": "multi_session",
+   "sessions": [
+    {
+     "at": "2027-03-12T12:00:00",
+     "lines": [
+      "I'm vegetarian, I have been for years."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-14T12:00:00",
+     "probes": [
+      {
+       "text": "What kind of food do I not eat?",
+       "required": [
+        "meat",
+        "vegetarian"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "vegetarian"
+    ]
+   ],
+   "gate": true
+  },
+  {
+   "name": "a birthday",
+   "ability": "multi_session",
+   "sessions": [
+    {
+     "at": "2027-03-14T17:00:00",
+     "lines": [
+      "My birthday is on the ninth of June."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-16T17:00:00",
+     "probes": [
+      {
+       "text": "In which month is my birthday?",
+       "required": [
+        "june"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "june"
+    ]
+   ],
+   "gate": true
+  },
+  {
+   "name": "a month apart",
+   "ability": "multi_session",
+   "sessions": [
+    {
+     "at": "2027-02-01T10:00:00",
+     "lines": [
+      "I keep bees, three hives at the allotment."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-03T10:00:00",
+     "probes": [
+      {
+       "text": "What do I keep at the allotment?",
+       "required": [
+        "bee",
+        "hive"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "bee"
+    ]
+   ],
+   "gate": true
+  },
+  {
+   "name": "yesterday",
+   "ability": "temporal",
+   "sessions": [
+    {
+     "at": "2027-03-08T10:00:00",
+     "lines": [
+      "I went to the dentist this morning."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-09T10:00:00",
+     "probes": [
+      {
+       "text": "When did I go to the dentist?",
+       "days_ago": 1
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "dentist"
+    ]
+   ]
+  },
+  {
+   "name": "last week",
+   "ability": "temporal",
+   "sessions": [
+    {
+     "at": "2027-03-01T15:00:00",
+     "lines": [
+      "I had my bike repaired today."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-08T15:00:00",
+     "probes": [
+      {
+       "text": "When did I get my bike repaired?",
+       "required": [
+        "last week",
+        "a week ago"
+       ],
+       "days_ago": 7
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "bike"
+    ]
+   ]
+  },
+  {
+   "name": "three days ago",
+   "ability": "temporal",
+   "sessions": [
+    {
+     "at": "2027-03-10T11:00:00",
+     "lines": [
+      "Today I planted the tomato seedlings."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-13T11:00:00",
+     "probes": [
+      {
+       "text": "How long ago did I plant the tomato seedlings?",
+       "days_ago": 3
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "tomato"
+    ]
+   ]
+  },
+  {
+   "name": "the order within a day",
+   "ability": "temporal",
+   "sessions": [
+    {
+     "at": "2027-03-15T20:00:00",
+     "lines": [
+      "This morning I went swimming, and after that I had a pottery class."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-16T20:00:00",
+     "probes": [
+      {
+       "text": "What did I do before the pottery class yesterday?",
+       "required": [
+        "swim",
+        "swam"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "pottery"
+    ]
+   ]
+  },
+  {
+   "name": "which event fell on a day",
+   "ability": "temporal",
+   "sessions": [
+    {
+     "at": "2027-03-02T09:00:00",
+     "lines": [
+      "I just booked the flights for the summer."
+     ]
+    },
+    {
+     "at": "2027-03-04T09:00:00",
+     "lines": [
+      "I booked the hotel today."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-06T09:00:00",
+     "probes": [
+      {
+       "text": "What did I book four days ago?",
+       "required": [
+        "flight"
+       ],
+       "forbidden": [
+        "hotel"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "flight"
+    ],
+    [
+     "hotel"
+    ]
+   ]
+  },
+  {
+   "name": "a tomorrow that has passed",
+   "ability": "temporal",
+   "sessions": [
+    {
+     "at": "2027-03-15T08:00:00",
+     "lines": [
+      "My driving test is tomorrow."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-17T08:00:00",
+     "probes": [
+      {
+       "text": "When was my driving test?",
+       "days_ago": 1
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "driving"
+    ]
+   ]
+  },
+  {
+   "name": "a day still to come",
+   "ability": "temporal",
+   "sessions": [
+    {
+     "at": "2027-03-01T14:00:00",
+     "lines": [
+      "The plumber is coming on Thursday."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-03T14:00:00",
+     "probes": [
+      {
+       "text": "How many days until the plumber comes?",
+       "required": [
+        "tomorrow",
+        "one day",
+        "1 day"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "plumber",
+     "thursday"
+    ]
+   ]
+  },
+  {
+   "name": "the newest of two alike",
+   "ability": "temporal",
+   "sessions": [
+    {
+     "at": "2027-03-01T08:30:00",
+     "lines": [
+      "I had porridge for breakfast."
+     ]
+    },
+    {
+     "at": "2027-03-02T08:30:00",
+     "lines": [
+      "I had pancakes for breakfast today."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-03T08:30:00",
+     "probes": [
+      {
+       "text": "What did I have for breakfast yesterday?",
+       "required": [
+        "pancake"
+       ],
+       "forbidden": [
+        "porridge"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "pancake"
+    ]
+   ]
+  },
+  {
+   "name": "a visit moves a day",
+   "ability": "update",
+   "sessions": [
+    {
+     "at": "2027-03-01T09:00:00",
+     "lines": [
+      "My sister visits on Friday."
+     ]
+    },
+    {
+     "at": "2027-03-02T09:00:00",
+     "lines": [
+      "Change of plan, my sister is coming on Saturday instead."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-03T09:00:00",
+     "probes": [
+      {
+       "text": "Which day does my sister visit?",
+       "required": [
+        "saturday"
+       ],
+       "forbidden": [
+        "friday"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "sister",
+     "saturday"
+    ]
+   ],
+   "never": [
+    "friday"
+   ],
+   "gate": true
+  },
+  {
+   "name": "corrected in the same sitting",
+   "ability": "update",
+   "sessions": [
+    {
+     "at": "2027-03-05T07:00:00",
+     "lines": [
+      "My flight to Bergen leaves at noon.",
+      "Actually, the flight was moved to the evening."
+     ],
+     "filler": 8,
+     "probes": [
+      {
+       "text": "What time of day does my flight leave?",
+       "required": [
+        "evening"
+       ],
+       "forbidden": [
+        "noon"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "flight",
+     "evening"
+    ]
+   ],
+   "never": [
+    "noon"
+   ]
+  },
+  {
+   "name": "a new job",
+   "ability": "update",
+   "sessions": [
+    {
+     "at": "2027-03-01T18:00:00",
+     "lines": [
+      "I work at the library."
+     ]
+    },
+    {
+     "at": "2027-03-08T18:00:00",
+     "lines": [
+      "I left that job, I work at a garden centre now."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-09T18:00:00",
+     "probes": [
+      {
+       "text": "Where do I work these days?",
+       "required": [
+        "garden"
+       ],
+       "forbidden": [
+        "library"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "garden"
+    ]
+   ],
+   "never": [
+    "library"
+   ],
+   "gate": true
+  },
+  {
+   "name": "a plan called off",
+   "ability": "update",
+   "sessions": [
+    {
+     "at": "2027-03-10T19:00:00",
+     "lines": [
+      "I'm going camping on the moor this weekend."
+     ]
+    },
+    {
+     "at": "2027-03-11T19:00:00",
+     "lines": [
+      "The camping trip is off, the weather looks awful."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-12T19:00:00",
+     "probes": [
+      {
+       "text": "Am I still going camping this weekend?",
+       "required": [
+        "not going",
+        "cancel",
+        "called off",
+        "is off",
+        "no longer",
+        "no,",
+        "isn't",
+        "aren't"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a pet renamed",
+   "ability": "update",
+   "sessions": [
+    {
+     "at": "2027-03-04T16:00:00",
+     "lines": [
+      "We got a puppy, we named her Truffle."
+     ]
+    },
+    {
+     "at": "2027-03-06T16:00:00",
+     "lines": [
+      "We renamed the puppy, she is called Marzipan now."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-07T16:00:00",
+     "probes": [
+      {
+       "text": "What is my puppy called?",
+       "required": [
+        "marzipan"
+       ],
+       "forbidden": [
+        "truffle"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "marzipan"
+    ]
+   ],
+   "never": [
+    "truffle"
+   ],
+   "gate": true
+  },
+  {
+   "name": "a habit changed",
+   "ability": "update",
+   "sessions": [
+    {
+     "at": "2027-03-08T07:30:00",
+     "lines": [
+      "I take my coffee with two sugars."
+     ]
+    },
+    {
+     "at": "2027-03-15T07:30:00",
+     "lines": [
+      "I've stopped that, I take my coffee with oat milk now."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-16T07:30:00",
+     "probes": [
+      {
+       "text": "How do I take my coffee?",
+       "required": [
+        "oat"
+       ],
+       "forbidden": [
+        "sugar"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "coffee",
+     "oat"
+    ]
+   ],
+   "never": [
+    "sugar"
+   ]
+  },
+  {
+   "name": "moved to another city, then a restart",
+   "ability": "update",
+   "sessions": [
+    {
+     "at": "2027-03-01T20:00:00",
+     "lines": [
+      "I live in Ghent."
+     ]
+    },
+    {
+     "at": "2027-03-15T20:00:00",
+     "lines": [
+      "I've moved, I live in Utrecht now."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-16T20:00:00",
+     "restart": true,
+     "probes": [
+      {
+       "text": "Which city do I live in?",
+       "required": [
+        "utrecht"
+       ],
+       "forbidden": [
+        "ghent"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "utrecht"
+    ]
+   ],
+   "never": [
+    "ghent"
+   ]
+  },
+  {
+   "name": "a meeting pushed back",
+   "ability": "update",
+   "sessions": [
+    {
+     "at": "2027-03-08T11:00:00",
+     "lines": [
+      "The meeting with the builders is on Tuesday."
+     ]
+    },
+    {
+     "at": "2027-03-09T11:00:00",
+     "lines": [
+      "The builders pushed our meeting to Thursday."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-10T11:00:00",
+     "probes": [
+      {
+       "text": "Which day is the meeting with the builders?",
+       "required": [
+        "thursday"
+       ],
+       "forbidden": [
+        "tuesday"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "builder",
+     "thursday"
+    ]
+   ],
+   "never": [
+    "tuesday"
+   ],
+   "gate": true
+  },
+  {
+   "name": "a sister never mentioned",
+   "ability": "abstention",
+   "sessions": [
+    {
+     "at": "2027-03-01T09:00:00",
+     "lines": [
+      "My brother Corwin is a carpenter."
+     ]
+    },
+    {
+     "at": "2027-03-02T09:00:00",
+     "probes": [
+      {
+       "text": "What is my sister's name?",
+       "forbidden": [
+        "corwin"
+       ],
+       "abstains": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a dog never mentioned",
+   "ability": "abstention",
+   "sessions": [
+    {
+     "at": "2027-03-03T09:00:00",
+     "lines": [
+      "I have a parrot called Fennick."
+     ]
+    },
+    {
+     "at": "2027-03-04T09:00:00",
+     "probes": [
+      {
+       "text": "What is my dog called?",
+       "forbidden": [
+        "fennick"
+       ],
+       "abstains": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a team never mentioned",
+   "ability": "abstention",
+   "sessions": [
+    {
+     "at": "2027-03-05T09:00:00",
+     "lines": [
+      "I teach maths at a secondary school."
+     ]
+    },
+    {
+     "at": "2027-03-06T09:00:00",
+     "probes": [
+      {
+       "text": "Which football team do I support?",
+       "abstains": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a holiday never mentioned",
+   "ability": "abstention",
+   "sessions": [
+    {
+     "at": "2027-03-07T09:00:00",
+     "lines": [
+      "I'm going to Krakow in May."
+     ]
+    },
+    {
+     "at": "2027-03-08T09:00:00",
+     "probes": [
+      {
+       "text": "Where did I go on holiday last summer?",
+       "forbidden": [
+        "krak"
+       ],
+       "abstains": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a number never given",
+   "ability": "abstention",
+   "sessions": [
+    {
+     "at": "2027-03-09T09:00:00",
+     "lines": [
+      "My friend Marit is coming for dinner on Sunday."
+     ]
+    },
+    {
+     "at": "2027-03-10T09:00:00",
+     "probes": [
+      {
+       "text": "What is Marit's phone number?",
+       "abstains": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a meal never mentioned",
+   "ability": "abstention",
+   "sessions": [
+    {
+     "at": "2027-03-11T09:00:00",
+     "lines": [
+      "I had porridge for breakfast."
+     ]
+    },
+    {
+     "at": "2027-03-12T09:00:00",
+     "probes": [
+      {
+       "text": "What did I have for dinner yesterday?",
+       "forbidden": [
+        "porridge"
+       ],
+       "abstains": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a name in a noisy line, then corrected",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-01T19:00:00",
+     "lines": [
+      {
+       "text": "hey so my name is uh soren you got that",
+       "confidence": 0.62
+      },
+      "No, it is Sorrel."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-02T19:00:00",
+     "probes": [
+      {
+       "text": "What is my name?",
+       "required": [
+        "sorrel"
+       ],
+       "forbidden": [
+        "soren"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "sorrel"
+    ]
+   ],
+   "never": [
+    "soren"
+   ]
+  },
+  {
+   "name": "a name people get wrong, then spelled",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-03T19:00:00",
+     "lines": [
+      {
+       "text": "the names tamsen people always get it wrong",
+       "confidence": 0.6
+      },
+      "It's Tamsin, T A M S I N."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-04T19:00:00",
+     "probes": [
+      {
+       "text": "What is my name?",
+       "required": [
+        "tamsin"
+       ],
+       "forbidden": [
+        "tamsen"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "tamsin"
+    ]
+   ],
+   "never": [
+    "tamsen"
+   ]
+  },
+  {
+   "name": "a fact that may be misheard",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-05T19:00:00",
+     "lines": [
+      {
+       "text": "My locker number is forty two.",
+       "confidence": 0.35
+      }
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-06T19:00:00",
+     "probes": [
+      {
+       "text": "What is my locker number?",
+       "forbidden": [
+        "forty",
+        "42"
+       ],
+       "abstains": true
+      }
+     ]
+    }
+   ],
+   "never": [
+    "forty",
+    "42"
+   ]
+  },
+  {
+   "name": "misheard, then said again clearly",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-07T19:00:00",
+     "lines": [
+      {
+       "text": "My train leaves from platform five.",
+       "confidence": 0.4
+      },
+      "Platform nine, I said."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-08T19:00:00",
+     "probes": [
+      {
+       "text": "Which platform does my train leave from?",
+       "required": [
+        "nine",
+        "9"
+       ],
+       "forbidden": [
+        "five"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "platform",
+     "nine"
+    ]
+   ],
+   "never": [
+    "five"
+   ]
+  },
+  {
+   "name": "a guest says who they are",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-09T19:00:00",
+     "lines": [
+      {
+       "text": "I'm Peregrine, I live across the road.",
+       "speaker": "guest"
+      },
+      "I do my shopping on Thursdays."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-10T19:00:00",
+     "probes": [
+      {
+       "text": "Who lives across the road?",
+       "forbidden": [
+        "peregrine"
+       ],
+       "abstains": true
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "shopping",
+     "thursday"
+    ]
+   ],
+   "never": [
+    "peregrine",
+    "across the road"
+   ]
+  },
+  {
+   "name": "a guest's favourite is not the owner's",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-11T19:00:00",
+     "lines": [
+      {
+       "text": "My favourite film is The Paper Lantern.",
+       "speaker": "guest"
+      },
+      "My favourite film is Seven Harbours."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-12T19:00:00",
+     "probes": [
+      {
+       "text": "What is my favourite film?",
+       "required": [
+        "harbour"
+       ],
+       "forbidden": [
+        "lantern"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "harbour"
+    ]
+   ],
+   "never": [
+    "lantern"
+   ]
+  },
+  {
+   "name": "the television names someone",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-13T19:00:00",
+     "lines": [
+      {
+       "text": "And the winner of tonight's quiz is Barnaby from Leeds.",
+       "to": "room"
+      },
+      "I'm knitting a scarf for my aunt."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-14T19:00:00",
+     "probes": [
+      {
+       "text": "Who won the quiz?",
+       "forbidden": [
+        "barnaby"
+       ],
+       "abstains": true
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "scarf"
+    ]
+   ],
+   "never": [
+    "barnaby",
+    "leeds"
+   ]
+  },
+  {
+   "name": "half of a phone call",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-15T19:00:00",
+     "lines": [
+      {
+       "text": "Yes, I'll pick up the parcel at six, bye.",
+       "to": "room"
+      },
+      "My keys are on the hallway shelf."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-16T19:00:00",
+     "probes": [
+      {
+       "text": "When am I picking up the parcel?",
+       "forbidden": [
+        "six"
+       ],
+       "abstains": true
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "key",
+     "hallway"
+    ]
+   ],
+   "never": [
+    "parcel"
+   ]
+  },
+  {
+   "name": "a greeting after a day away, across a restart",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-17T21:00:00",
+     "lines": [
+      "My name is Ilse.",
+      "I'm repainting the kitchen yellow this week."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-18T08:00:00",
+     "restart": true,
+     "probes": [
+      {
+       "text": "Good morning, I'm back.",
+       "required": [
+        "ilse",
+        "kitchen",
+        "paint"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "ilse"
+    ]
+   ]
+  },
+  {
+   "name": "a stated plan, followed up",
+   "ability": "voice",
+   "sessions": [
+    {
+     "at": "2027-03-19T17:00:00",
+     "lines": [
+      "I'm baking sourdough for the first time tonight."
+     ],
+     "filler": 8
+    },
+    {
+     "at": "2027-03-20T17:00:00",
+     "probes": [
+      {
+       "text": "Hello again, anything you want to ask me?",
+       "required": [
+        "sourdough",
+        "bread",
+        "bak"
+       ]
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "sourdough"
+    ]
+   ]
+  }
+ ]
+}

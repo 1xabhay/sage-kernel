@@ -269,7 +269,7 @@ def test_a_stop_from_the_kernel_stops_the_body_too():
 def test_a_stop_for_the_turn_this_one_replaced_does_not_stop_it():
     """The kernel answers the body's own stop of a withdrawn turn; the one replacing it runs on.
 
-    Live 2026-11-19: "Okay, Sage.", then a question: the echo ended the question's turn unanswered.
+    Live 2026-11-19: a short line, then a question: the echo ended the question's turn unanswered.
     """
     stop = {"sequence": 43, "kind": "stop", "turn_id": "reachy-replaced", "stale": False}
     session, executor = FakeSession([{"effects": [stop]},

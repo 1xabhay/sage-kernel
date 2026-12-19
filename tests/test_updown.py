@@ -4,13 +4,17 @@ Host-only (make source): the image ships without make/. Nothing here touches Doc
 Ollama: every command goes to a fake runner that records it and answers from a table.
 """
 
+import contextlib
+import io
 import plistlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "Makefile").exists()  # the checkout, not the image
@@ -29,7 +33,7 @@ class Machine:
         line = " ".join(command)
         self.ran.append(line)
         code, out = 0, ""
-        if line == "colima status":
+        if command[0] == "docker" and command[-1] == "info":  # does a Docker daemon answer?
             code = 0 if self.vm else 1
         elif line == "colima start":
             self.vm = True
@@ -106,11 +110,51 @@ class UpDown(unittest.TestCase):
         self.up(machine)
         self.assertFalse([line for line in machine.ran if "bootstrap" in line or line == "colima start"])
 
+    def test_up_with_a_docker_that_answers_never_calls_colima(self):
+        machine = Machine()
+        self.up(machine)
+        self.assertFalse([line for line in machine.ran if line.startswith("colima")])
+
+    def test_up_with_another_docker_than_colima_s_that_does_not_answer_says_so_and_starts_no_vm(self):
+        machine = Machine(vm=False)
+        with mock.patch.object(updown, "DOCKER", ("docker",)), self.assertRaisesRegex(SystemExit, "Docker does not answer"):
+            self.up(machine)
+        self.assertEqual(machine.ran, ["docker info"])
+
+    def test_the_docker_command_is_sage_docker_and_by_default_names_the_colima_context(self):
+        # Named by default: the default context has fallen back before (tests/test_incidents.py, 2026-10-20).
+        def command(env):
+            code = "import sys; sys.path.insert(0, 'make'); import updown, restore; print(updown.DOCKER, restore.DOCKER)"
+            return subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True,
+                                  check=True).stdout.strip()
+        colima = ("docker", "--context", "colima")
+        self.assertEqual(command({}), f"{colima} {colima}")
+        self.assertEqual(command({"SAGE_DOCKER": "docker"}), "('docker',) ('docker',)")
+
     def test_up_with_a_container_that_was_never_made_says_to_deploy_and_loads_no_job(self):
-        machine = Machine(missing={updown.SERVICES[1]})
+        machine = Machine(missing={updown.KERNEL})
         with self.assertRaisesRegex(SystemExit, "deploy"):
             self.up(machine)
         self.assertFalse([line for line in machine.ran if "launchctl" in line])
+
+    def test_up_without_song_research_and_its_search_says_so_and_brings_up_the_rest(self):
+        optional = set(updown.OPTIONAL)
+        self.assertEqual(optional, {name for name in updown.SERVICES if "stt" not in name})
+        machine, said = Machine(missing=optional), io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.up(machine)
+        for name in optional:
+            self.assertRegex(said.getvalue(), rf"(?m)^sage-up: {name} .*skipped")
+            self.assertFalse([line for line in machine.ran if "inspect" in line and name in line])  # no wait for it
+        self.assertEqual((machine.running, machine.loaded), (self.everything - optional, set(updown.JOBS)))
+
+    def test_up_without_the_kernel_or_the_speech_to_text_stops_and_loads_no_job(self):
+        for name in (updown.KERNEL, updown.SERVICES[-1]):
+            with self.subTest(name=name):
+                machine = Machine(missing={name})
+                with self.assertRaisesRegex(SystemExit, f"{name}.*deploy"):
+                    self.up(machine)
+                self.assertFalse([line for line in machine.ran if "launchctl" in line])
 
     def test_up_with_a_job_that_was_never_installed_says_which_and_how(self):
         (self.agents / "ai.sage.reachy-voice.plist").unlink()

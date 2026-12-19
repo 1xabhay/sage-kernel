@@ -20,7 +20,6 @@ that the gate's answer reaches the kernel as ``Sage-Addressed: 1`` and nothing e
 """
 
 import asyncio
-import base64
 import importlib.util
 import json
 import os
@@ -31,12 +30,12 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-import numpy as np
 import pytest
 from pipecat.frames.frames import InterruptionFrame, TranscriptionFrame, TTSTextFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.tests.utils import SleepFrame, run_test
 from pipecat.transports.base_transport import TransportParams
+from rig import speaks
 from sage_device.kernel import KernelClient, Session
 
 from reachy_sage_voice import clause
@@ -46,14 +45,12 @@ from reachy_sage_voice.manifest import EMOTIONS, manifest
 from reachy_sage_voice.pipeline import report_presence
 from reachy_sage_voice.sage import UNSURE_CLIP, BotSpeech, Playback, SageProcessor
 from reachy_sage_voice.transport import ReachyOutputTransport
-from reachy_sage_voice.tts import RATE, KokoroTTSService
+from reachy_sage_voice.tts import KokoroTTSService
 
 pytestmark = pytest.mark.integration
 
 APP = Path(__file__).resolve().parents[2]
 KERNEL_DIR = Path(os.environ.get("SAGE_KERNEL_DIR", APP.parents[3]))
-WORD_S = 0.1  # how long the fake TTS takes to say each word
-FRAME_S = 0.08  # Pocket's frame: the live server sends one line for each
 
 
 def _conformance():
@@ -151,24 +148,6 @@ class Rig:
         return self.provider.requests[index]["messages"]
 
 
-def _captioned(fake):
-    """Answer as the live TTS streams captioned speech (services/tts/app.py).
-
-    One NDJSON line per audio frame, the words on the first line and none after. Every word is
-    WORD_S long.
-    """
-    text = fake.requests[-1]["body"]["input"]
-    said = text.split()
-    audio = np.ones(int(RATE * WORD_S * len(said)), dtype=np.int16) * 1000
-    stamps = [{"word": w, "start_time": i * WORD_S, "end_time": (i + 1) * WORD_S}
-              for i, w in enumerate(said)]
-    size = int(RATE * FRAME_S)
-    lines = [{"audio": base64.b64encode(audio[at:at + size].tobytes()).decode(),
-              "audio_format": "audio/pcm", "timestamps": [] if at else stamps}
-             for at in range(0, len(audio), size)]
-    return 200, "".join(json.dumps(line) + "\n" for line in lines).encode()
-
-
 @pytest.fixture
 def rig(request, http_server):
     """Start the kernel and the fake TTS, with the voice to run between them.
@@ -177,7 +156,7 @@ def rig(request, http_server):
     ``{fake}`` in a value is the fake server's base URL (the TTS's, and the hosted model's).
     """
     conformance = _conformance()
-    http_server.script("POST", "/dev/captioned_speech", _captioned)
+    speaks(http_server)
     marker = request.node.get_closest_marker("kernel_env")
     provider = conformance.Provider()
     with tempfile.TemporaryDirectory() as state:

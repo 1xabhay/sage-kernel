@@ -5,7 +5,6 @@ import re
 import sys
 from pathlib import Path
 
-import pytest
 import reachy_mini.daemon.app.main
 from reachy_mini.utils.discovery import MdnsServiceRegistration
 
@@ -63,9 +62,6 @@ def test_the_sim_daemon_listens_on_loopback_only_and_never_registers_on_mdns(mon
     assert MdnsServiceRegistration.register(object()) is None  # a registration that does nothing
 
 
-@pytest.mark.xfail(
-    strict=True, reason="the sim pins reachy-mini 1.10.0, the voice app 1.14.0: bump the sim"
-)
 def test_the_sim_runs_the_sdk_version_the_voice_app_pins():
     """The limits measured here speak for the live body only on the daemon it runs."""
 

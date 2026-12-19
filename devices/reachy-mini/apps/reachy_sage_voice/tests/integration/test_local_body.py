@@ -7,13 +7,16 @@ segment with HEARD, so the test pins the path and not what a speech model hears.
 """
 
 import asyncio
+import contextlib
 import wave
 
+import numpy as np
 import pytest
 from rig import transcribes
 from test_voice_kernel import APP, rig, wait_for  # noqa: F401 (a fixture)
 
 from reachy_sage_voice import local
+from reachy_sage_voice.transport import to_pcm16
 
 pytestmark = pytest.mark.integration
 
@@ -21,12 +24,17 @@ CLIP = APP / "services/stt/fixtures/good-morning-little-robot.wav"
 HEARD = "Is the tea ready yet?"
 
 
+def settings(rig, device="mock"):  # noqa: F811
+    """Return the body's settings: the rig's kernel as ``device``, the fake STT and TTS."""
+    return {"SAGE_VOICE_KERNEL_URL": f"http://127.0.0.1:{rig.process.device_port}",
+            "SAGE_VOICE_KERNEL_TOKEN": rig.conformance.TOKENS[device],
+            "SAGE_VOICE_STT_URL": rig.tts.url, "SAGE_VOICE_TTS_URL": rig.tts.url}
+
+
 def test_a_clip_in_is_one_turn_heard_as_speech_and_a_spoken_reply_out(rig, tmp_path):  # noqa: F811
     transcribes(rig.tts, HEARD)
     out = tmp_path / "reply.wav"
-    env = {"SAGE_VOICE_KERNEL_URL": f"http://127.0.0.1:{rig.process.device_port}",
-           "SAGE_VOICE_KERNEL_TOKEN": rig.conformance.TOKENS["mock"],
-           "SAGE_VOICE_STT_URL": rig.tts.url, "SAGE_VOICE_TTS_URL": rig.tts.url}
+    env = settings(rig)
 
     def said():
         return [r for r in rig.journal("result") if r["status"] == "done"]
@@ -47,3 +55,27 @@ def test_a_clip_in_is_one_turn_heard_as_speech_and_a_spoken_reply_out(rig, tmp_p
     assert result["status"] == "done"
     with wave.open(str(out)) as w:
         assert w.getnframes() / w.getframerate() > 0.5
+
+
+def test_room_noise_with_no_voice_in_it_is_never_sent_to_be_transcribed_or_answered(rig, tmp_path):  # noqa: F811
+    transcribes(rig.tts, HEARD)  # anything sent to the STT would become a line, and a reply
+    noise, out = tmp_path / "noise.wav", tmp_path / "reply.wav"
+    hiss = np.random.default_rng(0).normal(0, 0.01, 5 * local.IN_RATE).astype(np.float32)
+    with wave.open(str(noise), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(local.IN_RATE)
+        w.writeframes(to_pcm16(hiss))
+    media = local.FileMedia([noise], out)
+
+    async def go():
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(local.talk(media, settings(rig)), media.seconds + 3)
+
+    asyncio.run(go())
+    assert media._given >= len(hiss)  # the body was running, and heard all of it
+    assert [r["path"] for r in rig.tts.requests if r["method"] == "POST"] == []  # no STT, no TTS
+    assert rig.journal("submitted", "reply") == []
+    if out.exists():
+        with wave.open(str(out)) as w:
+            assert w.getnframes() == 0

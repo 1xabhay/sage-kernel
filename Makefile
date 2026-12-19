@@ -30,7 +30,7 @@ export SAGE_DOCKER
 DEPLOY_LOG ?= $(HOME)/Library/Logs/reachy-sage/DEPLOYS.log
 # Every project in the monorepo.
 PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
-.PHONY: conformance-device help hooks deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
+.PHONY: conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
   conformance eval source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
   prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill
 
@@ -202,6 +202,13 @@ sage-up:
 sage-down:
 	$(MAIN_ONLY)
 	$(PYTHON) make/updown.py down
+
+# From a fresh clone to a talking robot: the checks, both settings files with one new token, then every
+# deploy in order and sage-up (make/install.py). A second run keeps the settings and deploys again.
+install:
+	$(MAIN_ONLY)
+	@[ -n "$(ROBOT)" ] || { echo "usage: make install ROBOT=<the robot's host name or address>, such as reachy-mini.local" >&2; exit 1; }
+	$(PYTHON) make/install.py "$(ROBOT)"
 
 # A throwaway native kernel: free port, temp state, the conformance suite's fake model.
 run:

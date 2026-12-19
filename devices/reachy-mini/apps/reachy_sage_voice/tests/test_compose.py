@@ -231,8 +231,9 @@ def test_an_installs_deploy_runs_no_tests_says_so_and_still_checks_health(tmp_pa
     log = tmp_path / "Library/Logs/reachy-sage/DEPLOYS.log"
     env.update(PATH=f"{bin}:{env['PATH']}", HOME=str(tmp_path), UP_OK="1",
                FAKE_LOG=str(tmp_path / "docker.log"))
-    done = subprocess.run(["make", "-s", "deploy", "SHA=HEAD", "SAGE_INSTALL=1", f"DEPLOY_LOG={log}"],
-                          cwd=COMPOSE.parent, env=env, capture_output=True, text=True, timeout=120)
+    done = subprocess.run(["make", "-s", "deploy", "SHA=HEAD", "SAGE_INSTALL=1",
+                           f"DEPLOY_LOG={log}"], cwd=COMPOSE.parent, env=env,
+                          capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     sha = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=COMPOSE.parent,
                          capture_output=True, text=True, check=True).stdout.strip()

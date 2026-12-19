@@ -390,7 +390,8 @@ def test_an_installs_pocket_on_runs_no_tests_says_so_and_still_waits_for_the_tts
     assert ran[at(ran, "launchctl bootstrap") + 1].startswith("curl ")  # it still waits for health
     (line,) = deploys(tmp_path)
     stamp = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
-    assert re.fullmatch(rf"{stamp} deploy {head(tmp_path)} tts tests skipped \(SAGE_INSTALL\)", line)
+    skipped = r"tts tests skipped \(SAGE_INSTALL\)"
+    assert re.fullmatch(f"{stamp} deploy {head(tmp_path)} {skipped}", line)
 
 
 def test_an_installs_pocket_on_still_brings_back_the_agent_that_ran_before(tmp_path, monkeypatch):

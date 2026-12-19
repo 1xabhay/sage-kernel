@@ -97,6 +97,7 @@ sys.exit(status.main(motion=Path(os.devnull)))' || die "make status: something i
 		n=$((n + 1)) && [ "$n" -le 30 ] || die "$LABEL did not unload"
 		sleep 1
 	done
+	launchctl enable "gui/$uid/$LABEL"  # make sage-down disables the job, and launchd loads no disabled one
 	launchctl bootstrap "gui/$uid" "$PLIST"
 	launchctl kickstart -k "gui/$uid/$LABEL"
 

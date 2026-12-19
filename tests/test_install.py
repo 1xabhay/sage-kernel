@@ -219,6 +219,7 @@ class Install(unittest.TestCase):
         self.install(Mac(), robot="")
         voice = self.read(self.settings)
         self.assertEqual(list(self.devices()), ["mac"])  # a fresh install: no robot's token
+        self.assertNotIn("replace-with", (self.root / ".env").read_text())
         token = self.devices()["mac"]
         self.assertGreaterEqual(len(token), 32)
         self.assertNotIn("replace", token)
@@ -255,6 +256,24 @@ class Install(unittest.TestCase):
         self.install(Mac(), robot="")
         self.assertEqual(self.read(self.root / ".env")["SAGE_DEVICES"], "mac=" + "m" * 40)
         self.assertEqual(self.read(self.settings)["SAGE_VOICE_LOCAL_TOKEN"], "m" * 40)
+
+    def test_with_no_robot_a_placeholder_never_stays_in_the_kernel_s_devices(self):
+        # The placeholder is in .env.example, so public: the kernel would take it as a device's token.
+        placeholder = "reachy=replace-with-a-32-plus-character-token"
+        for had, kept in ((f"{placeholder},lamp={'l' * 40}", {"lamp": "l" * 40}),
+                          (f"mac={'m' * 40},{placeholder}", {"mac": "m" * 40}),
+                          (placeholder, {})):
+            with self.subTest(had=had):
+                (self.root / ".env").write_text(f"SAGE_DEVICES={had}\nSAGE_TZ=Asia/Tokyo\n")
+                self.install(Mac(), robot="")
+                devices = self.devices()
+                self.assertNotIn("replace-with", (self.root / ".env").read_text())
+                self.assertEqual({name: devices[name] for name in kept}, kept)
+                self.assertEqual(set(devices), {*kept, "mac"})
+                self.assertGreaterEqual(len(devices["mac"]), 32)
+                self.assertEqual(self.read(self.root / ".env")["SAGE_TZ"], "Asia/Tokyo")
+                self.assertEqual(stat.S_IMODE((self.root / ".env").stat().st_mode), 0o600)
+                self.settings.unlink()  # the next case is another Mac
 
     def test_with_no_robot_it_ends_with_the_command_to_type_next_and_opens_no_microphone(self):
         mac = Mac()

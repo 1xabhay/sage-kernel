@@ -24,8 +24,10 @@ import threading
 from contextlib import asynccontextmanager
 
 import align
+import anyio
 import numpy as np
 from fastapi import FastAPI, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -45,6 +47,30 @@ _model = None
 _tap = None
 # The tap is on the one shared model, so one generation at a time, captioned or plain.
 _generating = threading.Lock()
+# ponytail: how long a reply waits for the one before it to end, a guess: a reply's making takes
+# about a quarter of its playing, so a wait this long means the lock leaked, not a long reply.
+BUSY_S = 30
+
+
+class Stream(StreamingResponse):
+    """A streamed reply whose generator is closed as the response ends, however it ends.
+
+    Starlette leaves the generator of a listener that hung up to the garbage collector, which in a
+    quiet process comes hours later: on 2026-12-14 the generation's lock stayed held that long.
+    """
+
+    def __init__(self, parts, media_type):
+        """Keep the generator, to close it."""
+        super().__init__(parts, media_type=media_type)
+        self.parts = parts
+
+    async def __call__(self, scope, receive, send):
+        """Send the reply, then close its generator: the lock it holds is free again."""
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):  # a hung-up listener cancels this task
+                await run_in_threadpool(self.parts.close)
 
 
 class Tap:
@@ -178,7 +204,10 @@ def frames(text, voice):
     slower). A lock per tap, and a model per lock, if two voices ever speak at once.
     """
     stop = threading.Event()
-    with _generating:
+    if not _generating.acquire(timeout=BUSY_S):
+        log.error("busy: the reply before did not end in %s s, so this one is not said", BUSY_S)
+        raise RuntimeError("the reply before did not end")
+    try:
         _tap.start()
         stream = _model.generate_audio_stream(state(voice), text, stop=stop)
         try:
@@ -189,6 +218,8 @@ def frames(text, voice):
             stop.set()
             for _ in stream:  # Pocket's own threads end here, before the next generation's rows
                 pass
+    finally:
+        _generating.release()
 
 
 def token_words(words):
@@ -238,7 +269,7 @@ def words_spoken(sentence, seconds, offset):
 @app.post("/v1/audio/speech")
 def speech(req: Speech):
     validated(req)
-    return StreamingResponse((pcm16(f) for f in frames(req.input, req.voice)), media_type="audio/pcm")
+    return Stream((pcm16(f) for f in frames(req.input, req.voice)), media_type="audio/pcm")
 
 
 @app.post("/dev/captioned_speech")
@@ -299,7 +330,7 @@ def captioned_speech(req: CaptionedSpeech):
                            "timestamps": stamps}) + "\n"
 
     if req.stream:
-        return StreamingResponse((line(a, t) for a, t in chunks(streamed)), media_type="application/x-ndjson")
+        return Stream((line(a, t) for a, t in chunks(streamed)), media_type="application/x-ndjson")
     done = list(chunks(whole))
     return Response(line(b"".join(a for a, _ in done), [w for _, t in done for w in t]), media_type="application/json")
 

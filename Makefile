@@ -22,10 +22,15 @@ TEST := SAGE_TAG=$(TEST_TAG) docker compose -p sage-kernel-test-$(LANE) -f compo
 # stop another run in this lane; a network still in use stays, and the last run out removes it.
 TEST_RUN = trap 'docker network rm -f sage-kernel-test-$(LANE)_default > /dev/null' EXIT; $(TEST) run --rm
 LIVE := sage-kernel-kernel-1
+# The Docker command that reaches the live journal (make backup, sage-up, sage-down, restore). By default the
+# colima context by name: the default context has fallen back before (2026-10-20). A machine with another
+# Docker sets SAGE_DOCKER=docker, in the environment or in the checkout's .env, where launchd's jobs find it too.
+SAGE_DOCKER ?= $(or $(shell sed -n 's/^SAGE_DOCKER=//p' .env 2>/dev/null),docker --context colima)
+export SAGE_DOCKER
 DEPLOY_LOG ?= $(HOME)/Library/Logs/reachy-sage/DEPLOYS.log
 # Every project in the monorepo.
 PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
-.PHONY: conformance-device help hooks deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
+.PHONY: conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
   conformance eval source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
   prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill
 
@@ -99,9 +104,14 @@ down:
 
 # A consistent, read-only copy of the live journal (sqlite's serialize over a mode=ro connection, inside the
 # running container), mode 600, integrity-checked. Safe at any time: it never writes to the container.
+# A first install has no journal volume yet: there is nothing to back up, and make up goes on. A volume with
+# no running kernel to read it is still a failure.
 backup:
-	@umask 077 && mkdir -p .backups && f=.backups/journal-$$(date -u +%Y%m%dT%H%M%SZ).sqlite3 \
-	  && docker --context colima exec $(LIVE) python3 -c "import sqlite3, sys; sys.stdout.buffer.write(sqlite3.connect(\
+	@volumes=$$($(SAGE_DOCKER) volume ls -q) || { echo "make $@: Docker does not answer" >&2; exit 1; }; \
+	  echo "$$volumes" | grep -qx sage-kernel_kernel-data \
+	  || { echo "make $@: no journal volume yet (a first install): nothing to back up"; exit 0; }; \
+	  umask 077 && mkdir -p .backups && f=.backups/journal-$$(date -u +%Y%m%dT%H%M%SZ).sqlite3 \
+	  && $(SAGE_DOCKER) exec $(LIVE) python3 -c "import sqlite3, sys; sys.stdout.buffer.write(sqlite3.connect(\
 	  'file:/data/kernel.sqlite3?mode=ro', uri=True).serialize())" > $$f && [ -s $$f ] \
 	  && [ "$$($(PYTHON) -c "import sqlite3, sys; print(sqlite3.connect(f'file:{sys.argv[1]}?immutable=1', \
 	  uri=True).execute('pragma integrity_check').fetchone()[0])" $$f)" = ok ] && echo "backup: $$f" \
@@ -193,6 +203,14 @@ sage-down:
 	$(MAIN_ONLY)
 	$(PYTHON) make/updown.py down
 
+# From a fresh clone to a talking robot: the checks, both settings files with one new token, then every
+# deploy in order and sage-up (make/install.py). A second run keeps the settings and deploys again.
+install:
+	$(MAIN_ONLY)
+	@[ -n "$(ROBOT)" ] || { echo "usage: make install ROBOT=<the robot's host name or address>, such as reachy-mini.local" >&2; exit 1; }
+	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "make install: $(PYTHON) is older than 3.11. Install with: brew install python" >&2; exit 1; }
+	$(PYTHON) make/install.py "$(ROBOT)"
+
 # A throwaway native kernel: free port, temp state, the conformance suite's fake model.
 run:
 	$(PYTHON) make/run.py run
@@ -231,7 +249,7 @@ eval: test-image
 # Source-tree checks on the host (sealed containers, ignore files, hooks, no machine names, the core's
 # imports); they need the checkout, so they skip inside the image.
 source:
-	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore $(if $(wildcard tests/test_docs.py),tests.test_docs)
+	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_bootstrap tests.test_incidents $(if $(wildcard tests/test_docs.py),tests.test_docs)
 	$(MAKE) conformance-device
 
 # A body against this kernel: the text body, or SAGE_DEVICE_CMD="<command>" for another (conformance/test_device.py).

@@ -74,6 +74,10 @@ and every protocol change is listed under **Protocol**.
   doubles the wait, replacing "never twice unanswered".
 - `evals/companion.py` scores the conversation design on a journal's lines: as recorded, the recorded answers through this kernel
   (no model), and, with `--model`, answered again.
+- The speech persona fits any body: it opens "You are Sage, a friend talking aloud with the person" (main said
+  "a small robot friend talking with the person in front of you", the redesign "a small robot companion at home
+  with the person talking to you"). A body's own `body` text says what it is. The rest of the persona is the
+  companion's, above, for every speaking body, the Reachy voice included: it has no persona of its own any more.
 - The voice's local text to speech times each streamed word by Pocket TTS's own attention to its
   text instead of the word's share of a guessed sentence length: a word goes out with the 80 ms
   frame it starts in (starts within 160 ms of the recogniser's for 85% of words, against 30%;
@@ -127,6 +131,13 @@ and every protocol change is listed under **Protocol**.
   `confidence` only an unfinished or repeating line is; an exact repeat where no words are needed
   is delivered as its tool effects alone, with no reply; a turn with no reply is not kept in the
   model's context; `SAGE_NUDGE_GAP_S` defaults to 1200 and doubles per unanswered nudge.
+- v1.3, same utterance (§3, §7): when two devices submit the same spoken line (`input.medium: speech`)
+  within 5 seconds, the kernel answers the first and refuses the second with the new error
+  `409 duplicate`. The texts are compared in lower case without punctuation, by `difflib.SequenceMatcher`
+  ratio at 0.8 or more. A typed line, a line with no `input` and a device's own repeat are unaffected.
+  Still protocol `1`; a lone device sees no change, and a body built on `sage_device` needs none (its
+  `Session.start` already returns "refused"). Before, two bodies in one room each answered the sentence.
+  The checkpoint's turns gain `said` and `said_at`; earlier checkpoints read as before.
 
 ## [0.3.0] - 2026-11-23
 

@@ -27,10 +27,11 @@ test-models:
 test-research:
 	uv run python -m unittest discover -s research -t research
 
-# The word alignment is numpy alone, and the timings' tests fake the model (test-models' discover of
+# The word alignment is numpy alone, and the timings' and the hung-up listener's tests fake the model
+# (test_disconnect on a real server, on a free local port; test-models' discover of
 # tts runs both again: harmless).
 test-align:
-	cd tts && uv run python -m unittest test_align test_timings
+	cd tts && uv run python -m unittest test_align test_timings test_disconnect
 
 # Each image installs only its own group, with hashes.
 lock:
@@ -133,7 +134,8 @@ native-stt:
 native-tts:
 	cd tts && PORT=8792 uv run python app.py
 
-# Pocket TTS natively on the TTS port, the Docker TTS stopped; pocket-off undoes it. Measured
+# Pocket TTS natively on the TTS port, the Docker TTS stopped; pocket-off stops it, and starts no
+# other: the robot has no voice until the next pocket-on. Measured
 # 2026-11-05 with 2 of the VM's 4 CPUs busy: native real-time factor 0.28, no underruns; Colima 0.62,
 # gaps up to 325 ms (those located were in a reply's first frames), and 0.8 GB of a 4 GB VM.
 # It runs as a LaunchAgent (pocket.plist.in): launchd restarts it after a crash and at login.
@@ -163,11 +165,11 @@ pocket-plist:
 pocket-on:
 	@sh pocket.sh
 
-# The plist goes too, or the next login starts azelma again over the Docker TTS's port.
+# The plist goes too, or the next login starts azelma again. Nothing else is started: this Mac has
+# no Docker TTS container any more (make up builds one from the working tree).
 pocket-off:
 	-launchctl bootout $(POCKET_AGENT) 2>/dev/null
 	rm -f "$(POCKET_PLIST)"
 	-test -f $(POCKET_PID) && kill "$$(cat $(POCKET_PID))" && rm $(POCKET_PID)  # one started before launchd
 	while curl -sf -m 2 http://127.0.0.1:$(POCKET_PORT)/health >/dev/null; do sleep 1; done
-	$(COLIMA) start reachy-sage-voice-tts-1
-	until curl -sf -m 2 http://127.0.0.1:$(POCKET_PORT)/health | grep -q true; do sleep 1; done
+	@echo "pocket-off: the TTS is off, and the robot has no voice until make pocket-on"

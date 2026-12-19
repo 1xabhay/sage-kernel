@@ -6,12 +6,23 @@ test:
 integration:
 	uv run pytest -q -m integration tests/integration
 
+# The kernel's device conformance suite (conformance/test_device.py) against the body with no
+# robot, heard and spoken for by tests/device_cmd.py. CPU only, no speech model.
+conformance:
+	SAGE_DEVICE_CMD="uv run --project $(CURDIR) python $(CURDIR)/tests/device_cmd.py" \
+	  uv run pytest -q $(ROOT)/conformance/test_device.py
+
 # The voice on the robot. Reads the environment and .env: see README.md, "Settings".
 # On a Mac, caffeinate keeps it awake while it runs: idle sleep drops the robot link. No flag holds
 # a closed lid on battery (live 2026-10-28: "Clamshell Sleep"), and -s holds only on AC.
 export SAGE_VOICE_BUILD ?= $(shell git rev-parse --short HEAD 2>/dev/null)
 run:
 	$(if $(shell command -v caffeinate 2>/dev/null),caffeinate -i -s) uv run python -m reachy_sage_voice
+
+# The voice with no robot (README, "With no robot"): this Mac's default microphone and speaker,
+# until Ctrl-C. With files instead: make talk IN=a.wav OUT=reply.wav.
+talk:
+	uv run python -m reachy_sage_voice.local $(if $(IN),--in $(IN) --out $(OUT))
 
 # A scripted showcase for filming (demo/scripted.py): the real robot, voice and kernel on a throwaway
 # journal, with a scripted model. Stops the live voice while it runs and starts it again on Ctrl-C.

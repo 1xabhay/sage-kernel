@@ -15,8 +15,8 @@ x-sealed: &sealed
     - no-new-privileges:true
   cap_drop:
     - ALL
-  # ponytail: all 4 of Colima's CPUs each; a turn uses STT then TTS, rarely both at once.
-  cpus: 4
+  # No cpus limit: each may use every CPU the VM has (4 on the Mac this was measured on), and Docker refuses
+  # a limit above the VM's, which is 2 on a new Colima. A turn uses STT then TTS, rarely both at once.
 
 services:
   stt:

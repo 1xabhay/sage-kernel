@@ -1,7 +1,7 @@
 """``make status``: is everything the voice needs up? One line each, with why.
 
     robot     the daemon at REACHY_MINI_HOST:8000: running, backend ready
-    beam      the mic chip's ASR beam routed to the right channel (chip.py)
+    beam      the mic chip's ASR beam routed to the right channel (chip.py); optional
     kernel    SAGE_VOICE_KERNEL_URL /v1/health with SAGE_VOICE_KERNEL_TOKEN (v1.1): its protocol
               and features; else, as for a v1 kernel or no token, any HTTP answer at the root
     stt       SAGE_VOICE_STT_URL /health: ready, and whether a voiceprint is enrolled
@@ -13,9 +13,11 @@
               long each has been so; a stale heartbeat says the voice is not running
 
 Unset service URLs mean this machine's usual ports. Exits 1 if a required one is down;
-research, ollama and the face are optional, and down they are a warning (``warn``).
+research, ollama, the face and the beam are optional, and down they are a warning (``warn``).
 Stdlib only, so it answers even when the app's environment is broken.
 """
+
+from __future__ import annotations  # a stock Mac's python3 is 3.9
 
 import json
 import os
@@ -39,8 +41,9 @@ MOTION_FILE = Path(tempfile.gettempdir()) / "reachy-sage-voice-motion.json"
 #: A heartbeat older than this is a voice that stopped (or hung).
 STALE_S = 10.0
 #: Down here is a warning, not a failure: the voice talks without them (songs, a loaded model,
-#: and the face, which is off with tracking and watch off and unseen with nobody in view).
-OPTIONAL = frozenset({"research", "ollama", "voice.face"})
+#: the face, which is off with tracking and watch off and unseen with nobody in view, and the
+#: beam, which needs an SSH key on the robot: without it the voice hears the factory routing).
+OPTIONAL = frozenset({"research", "ollama", "voice.face", "beam", "voice.beam"})
 
 
 def _state(name: str, up: bool) -> str:
@@ -110,7 +113,8 @@ def _beam(answer: dict) -> tuple[bool, str]:
     """The ASR beam on the right channel (7,3), for recordings and STT: make -C robot beam-on."""
     if answer["values"] == [7, 3]:
         return True, "mic beam: ASR on R"
-    return False, f"mic beam: not routed (R {answer['values']}; make -C robot beam-on)"
+    return False, (f"mic beam: not routed (R {answer['values']}), the factory routing is heard; "
+                   "optional: make -C robot beam-on, after ssh-copy-id pollen@<the robot>")
 
 
 def _ready(answer: dict) -> tuple[bool, str]:

@@ -67,3 +67,14 @@ def test_the_services_commit_gate_loads_no_speech_model():
     assert "-s stt" not in dry_run("test") and "-s tts" not in dry_run("test")
     assert "-s stt" in dry_run("test-models") and "-s tts" in dry_run("test-models")
     assert "test_align" in dry_run("test")  # the word alignment is numpy alone
+
+
+@pytest.mark.parametrize("args, ends", [
+    ([], "-m reachy_sage_voice.local"),  # the Mac's microphone and speaker
+    (["IN=a.wav", "OUT=reply.wav"], "-m reachy_sage_voice.local --in a.wav --out reply.wav")])
+def test_talk_is_the_body_with_no_robot_on_devices_or_on_files(args, ends):
+    ran = subprocess.run(["make", "-n", "talk", *args], cwd=APP, capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    # Under `make test`, make also prints the directory it enters and leaves.
+    (recipe,) = [line.strip() for line in ran.stdout.splitlines() if not line.startswith("make")]
+    assert recipe.startswith("uv run python") and recipe.endswith(ends)

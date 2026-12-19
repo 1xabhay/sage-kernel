@@ -17,6 +17,8 @@ research, ollama and the face are optional, and down they are a warning (``warn`
 Stdlib only, so it answers even when the app's environment is broken.
 """
 
+from __future__ import annotations  # a stock Mac's python3 is 3.9
+
 import json
 import os
 import sys

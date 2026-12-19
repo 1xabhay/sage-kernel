@@ -577,7 +577,9 @@ def test_deploy_is_not_refused_for_what_the_voice_it_replaces_says_of_itself(tmp
 case "$1" in
   sync) mkdir -p .venv/bin && printf '#!/bin/sh\\nexec "%s" "$@"\\n' "{sys.executable}" \\
     > .venv/bin/python && chmod +x .venv/bin/python ;;
-  run) echo "1 passed" ;;
+  run) case "$*" in
+    *sources.py*) for last; do :; done; exec "{sys.executable}" -I deploy/sources.py "$last" ;;
+    *) echo "1 passed" ;; esac ;;
 esac
 """)
     (tools / "pgrep").write_text("#!/bin/sh\necho 1\n")
@@ -743,5 +745,5 @@ def test_with_no_git_checkout_the_tests_that_need_one_skip_and_the_rest_pass():
         cwd=APP, env={**os.environ, "GIT_CEILING_DIRECTORIES": top}, capture_output=True,
         text=True, timeout=240)
     assert done.returncode == 0, done.stdout[-3000:]
-    # The ten here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
-    assert f"{13 + (sys.platform != 'darwin')} skipped" in done.stdout
+    # The eleven here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
+    assert f"{14 + (sys.platform != 'darwin')} skipped" in done.stdout

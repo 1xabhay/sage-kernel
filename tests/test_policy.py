@@ -871,11 +871,21 @@ class Persona(unittest.TestCase):
     def test_the_persona_engages_briefly_and_keeps_the_rules_that_matter(self):
         """Live run 5b: hollow replies ("Thank you.", "I'm here."), no question back, the person's name lost."""
         persona = policy.PERSONA.lower()
-        for needle in ("sage", "robot", "answer what", "ask", "their name", "brief",
+        for needle in ("sage", "aloud", "answer what", "ask", "their name", "brief",
                        "never claim a sense your body lacks", "never say labels, tool names or emoji aloud"):
             self.assertIn(needle, persona)
         for primer in ("curious", "show feelings", "lives in", "silence is fine"):
             self.assertNotIn(primer, persona)
+
+    def test_a_speech_body_with_no_moves_is_told_what_it_is_by_its_manifest_alone(self):
+        """A Mac's microphone and speaker, or glasses: no robot, and nobody "in front of" it."""
+        body = "A Mac computer: its microphone and speaker. No camera, nothing that moves."
+        declared = {"senses": ("speech",), "tools": (), "body": body}
+        system = policy.compile_prompt(asked(source="mac"), "mac", declared).system
+        self.assertTrue(system.startswith("You are Sage, a friend talking aloud with the person;"))
+        self.assertIn(body, system)
+        for wording in ("robot", "in front of you"):
+            self.assertNotIn(wording, system.lower())
 
 
 class Events(unittest.TestCase):

@@ -95,7 +95,7 @@ class CharacterFile(unittest.TestCase):
         shown = python("-c", SHOW)
         self.assertEqual(shown.returncode, 0, shown.stderr)
         got = json.loads(shown.stdout)
-        self.assertTrue(got["system"].startswith("You are Sage, a small robot friend"))
+        self.assertTrue(got["system"].startswith("You are Sage, a friend talking aloud with the person;"))
         self.assertEqual((got["named"], got["old_name"]), (True, False))
 
     def test_a_file_missing_a_key_stops_the_start_and_names_it(self):

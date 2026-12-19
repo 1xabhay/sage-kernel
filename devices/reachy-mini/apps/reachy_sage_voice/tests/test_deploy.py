@@ -454,7 +454,8 @@ def test_pocket_on_runs_after_sage_down_turned_the_job_off(tmp_path, monkeypatch
     done, ran = pocket(tmp_path, monkeypatch)
     assert done.returncode == 0, done.stderr
     assert loaded(tmp_path) == f"{exported(tmp_path)}/tts"
-    assert at(ran, f"launchctl enable gui/{os.getuid()}/{POCKET_LABEL}") < at(ran, "launchctl bootstrap")
+    enabled = at(ran, f"launchctl enable gui/{os.getuid()}/{POCKET_LABEL}")
+    assert enabled < at(ran, "launchctl bootstrap")
 
 
 def test_pocket_off_unloads_an_exports_agent_and_starts_no_docker_tts(tmp_path, monkeypatch):
@@ -592,14 +593,14 @@ esac
     now = time.time()
     (tmp_path / "reachy-sage-voice-motion.json").write_text(json.dumps({
         "pid": os.getpid(), "at": now,
-        "layers": {"tts": {"layer": "voice.tts", "ok": False, "detail": "no answer", "since": now}}}))
+        "layers": {"tts": {"layer": "voice.tts", "ok": False, "detail": "down", "since": now}}}))
     (tmp_path / "env").touch()
     try:
         done = make(app, tmp_path, "deploy", f"ENV_FILE={tmp_path}/env", "LABEL=ai.sage.test-voice",
                     "REACHY_MINI_HOST=robot.invalid")
     finally:
         services.shutdown()
-    assert re.search(r"(?m)^tts +up ", done.stdout), done.stdout + done.stderr  # the service is asked
+    assert re.search(r"(?m)^tts +up ", done.stdout), done.stdout + done.stderr  # still asked
     assert "something is down" not in done.stderr
     assert "already runs outside launchd" in done.stderr  # past the status check; nothing loaded
     assert not (tmp_path / "Library/LaunchAgents").exists()

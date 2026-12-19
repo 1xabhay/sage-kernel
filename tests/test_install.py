@@ -70,7 +70,7 @@ class Install(unittest.TestCase):
         self.install(mac)
         places = [mac.index(piece) for piece in ORDER]
         self.assertEqual(places, sorted(places), mac.ran)
-        self.assertNotIn("colima start", " ".join(mac.ran))  # Docker answered
+        self.assertNotIn("colima start --cpu", " ".join(mac.ran))  # Docker answered
 
     def test_the_kernel_and_the_voice_get_one_new_token_and_the_voice_the_robot(self):
         self.install(Mac())

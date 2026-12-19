@@ -29,7 +29,7 @@ when the backend is stopped. Start it from the robot dashboard
 (`http://reachy-mini.local:8000`) or:
 
 ```sh
-curl -X POST http://reachy-mini.local:8000/api/daemon/start
+curl -X POST 'http://reachy-mini.local:8000/api/daemon/start?wake_up=false'
 ```
 
 Starting the backend energises the motors and the head will hold position.

@@ -124,6 +124,16 @@ class Install(unittest.TestCase):
         self.assertEqual(len(mac.ran), 1)
         self.assertFalse((self.root / ".env").exists())
 
+    def test_a_mac_without_docker_compose_stops_before_anything_is_downloaded_or_written(self):
+        mac = Mac(fails=("compose version",))
+        with self.assertRaises(SystemExit) as stop:
+            self.install(mac)
+        self.assertIn("brew install docker-compose", str(stop.exception))
+        self.assertIn("cliPluginsExtraDirs", str(stop.exception))  # Homebrew's caveat: Docker does not find it otherwise
+        self.assertEqual(len(mac.ran), 2, mac.ran)  # the robot's status and this check: no VM, no pull
+        self.assertFalse((self.root / ".env").exists())
+        self.assertFalse(self.settings.exists())
+
     def test_docker_that_does_not_answer_is_started_with_colima_big_enough_for_the_services(self):
         mac = Mac(fails=("colima info",))
         self.install(mac)

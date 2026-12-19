@@ -1,6 +1,7 @@
 """Supervision (LAYERS.md §1a row 8): reconnect pacing and the mic beam after a reboot."""
 
 import logging
+import subprocess
 import urllib.error
 
 from test_chip import BEFORE, ROBOT, fake
@@ -35,6 +36,21 @@ def test_a_chip_that_cannot_be_read_is_logged_not_raised(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
         supervise.beam(ROBOT, get, write, tmp_path / "before.json")
     assert "no route to host" in caplog.text
+
+
+def test_a_robot_without_the_ssh_key_keeps_its_routing_and_the_voice_is_told_how(tmp_path, caplog):
+    # A stranger's robot has no key of this Mac's: every write fails, the put-back too. That
+    # raised out of beam() and stopped the voice at its first connect.
+    state, _, get, _ = fake()
+
+    def write(robot, name, values):
+        raise subprocess.CalledProcessError(255, ["ssh", robot])
+
+    with caplog.at_level(logging.WARNING):
+        supervise.beam(ROBOT, get, write, tmp_path / "before.json")
+    assert state == BEFORE
+    assert f"ssh-copy-id {ROBOT}" in caplog.text
+    assert not supervise.health.TABLE["voice.beam"].ok
 
 
 def test_the_wait_stays_at_the_cap_however_long_the_robot_is_gone():

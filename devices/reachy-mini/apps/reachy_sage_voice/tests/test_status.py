@@ -74,11 +74,14 @@ def test_a_daemon_whose_backend_is_not_ready_is_down():
     assert lines["robot"].split()[1] == "down" and "backend not ready" in lines["robot"]
 
 
-def test_a_mic_whose_asr_beam_is_not_routed_is_down():
-    # Recordings and STT need the ASR beam on R: make -C robot beam-on.
+def test_a_mic_whose_asr_beam_is_not_routed_is_a_warning_that_says_how_to_route_it():
+    # The beam is written over SSH with a key the owner put on the robot. A robot without it
+    # keeps its factory routing, which the voice hears too: no reason to refuse a deploy.
     code, lines = status({**UP, BEAM: {"name": "AUDIO_MGR_OP_R", "values": [8, 0]}})
-    assert code == 1
-    assert lines["beam"].split()[1] == "down" and "mic beam: not routed" in lines["beam"]
+    assert code == 0
+    assert lines["beam"].split()[1] == "warn" and "mic beam: not routed" in lines["beam"]
+    assert "optional" in lines["beam"] and "make -C robot beam-on" in lines["beam"]
+    assert "ssh-copy-id pollen@reachy-mini.local" in lines["beam"]
 
 
 def test_a_daemon_in_error_is_down_with_its_error():
@@ -199,13 +202,14 @@ def test_a_kernel_that_does_not_answer_is_down():
 def test_an_optional_layer_down_is_a_warning_and_a_required_one_fails(tmp_path):
     """Deploy runs status: an optional layer down warns, a required one fails.
 
-    The face is optional (tracking and watch off, or nobody in view); robot, beam, stt, tts and
-    kernel are required.
+    The face is optional (tracking and watch off, or nobody in view), and so is the beam (a robot
+    without the owner's SSH key); robot, stt, tts and kernel are required.
     """
-    layers = {"voice.face": {"layer": "voice.face", "ok": False, "since": time.time(),
-                             "detail": "stale"}}
+    layers = {name: {"layer": name, "ok": False, "since": time.time(), "detail": "stale"}
+              for name in ("voice.face", "voice.beam")}
     code, lines = status(UP, motion=heartbeat(tmp_path / "beat.json", layers))
     assert code == 0 and lines["voice.face"].split()[1] == "warn"
+    assert lines["voice.beam"].split()[1] == "warn"
     layers["voice.kernel"] = {"layer": "voice.kernel", "ok": False, "since": time.time(),
                               "detail": "no answer"}
     code, lines = status(UP, motion=heartbeat(tmp_path / "beat.json", layers))

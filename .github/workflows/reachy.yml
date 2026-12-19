@@ -51,6 +51,9 @@ jobs:
         timeout-minutes: 15
         env:
           PYTEST_ADDOPTS: -o faulthandler_timeout=120
+      # The kernel's device conformance suite, against the body with no robot.
+      - run: make conformance
+        timeout-minutes: 10
       # What is installed on the robot (health logger, guard, journal): stdlib only.
       - run: make -C robot test
 

@@ -36,6 +36,7 @@ make -C devices/reachy-mini test-all                             # that, each ap
 make -C devices/common/sage_device test                          # the body-agnostic device package
 make -C devices/reachy-mini/apps/reachy_sage_voice test          # the voice app, no robot
 make -C devices/reachy-mini/apps/reachy_sage_voice integration   # the voice against the real kernel on a free loopback port
+make -C devices/reachy-mini/apps/reachy_sage_voice conformance   # the kernel's device suite against the body with no robot
 make -C devices/reachy-mini/apps/reachy_sage_voice/robot test    # what is installed on the robot: health logger, guard, journal (stdlib)
 make -C devices/reachy-mini/apps/reachy_sage_voice/services test # research, the word alignment and the timings, native: no speech model
 make -C devices/reachy-mini/apps/reachy_sage_voice/services test-models # STT and TTS contract tests, native: loads the real speech models, Sage stopped
@@ -47,7 +48,7 @@ make -C devices/reachy-mini/apps/reachy_sim lint
 
 CI (`.github/workflows/reachy.yml`, on pull requests and on pushes to `main` and `live`) runs
 `make lint imports vuln test` for the workspace, `sage_device`, the voice app and the sim, plus the
-voice app's `integration`, the robot tests, and the services' `vuln` and `test` (no speech model).
+voice app's `integration` and `conformance`, the robot tests, and the services' `vuln` and `test` (no speech model).
 `devices/reachy-mini/tests/test_conventions.py` fails if a project under `devices/` drops out.
 
 Run on the Mac only, never in CI:

@@ -179,6 +179,7 @@ missing one stops the app with its name.
 | `SAGE_VOICE_VISION_URL` | `http://127.0.0.1:11434` | Its Ollama |
 | `SAGE_VOICE_SCENE_S` | `0` | Every this many seconds, while quiet, a changed scene is told to the kernel, so replies can refer to it; `0`: only when asked |
 | `SAGE_VOICE_LOCAL_BODY` | a Mac's microphone and speaker | With no robot only (below): what the body is, as the model is told it, for another body with the same parts |
+| `SAGE_VOICE_LOCAL_TOKEN` | the robot's token | With no robot only: this body's own token in the kernel, for the device named `mac` |
 | `SAGE_VOICE_IDLE` | `1` | `0`: no idle motion and no glance toward your voice when you start speaking |
 | `SAGE_VOICE_IDLE_SCALE` | `1` | Multiplies every idle amplitude (head about 12° yaw, 6° pitch, 4° roll, body sway 8°, antennas), within fixed limits: `0.5` calmer, `1.5` livelier, `0` still |
 | `SAGE_VOICE_MOTION_SPEED` | `1` | With the motion arbiter (the default; `SAGE_VOICE_ARBITER=0` rolls back to the old path): how fast moves go (looks, turns, glances, home; at `1` the body turns at most 45°/s, the head 90°/s), from `0.25` to `2`: `0.5` slower and softer, `2` twice as fast |

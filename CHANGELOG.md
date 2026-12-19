@@ -44,6 +44,16 @@ and every protocol change is listed under **Protocol**.
   and the motion runner logs one line at each yield: how far a listening reflex went and what was left
   on the robot. These three ran on the live robot and were missing from `main`.
 
+### Protocol
+
+- v1.3, same utterance (§3, §7): when two devices submit the same spoken line (`input.medium: speech`)
+  within 5 seconds, the kernel answers the first and refuses the second with the new error
+  `409 duplicate`. The texts are compared in lower case without punctuation, by `difflib.SequenceMatcher`
+  ratio at 0.8 or more. A typed line, a line with no `input` and a device's own repeat are unaffected.
+  Still protocol `1`; a lone device sees no change, and a body built on `sage_device` needs none (its
+  `Session.start` already returns "refused"). Before, two bodies in one room each answered the sentence.
+  The checkpoint's turns gain `said` and `said_at`; earlier checkpoints read as before.
+
 ## [0.3.0] - 2026-11-23
 
 ### Added

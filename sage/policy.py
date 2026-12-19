@@ -10,6 +10,7 @@ import json
 import math
 import re
 from dataclasses import asdict, dataclass, field, replace
+from difflib import SequenceMatcher
 
 from sage import character, manifest, speech
 
@@ -144,6 +145,8 @@ class Turn:
     text: str = ""
     timing: dict = field(default_factory=dict)
     input: dict = field(default_factory=dict)
+    said: str = ""  # this lane's last spoken line, normalised, and when it was submitted (same utterance)
+    said_at: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -330,8 +333,14 @@ def clock_answer(line: str, dt) -> str:
     return ""
 
 
+# Two bodies in one room hear one sentence: the first to submit it is answered. The other is refused when its
+# spoken line comes within SAME_S of the first's and reads the same (two recognisers spell one sentence two ways).
+# ponytail: a character ratio over the whole line; token or phonetic matching if real pairs of transcripts miss.
+SAME_S, SAME_RATIO = 5.0, 0.8
+
+
 def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict, seen: bool, input: dict | None = None,
-           when: str = ""):
+           when: str = "", now: float | None = None):
     state = focus(state, source)
     if seen:
         return state, ()  # a retry after a lost response never starts a second turn
@@ -340,8 +349,13 @@ def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict,
     if state.turn.status == "unknown":
         raise Refused("unknown_pending", "A reply was interrupted by a restart. The device that started it "
                                          "must send acknowledged with its turn_id.")
+    said = _normal(text) if now is not None and (input or {}).get("medium") == "speech" else ""
+    if said and any(t.said and now - t.said_at <= SAME_S and SequenceMatcher(None, said, t.said).ratio() >= SAME_RATIO
+                    for t in state.lanes):
+        raise Refused("duplicate", "Another body heard this line first and answers it. Drop this turn; do not retry.")
     # `when` rides in the turn's input, so the exchange keeps it and the line is rebuilt byte for byte (cache).
-    turn = Turn(turn_id, source, "active", text, dict(timing), {**(input or {}), **({"when": when} if when else {})})
+    turn = Turn(turn_id, source, "active", text, dict(timing), {**(input or {}), **({"when": when} if when else {})},
+                said, now if said else 0.0)
     kept = _unheard(input)
     return replace(state, turn=turn), (Row("submitted", source, turn_id, {"text": text, "timing": timing,
                                                                           **({"input": kept} if kept else {})}),)

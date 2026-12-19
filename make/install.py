@@ -92,6 +92,9 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
     model = settings(env).get("SAGE_MODEL") or settings(root / ".env.example")["SAGE_MODEL"]
     for step in (["ollama", "pull", model],
                  ["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"],  # the voice wakes it
+                 # A kernel that is there but stopped (after sage-down): make up copies the journal through
+                 # a running kernel and refuses without one. On a first install there is none, and this is silent.
+                 ["sh", "-c", f"{' '.join(DOCKER)} start sage-kernel-kernel-1 > /dev/null 2>&1 || true"],
                  ["make", "up"],
                  ["make", "-C", f"{VOICE}/services", "deploy", "SHA=HEAD"],
                  ["make", "-C", f"{VOICE}/services", "pocket-on"],

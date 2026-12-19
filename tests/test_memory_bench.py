@@ -63,7 +63,7 @@ def model(cases, remembers=True, invents=False):
     def write(asked: str) -> dict:
         """The same model as the memory writer of a kernel that writes records between conversations: asked
         with the conversation's lines, each "[its number] text", it keeps the same words, citing the line."""
-        said = re.findall(r"^\[(\d+)\] (.*)$", asked.rpartition("\n\n")[2], re.M)
+        said = re.findall(r"^\[(\d+)\] (.*)$", asked.rpartition("\n\n")[2], re.MULTILINE)
         return {"operations": [{"op": "add", "kind": "person", "text": kept, "from": int(number)}
                                for number, line in said for kept in keeps(line)], "day": ""}
     answer.write = write

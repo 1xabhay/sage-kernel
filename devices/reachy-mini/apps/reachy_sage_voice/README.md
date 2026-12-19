@@ -98,7 +98,8 @@ minute, and carries on when the robot is back, beam routed again.
 
 `make deploy` refuses a dirty tree, exports the commit to `.deploy/voice/<sha>`
 at the monorepo root (git-ignored; the last three stay), runs `uv sync --locked`
-and the whole test suite there, then `make status`, and only then loads
+and the whole test suite there, then `make status` without its `voice.*` lines (the voice
+being replaced may be what is down), and only then loads
 `~/Library/LaunchAgents/ai.sage.reachy-voice.plist` and waits for the log
 (`~/Library/Logs/reachy-sage/bot-<sha>.log`) to show the pipeline running. Each
 deploy adds a line to `~/Library/Logs/reachy-sage/DEPLOYS.log`. One known

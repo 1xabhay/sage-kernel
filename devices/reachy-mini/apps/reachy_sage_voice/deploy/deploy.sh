@@ -70,11 +70,14 @@ deploy() {
 		fi
 	fi
 
-	.venv/bin/python -c 'import sys
+	# What the new voice needs, not the heartbeat of the voice it replaces: that one may be the outage.
+	# ponytail: no heartbeat is an unreadable file, so a rollback to an older status.py runs too.
+	.venv/bin/python -c 'import os, sys
+from pathlib import Path
 from reachy_sage_voice import status
 from reachy_sage_voice.__main__ import load_settings
 load_settings()
-sys.exit(status.main())' || die "make status: something is down (above); nothing was loaded"
+sys.exit(status.main(motion=Path(os.devnull)))' || die "make status: something is down (above); nothing was loaded"
 
 	# One voice drives the robot: a hand-run one (make run) has to stop first.
 	agent=$(launchctl print "gui/$uid/$LABEL" 2>/dev/null | awk '$1 == "pid" { print $3 }')

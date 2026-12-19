@@ -20,7 +20,7 @@ if SOURCE:
     import install
 
 TOOLS = {"docker", "uv", "ollama", "colima"}
-ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "daemon/start", "make up", "services deploy SHA=HEAD",
+ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "daemon/start?wake_up=false", "make up", "services deploy SHA=HEAD",
          "services pocket-on", "reachy_sage_voice deploy", "make sage-up")
 
 

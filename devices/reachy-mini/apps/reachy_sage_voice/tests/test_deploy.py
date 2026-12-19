@@ -4,12 +4,16 @@ Every make here runs with HOME in a temp folder and the make variables scrubbed,
 can only land in that folder; the deploy and release checks run in throwaway git repos.
 """
 
+import http.server
+import json
 import os
 import plistlib
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -546,6 +550,61 @@ def test_deploy_refuses_when_deploy_is_not_ignored(tmp_path):
     assert ".deploy/" in done.stderr
 
 
+class Up(http.server.BaseHTTPRequestHandler):
+    """Every service make status asks, up: the one answer each of them reads as ready."""
+
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({"state": "running", "backend_status": {"ready": True},
+                                     "values": [7, 3], "ok": True, "ready": True}).encode())
+
+    def log_message(self, *args):
+        pass
+
+
+@needs_checkout
+def test_deploy_is_not_refused_for_what_the_voice_it_replaces_says_of_itself(tmp_path, monkeypatch):
+    # Live 2026-12-14: the running voice had lost its TTS link, and the deploy that would have
+    # replaced that voice was refused: make status reads the running voice's heartbeat too.
+    app = repo(tmp_path, {"../../../../.gitignore": ".deploy/\n"})
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    # uv sync gives the export this test run's python, and its tests pass; pgrep finds a hand-run
+    # voice, which stops the deploy after the status check and before launchd.
+    (tools / "uv").write_text(f"""#!/bin/sh
+case "$1" in
+  sync) mkdir -p .venv/bin && printf '#!/bin/sh\\nexec "%s" "$@"\\n' "{sys.executable}" \\
+    > .venv/bin/python && chmod +x .venv/bin/python ;;
+  run) echo "1 passed" ;;
+esac
+""")
+    (tools / "pgrep").write_text("#!/bin/sh\necho 1\n")
+    for tool in tools.iterdir():
+        tool.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    services = http.server.HTTPServer(("127.0.0.1", 0), Up)
+    threading.Thread(target=services.serve_forever, daemon=True).start()
+    # Every address make status asks goes to the fake, the robot's and this machine's too.
+    monkeypatch.setenv("http_proxy", f"http://127.0.0.1:{services.server_port}")
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.setenv("TMPDIR", str(tmp_path))  # where the running voice writes its heartbeat
+    now = time.time()
+    (tmp_path / "reachy-sage-voice-motion.json").write_text(json.dumps({
+        "pid": os.getpid(), "at": now,
+        "layers": {"tts": {"layer": "voice.tts", "ok": False, "detail": "no answer", "since": now}}}))
+    (tmp_path / "env").touch()
+    try:
+        done = make(app, tmp_path, "deploy", f"ENV_FILE={tmp_path}/env", "LABEL=ai.sage.test-voice",
+                    "REACHY_MINI_HOST=robot.invalid")
+    finally:
+        services.shutdown()
+    assert re.search(r"(?m)^tts +up ", done.stdout), done.stdout + done.stderr  # the service is asked
+    assert "something is down" not in done.stderr
+    assert "already runs outside launchd" in done.stderr  # past the status check; nothing loaded
+    assert not (tmp_path / "Library/LaunchAgents").exists()
+
+
 @needs_checkout
 def test_the_export_carries_the_path_dependencies_the_lock_needs(tmp_path):
     # Live 2026-10-25: the export had only the app, so uv sync --locked found no sage_device.
@@ -666,5 +725,5 @@ def test_with_no_git_checkout_the_tests_that_need_one_skip_and_the_rest_pass():
         cwd=APP, env={**os.environ, "GIT_CEILING_DIRECTORIES": top}, capture_output=True,
         text=True, timeout=240)
     assert done.returncode == 0, done.stdout[-3000:]
-    # The nine here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
-    assert f"{12 + (sys.platform != 'darwin')} skipped" in done.stdout
+    # The ten here and the three that list tracked files; off macOS (CI), the ENV_FILE one too.
+    assert f"{13 + (sys.platform != 'darwin')} skipped" in done.stdout

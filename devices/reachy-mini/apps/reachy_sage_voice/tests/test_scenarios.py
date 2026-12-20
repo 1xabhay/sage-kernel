@@ -47,8 +47,8 @@ STOPPED = {"voice/barge_in": 1}
 
 
 class Kernel(FakeSession):
-    async def start(self, turn_id, text, timing, input=None):
-        admitted = await super().start(turn_id, text, timing, input)
+    async def start(self, turn_id, text, *args, **marks):
+        admitted = await super().start(turn_id, text, *args, **marks)
         self.polls += copy.deepcopy(KERNEL.get(text, []))
         return admitted
 
@@ -61,6 +61,7 @@ class TextTurns(FrameProcessor):
         if isinstance(frame, LLMMessagesAppendFrame):
             frame = TranscriptionFrame(text=frame.messages[-1]["content"], user_id="you",
                                        timestamp="")
+            frame.face = True  # someone in view, as test_sage_processor's heard()
         await self.push_frame(frame, direction)
 
 

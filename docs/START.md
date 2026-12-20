@@ -6,7 +6,7 @@ For anyone. You do not need to know how to code, and you do not need a robot.
 
 - A Mac with an Apple chip: M1 or newer. To check, open the Apple menu, then **About This Mac**.
 - 16 GB of memory is recommended. With less, it may be slow or not start.
-- Several GB of downloads, so use good Wi-Fi. The first install can take a while, and most of it is waiting.
+- About 6 GB of disk space, most of it downloads, so use good Wi-Fi. The first install can take a while, and most of it is waiting.
 - [Homebrew](https://brew.sh), a free tool that installs other tools. Its page has one line to paste.
 
 **What is Terminal?** An app already on your Mac where you paste a line and press Return. Press Command and

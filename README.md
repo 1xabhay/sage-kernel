@@ -19,7 +19,7 @@ sh ~/sage-kernel/install.sh
 
 - **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh) and the Xcode command line tools; the
   installer stops without them. No Docker and no virtual machine. 16 GB of memory is recommended, not checked:
-  less is not yet measured. Several GB of downloads, most of it models. No account, no cloud, no telemetry.
+  less is not yet measured. About 6 GB on disk, most of it models. No account, no cloud, no telemetry.
 - **New to this, or it stopped?** [Your first day with Sage](docs/START.md): no code needed. Run it again: what is done is kept.
 - **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
 - **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).

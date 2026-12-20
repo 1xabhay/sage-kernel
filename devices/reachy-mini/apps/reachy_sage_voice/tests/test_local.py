@@ -11,6 +11,7 @@ import pytest
 
 from reachy_sage_voice import local
 from reachy_sage_voice.local import FileMedia
+from reachy_sage_voice.pipeline import RobotLinkLostError
 from reachy_sage_voice.transport import to_float32
 
 TICK_S = 1 / 16  # exact in binary: 1000 samples at 16 kHz
@@ -25,7 +26,7 @@ def write_wav(path, pcm, rate=16000):
     return path
 
 
-def test_a_fed_wav_comes_back_in_real_time_in_chunks_of_at_most_20_ms_then_silence(tmp_path):
+def test_a_fed_wav_comes_back_in_real_time_in_chunks_of_20_ms_then_silence(tmp_path):
     pcm = np.arange(1, 4001, dtype=np.int16)  # a quarter of a second
     now = [100.0]
     media = FileMedia([write_wav(tmp_path / "in.wav", pcm)], tmp_path / "out.wav",
@@ -36,12 +37,26 @@ def test_a_fed_wav_comes_back_in_real_time_in_chunks_of_at_most_20_ms_then_silen
     for tick in range(1, 17):  # one second
         now[0] = 100.0 + tick * TICK_S
         while (chunk := media.get_audio_sample()) is not None:
-            assert chunk.dtype == np.float32 and 0 < len(chunk) <= 320
+            assert chunk.dtype == np.float32 and len(chunk) == 320
             heard.append(chunk)
-        assert sum(map(len, heard)) == tick * 1000  # as much as a microphone would have by now
+        assert len(heard) == tick * 1000 // 320  # as much as a microphone would have by now
     heard = np.concatenate(heard)
     assert np.array_equal(heard[:4000], to_float32(pcm.tobytes()))
     assert not heard[4000:].any()  # silence after the file, never a mic gone quiet
+
+
+def test_a_reader_that_never_rests_gets_50_chunks_a_second_not_thousands_of_scraps(tmp_path):
+    # Scraps queued ahead of the VAD faster than it takes them, and an interruption waits behind
+    # them: on a slow machine the speaker stopped 2 s late (CI, 2026-12-20).
+    now = [100.0]
+    media = FileMedia([], tmp_path / "out.wav", clock=lambda: now[0])
+    media.start_recording()
+    chunks = []
+    for tick in range(4097):  # one second, asked about every quarter of a millisecond
+        now[0] = 100.0 + tick / 4096
+        if (chunk := media.get_audio_sample()) is not None:
+            chunks.append(len(chunk))
+    assert chunks == [320] * 50
 
 
 def test_what_is_played_is_written_as_a_24_khz_wav_when_playing_stops(tmp_path):
@@ -261,3 +276,65 @@ def test_a_mac_with_no_robot_talks_on_its_own_token_alone(monkeypatch):
     monkeypatch.setattr(local, "talk", talk)
     local.main([])
     assert unset == [[]]
+
+
+# --- a microphone that gives nothing ------------------------------------------------
+
+
+def on_this_mac(monkeypatch, talk, audio=None):
+    """Run ``make talk`` with the settings taken as right and no real device opened."""
+    monkeypatch.setattr(local, "check", lambda env, required, reach: None)
+    monkeypatch.setattr(local, "sdk_audio", lambda: audio or FakeAudio())
+    monkeypatch.setattr(local, "talk", talk)
+    local.main([])
+
+
+def test_a_microphone_that_gives_no_audio_ends_in_one_line_naming_the_macs_setting(monkeypatch):
+    async def talk(media):
+        raise RobotLinkLostError("no audio from the robot's mic for 5 s")
+
+    with pytest.raises(SystemExit) as stopped:
+        on_this_mac(monkeypatch, talk)
+    line = stopped.value.code
+    assert line == local.NO_SOUND_LINE and "\n" not in line
+    assert "System Settings, Privacy & Security, Microphone" in line and "robot" not in line
+
+
+class Microphone(FakeAudio):
+    """Delivers the given stereo chunks, as the SDK does, then nothing."""
+
+    def __init__(self, chunks):
+        super().__init__()
+        self._chunks = iter(chunks)
+
+    def get_audio_sample(self):
+        return next(self._chunks, None)
+
+
+def printed(chunks, capsys):
+    media = local.DeviceMedia(Microphone(chunks))
+    heard = []
+    while (chunk := media.get_audio_sample()) is not None:
+        heard.append(chunk)
+    assert len(heard) == len(chunks)  # every sample still goes to the pipeline
+    return capsys.readouterr().out.splitlines()
+
+
+ZEROS = np.zeros((320, 2), dtype=np.float32)  # 20 ms
+SECOND = 50
+
+
+def test_ten_seconds_of_exact_zeros_print_the_line_once_and_go_on(capsys):
+    assert printed([ZEROS] * 9 * SECOND, capsys) == []
+    assert printed([ZEROS] * 60 * SECOND, capsys) == [local.NO_SOUND_LINE]
+
+
+def test_a_quiet_but_live_microphone_is_never_called_silent(capsys):
+    # The least a 16-bit microphone can say: one sample one step from zero, every 5 s.
+    faint = ZEROS.copy()
+    faint[7, 1] = -1 / 32768
+    room = ([ZEROS] * (5 * SECOND - 1) + [faint]) * 12  # a minute
+    assert printed(room, capsys) == []
+    noise = np.random.default_rng(0).integers(-1, 2, (60 * SECOND, 320, 2)) / 32768
+    assert printed(list(noise.astype(np.float32)), capsys) == []
+

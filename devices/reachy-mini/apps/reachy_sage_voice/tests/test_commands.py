@@ -448,8 +448,8 @@ def test_a_gesture_never_repeats_its_clip_and_a_quick_repeat_moves_nothing():
         frames = [frame for _ in range(6) for frame in (heard("Hi Sage."), SleepFrame(0.02))]
         original = processor._submit
 
-        async def stepped(said, hold=True):
-            await original(said, hold)
+        async def stepped(said, signals, hold=True):
+            await original(said, signals, hold)
             clock[0] += 7.0  # past the cooldown, one turn on
         processor._submit = stepped
         await run_test(processor, frames_to_send=frames)
@@ -590,8 +590,8 @@ def test_a_tv_alone_never_holds_the_conversation_open():
     async def main():
         original = processor._submit
 
-        async def stepped(said, hold=True):
-            await original(said, hold)
+        async def stepped(said, signals, hold=True):
+            await original(said, signals, hold)
             clock[0] += 10.0  # a line every 10 s, as a broadcast runs
         processor._submit = stepped
         await run_test(processor, frames_to_send=[

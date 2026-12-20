@@ -4,6 +4,7 @@ For anyone. You do not need to know how to code, and you do not need a robot.
 
 ## Before you start
 
+- **English only.** Sage does not yet understand or speak any other language.
 - A Mac with an Apple chip: M1 or newer. To check, open the Apple menu, then **About This Mac**.
 - 16 GB of memory is recommended. With less, it may be slow or not start.
 - About 6 GB of disk space, most of it downloads, so use good Wi-Fi. The first install can take a while, and most of it is waiting.
@@ -60,6 +61,7 @@ To turn it on again, use the same line with `sage-up` at the end.
 | What happens | What to try |
 | --- | --- |
 | It never answers | System Settings, Privacy & Security, Microphone: turn Terminal on. Then stop Sage and start it again. |
+| It says its model is not answering | `brew services start ollama`, wait a minute, and talk to it again. |
 | It hears the wrong microphone | System Settings, Sound, Input: choose the one you want. Then stop Sage and start it again. |
 | It answers itself | Use headphones. |
 | It says a service does not answer | `make -C ~/sage-kernel sage-up`, then start it again. |

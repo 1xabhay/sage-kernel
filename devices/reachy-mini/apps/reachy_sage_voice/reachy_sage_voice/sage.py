@@ -79,6 +79,14 @@ logger = logging.getLogger(__name__)
 #: Said locally when the kernel cannot be reached, and when another body holds it.
 OFFLINE_LINE = "I can't reach my memory right now."
 BUSY_LINE = "One moment."
+#: Said when the kernel ended the person's turn ``failed`` with no words, and logged with it: the
+#: kernel answers, its model does not. Here, as the lines above, not in the kernel's character file:
+#: a body cannot read that file, and the kernel delivers nothing of a failed turn.
+MODEL_DOWN_LINE = "I heard you, but my model is not answering."
+MODEL_DOWN_CHECK = ("the model did not answer. Most likely Ollama is not running, or lacks the model: "
+                    "check with `ollama list`, start it with `brew services start ollama`")
+#: Failures in a row say it again only after this long, in seconds. ponytail: a guess; tune live.
+MODEL_DOWN_EVERY_S = 300.0
 #: Said when a fast-lane command starts, by its first step; nothing for stop or a look.
 ACKS = {"search_face": "Looking for you.", "track_face": "Following you.", "dance": "Dancing!",
         "stop_tracking": "Okay."}
@@ -178,6 +186,7 @@ def _ms(seconds: float) -> int:
 class _Turn:
     turn_id: str
     text: str = ""  # what the person said
+    speaker: str = ""  # in whose voice (``_speaker``)
     speech_ended: float | None = None  # when they stopped saying it: later VAD stops are not it
     sent_at: float | None = None
     first_text_at: float | None = None
@@ -276,9 +285,10 @@ class SageProcessor(FrameProcessor):
         self._hold_s, self._see, self._scene_s = hold_s, see, scene_s
         self._watching: asyncio.Task | None = None  # the scene, now and then: not the turn's
         self._attention = gate.Attention()  # the conversation: open or not (sage_device.gate)
-        self._low, self._signals = low_confidence, {}  # the gate's floor; the last transcript's signals
-        self._held: tuple[str, asyncio.Task] | None = None  # an unfinished fragment, waiting
-        self._cut: tuple[str, float] | None = None  # a statement doubted as cut off, and when
+        self._low = low_confidence  # the gate's floor
+        # Each with whose voice it was (``_speaker``): it leads only a line in the same voice.
+        self._held: tuple[str, str, asyncio.Task] | None = None  # an unfinished fragment, waiting
+        self._cut: tuple[str, str, float] | None = None  # a statement doubted as cut off, and when
         self._listening: asyncio.Task | None = None  # not the turn's: a barge-in must not end it
         self._recent: deque[str] = deque(maxlen=RECENT_REPLIES)
         self._speech_ended: float | None = None
@@ -289,6 +299,7 @@ class SageProcessor(FrameProcessor):
         self._turn_id = NO_TURN  # for the log lines (latency.py); a command's too
         self._task: asyncio.Task | None = None
         self._audio_done = asyncio.Event()
+        self._model_down_at = -math.inf  # when it last said its model is down; a reply clears it
         self._watch = media.Watch()  # watching together: what is on, as heard (sage_device.media)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
@@ -319,8 +330,7 @@ class SageProcessor(FrameProcessor):
             heard = "" if is_self_echo(frame.text, self._recent) else correct(
                 trim_echo(frame.text, [*self._recent, self._playback.text]), self._names)
             if heard:
-                self._signals = _signals(frame)
-                await self._submit(heard)
+                await self._submit(heard, _signals(frame))
             else:
                 _gate("echo", "speech")
         elif isinstance(frame, BotStartedSpeakingFrame):
@@ -342,7 +352,7 @@ class SageProcessor(FrameProcessor):
         """Stop talking to the kernel when the pipeline ends."""
         await super().cleanup()
         for task in (self._task, self._listening, self._watching, *self._plans, *self._finishing,
-                     self._held and self._held[1]):
+                     self._held and self._held[2]):
             if task:
                 await self.cancel_task(task)
         for task in self._turn.emotes.values() if self._turn else ():
@@ -350,14 +360,21 @@ class SageProcessor(FrameProcessor):
 
     # --- a turn ----------------------------------------------------------------
 
-    async def _submit(self, heard: str, hold: bool = True) -> None:
-        if self._held:  # an unfinished fragment was waiting for exactly this
-            text, task = self._held
+    async def _submit(self, heard: str, signals: dict, hold: bool = True) -> None:
+        """Do what ``heard`` asks for: a move, a command, or a turn of the kernel's.
+
+        Earlier pieces lead it only in the same voice, by the mark the kernel gets: joined to another's
+        they would go as that person's words, to be remembered or obeyed as theirs. In another voice
+        the line goes alone, and the pieces stay where they are, for their own speaker's next words.
+        """
+        speaker = _speaker(signals.get("similarity"))
+        if self._held and self._held[1] == speaker:  # a fragment was waiting for exactly this
+            text, _, task = self._held
             self._held = None
             await self.cancel_task(task)
             heard = f"{text} {heard}"
-        if self._cut:  # it did not answer this, but the rest of it may be here
-            text, at = self._cut
+        if self._cut and self._cut[1] == speaker:  # not answered, but the rest of it may be here
+            text, _, at = self._cut
             self._cut = None
             if self._now() - at < CARRY_S:
                 heard = f"{text} {heard}"
@@ -402,17 +419,18 @@ class SageProcessor(FrameProcessor):
             await self._command(intent.plan)
             self._task = self.create_task(self._await_kernel())  # _interrupt ended the poll
             return
-        if hold and self._hold_s and unfinished(heard):
+        if hold and self._hold_s and not self._held and unfinished(heard):  # one waits at a time
             ended = self._speech_ended if self._speech_ended is not None else self._now()
             wait = self._hold_s - (self._now() - ended)
             if wait > 0:
-                self._held = (heard, self.create_task(self._release(heard, wait)))
+                self._held = (heard, speaker, self.create_task(self._release(heard, signals, wait)))
                 _gate("held", "hearing.unfinished")  # its outcome is the next gate line's
                 return
         turn = self._turn
         running = turn is not None and not turn.ended
-        joins = running and turn.reply_seq is None and turn.first_audio_at is None
-        if not (rule := self._attended(heard, joins)):
+        joins = (running and turn.reply_seq is None and turn.first_audio_at is None
+                 and not self._anothers(turn, speaker))
+        if not (rule := self._attended(heard, signals, joins)):
             return  # and a turn still running runs on: talk between others does not replace it
         if joins:
             # Nothing of the reply heard yet: the kernel forgets a turn stopped before
@@ -432,11 +450,16 @@ class SageProcessor(FrameProcessor):
         turn_id = self._begin("kernel")
         _gate(gate.ANSWER, rule)  # after the turn began: the line carries its id (latency.py)
         talk = self._converse(turn_id, heard, timing, self._speech_ended, addressed=True,
-                              speaker=_speaker(self._signals.get("similarity")))
+                              speaker=speaker)
         looks = self._see is not None and asks_to_see(heard)
         self._task = self.create_task(self._looked(heard, talk) if looks else talk)
         if self._executor is not None and not self._playback.speaking:
             self._executor.think()  # it heard words, and the reply is already on its way
+
+    @staticmethod
+    def _anothers(turn: _Turn, speaker: str) -> bool:
+        """Whether ``turn`` holds words in another voice; one the kernel began holds no one's."""
+        return bool(turn.text) and turn.speaker != speaker
 
     async def _watched(self, heard: str) -> bool:
         """Whether ``heard`` is the TV's (``sage_device.media``): no turn of the person's, never.
@@ -506,7 +529,7 @@ class SageProcessor(FrameProcessor):
                 logger.info("scene changed: %s characters", len(seen))
                 await self._tell_seen(seen)
 
-    def _attended(self, heard: str, joins: bool = False) -> str:
+    def _attended(self, heard: str, signals: dict, joins: bool = False) -> str:
         """Ask the gate whether ``heard`` is for it, once (``gate.attend``): the rule if it answers.
 
         ``joins``: a turn of theirs has had no reply yet, so a line the gate only doubts (a look,
@@ -521,7 +544,7 @@ class SageProcessor(FrameProcessor):
         now = self._now()
         outcome, rule, self._attention = gate.attend(heard, gate.Signals(
             now, spoke_at=self._said_at, asked=self._asked(), low=self._low, named=is_name,
-            **self._signals), self._attention)
+            **signals), self._attention)
         if outcome == gate.ANSWER or (joins and (outcome == gate.ACK or rule.endswith("unclear"))):
             return rule
         _gate(outcome, rule)
@@ -531,7 +554,7 @@ class SageProcessor(FrameProcessor):
         said_to_it = rule.split(",")[0] not in ("unsure", "aside")
         if said_to_it and trustworthy(heard, is_name) and (
                 outcome == gate.ACK or half_heard(heard, is_name)):
-            self._cut = (heard, now)
+            self._cut = (heard, _speaker(signals.get("similarity")), now)
         busy = self._playback.busy or bool(self._executor and self._executor.busy())
         if outcome == gate.ACK and not busy and now - self._unsure_at >= COOLDOWN_S:
             self._unsure_at = now
@@ -565,11 +588,17 @@ class SageProcessor(FrameProcessor):
         logger.info("turn start (%s lane): voice ended %s ms ago", lane, ago)
         return turn_id
 
-    async def _release(self, heard: str, wait: float) -> None:
-        """Send a held fragment as it is once nothing more came within the hold."""
+    async def _release(self, heard: str, signals: dict, wait: float) -> None:
+        """Send a held fragment as it is, as its own speaker's, once they said no more in the hold.
+
+        Someone else's turn taken meanwhile is answered first: half a sentence does not cut it off.
+        """
         await asyncio.sleep(wait)
+        while self._turn and not self._turn.ended and self._anothers(
+                self._turn, _speaker(signals.get("similarity"))):
+            await asyncio.sleep(FLOOR_POLL_S)
         self._held = None
-        await self._submit(heard, hold=False)
+        await self._submit(heard, signals, hold=False)
 
     async def _converse(self, turn_id: str, heard: str, timing: dict,
                         speech_ended: float | None = None, input: dict | None = None,
@@ -579,7 +608,7 @@ class SageProcessor(FrameProcessor):
         ``addressed``: the gate answered this line; the TV's big moment is a turn it did not.
         ``speaker``: whose voice the voiceprint says it was (``_speaker``).
         """
-        turn = self._turn = _Turn(turn_id, heard, speech_ended)
+        turn = self._turn = _Turn(turn_id, heard, speaker, speech_ended)
         turn.moment = bool(((input or {}).get("media") or {}).get("moment"))
         self._audio_done.clear()
         try:
@@ -658,6 +687,7 @@ class SageProcessor(FrameProcessor):
                     await self._speak(turn, piece)
                 elif kind == "reply":
                     turn.reply_seq, turn.reply_text = effect["sequence"], effect["text"]
+                    self._model_down_at = -math.inf
                     if effect["stale"]:
                         await self._report(turn.reply_seq, "failed", reason="stale")
                         turn.reported = True
@@ -682,6 +712,8 @@ class SageProcessor(FrameProcessor):
                 logger.info(SILENT)  # latency.py: this turn has no audio to measure
                 await self.push_frame(VoiceStyleFrame({}))  # any style asked for has no reply to last for
             if silent or (mine and run.get("run_status") in _ENDED):
+                if run["run_status"] == "failed" and turn.reply_seq is None and not turn.streamed:
+                    await self._model_down(turn)
                 break
         if turn.streamed:
             await self.push_frame(LLMFullResponseEndFrame())
@@ -690,6 +722,20 @@ class SageProcessor(FrameProcessor):
         if turn.reply_seq is not None and not turn.reported:
             turn.reported = True
             await self._report(turn.reply_seq, "done", timing=self._reply_timing(turn))
+
+    async def _model_down(self, turn: _Turn) -> None:
+        """Say, after a failed turn of the person's, why there is no reply: not twice in a row."""
+        logger.warning(MODEL_DOWN_CHECK)
+        logger.info(SILENT)  # latency.py: what is said now is no reply to time
+        if turn.moment or turn.turn_id.startswith(KERNEL_TURN):
+            return  # nobody asked for it
+        if self._now() - self._model_down_at < MODEL_DOWN_EVERY_S:
+            return
+        # The floor's wait has a cap: past it a reply goes out over the voice, this line does not.
+        if not await self._floor() or self._voice_on_at > self._voice_off_at:
+            return
+        self._model_down_at = self._now()
+        await self._say_aside(MODEL_DOWN_LINE)
 
     async def _speak(self, turn: _Turn, piece: str, final: bool = False) -> None:
         if piece and turn.first_text_at is None:

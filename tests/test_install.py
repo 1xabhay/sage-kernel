@@ -6,6 +6,7 @@ or a robot: every command goes to a fake runner that records it and answers from
 
 import contextlib
 import io
+import json
 import stat
 import subprocess
 import sys
@@ -13,6 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "Makefile").exists()  # the checkout, not the image
@@ -58,6 +60,11 @@ class Install(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root, self.settings = Path(folder.name) / "sage-kernel", Path(folder.name) / "home" / "sage_voice" / ".env"
+        self.docker, self.plugins = Path(folder.name) / "home" / ".docker" / "config.json", Path(folder.name) / "plugins"
+        for name, value in (("DOCKER_CONFIG", self.docker), ("PLUGINS", self.plugins)):  # never the real home's
+            patch = mock.patch.object(install, name, value, create=True)
+            patch.start()
+            self.addCleanup(patch.stop)
         voice = self.root / install.VOICE
         voice.mkdir(parents=True)
         (self.root / ".env.example").write_text(
@@ -144,6 +151,26 @@ class Install(unittest.TestCase):
         self.assertEqual(len(mac.ran), 2, mac.ran)  # the robot's status and this check: no VM, no pull
         self.assertFalse((self.root / ".env").exists())
         self.assertFalse(self.settings.exists())
+
+    def test_homebrews_compose_that_docker_does_not_find_yet_is_pointed_to_and_the_install_goes_on(self):
+        self.plugins.mkdir()
+        (self.plugins / "docker-compose").touch()
+        mac = Mac()
+        # Docker finds the plugin once its settings name the directory (tried on docker 2026-12-20, empty settings).
+        mac.fails = type("Fails", (), {"__iter__": lambda _: iter(() if self.docker.exists() else ("compose version",))})()
+        self.install(mac)
+        self.assertEqual(json.loads(self.docker.read_text()), {"cliPluginsExtraDirs": [str(self.plugins)]})
+        self.assertLess(mac.index("compose version"), mac.index("ollama pull"))
+
+    def test_docker_settings_that_are_there_are_the_owners_and_are_not_edited(self):
+        self.plugins.mkdir()
+        (self.plugins / "docker-compose").touch()
+        self.docker.parent.mkdir(parents=True)
+        self.docker.write_text('{"auths": {}}')
+        with self.assertRaises(SystemExit) as stop:
+            self.install(Mac(fails=("compose version",)))
+        self.assertIn("cliPluginsExtraDirs", str(stop.exception))
+        self.assertEqual(self.docker.read_text(), '{"auths": {}}')
 
     def test_docker_that_does_not_answer_is_started_with_colima_big_enough_for_the_services(self):
         mac = Mac(fails=("colima info",))

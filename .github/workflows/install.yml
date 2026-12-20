@@ -39,7 +39,7 @@ jobs:
           mkdir -p .deploy/hf  # make install makes it, after the VM
           make -C "$VOICE/services" pocket-on SAGE_INSTALL=1
           curl -sS --fail -m 60 -H 'Content-Type: application/json' -o "$RUNNER_TEMP/said.json" \
-            -d '{"input": "Hello, I am Sage.", "voice": "alba", "response_format": "pcm", "stream": true}' \
+            -d '{"input": "Hello, I am Sage.", "voice": "azelma", "response_format": "pcm", "stream": true}' \
             http://127.0.0.1:8782/dev/captioned_speech
           test "$(wc -c < "$RUNNER_TEMP/said.json")" -gt 20000
       - name: The size of what a person downloads

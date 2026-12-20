@@ -1,0 +1,24 @@
+name: Trying Sage
+description: The install stopped, or Sage did not hear you, answer or sound right.
+title: "Trying Sage: "
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: In your own words. If the install stopped, paste its last 30 lines. This page is public, so take out anything private first.
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Which Mac?
+      description: "Apple menu, About This Mac: the chip, the memory and the macOS version."
+      placeholder: M2, 16 GB, macOS 27.2
+    validations:
+      required: true
+  - type: input
+    id: time
+    attributes:
+      label: How long did the install take, or how far did it get?

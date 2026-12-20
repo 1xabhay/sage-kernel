@@ -11,6 +11,8 @@ sh ~/sage-kernel/install.sh
 
 No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
 `ROBOT=reachy-mini.local` before `sh`. [install.sh](install.sh) is 40 lines; read it before you run it.
+`make -C ~/sage-kernel uninstall` removes Sage's jobs and containers, keeps its memory, backups and settings,
+and prints where they are and how to delete them.
 
 **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh). 16 GB of memory is recommended: the
 installer starts a VM with 8 GB, and less is not yet measured. About 8 GB of downloads (an estimate, not yet
@@ -22,9 +24,10 @@ existing install, and Sage answered on both. Not yet proven: a Mac that has neve
 - **Fully local.** Speech to text, the model and the voice run on your Mac. Web search and song research use
   the internet; both are off until you set them.
 - **No wake word.** Sage is always on: you talk, and it answers.
-- **Remembers across days.** On the 48-case memory benchmark here (`python3 -m evals.noise run memory`), the
-  released version used 39% of what it was told, and the next version, not yet released, 82%. Both are
-  self-measured (2026-12-18), and the runs are not yet in [bench/LEDGER.md](bench/LEDGER.md).
+- **Remembers across days.** On the 48-case memory benchmark here (`python3 -m evals.noise run memory`),
+  version 0.4.0 used 39% of what it was told. The next version, not yet released, used 71% in a new install,
+  and 77% to 85% when it recognised its owner's voice. All are self-measured, two runs each (2026-12-18 and
+  2026-12-20), and the runs are not yet in [bench/LEDGER.md](bench/LEDGER.md).
 
 ## This repository
 

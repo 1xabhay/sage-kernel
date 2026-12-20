@@ -12,7 +12,10 @@ waiting for the health check. Deploying is: be on the commit you want, then
 make up
 ```
 
-Rollback today is the same from the previous good commit. The journal is untouched either way.
+Rollback today is the same from the previous good commit, with one exception: a kernel of 0.4.0 or older
+cannot open a journal that a newer kernel has written to. To go back that far, stop Sage (`make sage-down`),
+put back the backup taken before the upgrade (`make restore BACKUP=<file>`), then deploy the old version.
+What Sage learned after that backup is lost.
 
 - `make deploy` (coming: plan C4): an image per SHA built from `git archive`, that image tested, a journal backup,
   up without `--build`, a mounts check, kernel and robot status, the SHA logged.
@@ -63,6 +66,9 @@ running kernel is replaced; the services' `make deploy`, `pocket-on` and the voi
 `SAGE_INSTALL=1`, which skips their tests and nothing else: the health waits, the status check and the
 rollbacks stay, and each says in its output and in the deploy log that the tests were skipped. Without
 `SAGE_INSTALL`, every deploy tests as before.
+
+`make uninstall` undoes it and removes no data. With no kernel container left, a later `make install`
+replaces none, so it makes no new copy and starts on the volume that was kept.
 
 ## Journal
 
@@ -163,3 +169,25 @@ once key-only sshd is confirmed. Never write the robot's or the Mac's address in
 - `make/release_check.py` checks tag, version and CI (coming: plan C4).
 - `make release` in the voice app (coming: plan C5) publishes an allow-listed file set to the
   Space after a hygiene scan, with `DRY_RUN`.
+
+### The installer's release
+
+What a friend installs from is a `vX.Y.Z` tag, not `kernel/vX.Y.Z`. Pushing one starts
+`.github/workflows/release.yml`, which makes a **draft** release with `install.sh` attached; that copy
+clones the tag, not `main`. Not yet run on a real tag. The owner, on a green `main` whose CHANGELOG has a
+`## [X.Y.Z]` section (a test requires one for every such tag):
+
+```sh
+git fetch origin
+git tag -a vX.Y.Z -m "Sage X.Y.Z" origin/main && git push origin vX.Y.Z
+gh release view vX.Y.Z          # a draft, with the asset install.sh: read it, then publish
+gh release edit vX.Y.Z --draft=false --latest
+```
+
+`v0.3.0` and older tags have no `install.sh`: use a new number. From then on the one line is
+`curl -fsSL https://github.com/1xabhay/sage-kernel/releases/latest/download/install.sh | sh`, and GitHub
+counts the fetches, so never try it through that link yourself:
+
+```sh
+gh api repos/1xabhay/sage-kernel/releases --jq '[.[].assets[] | select(.name == "install.sh").download_count] | add'
+```

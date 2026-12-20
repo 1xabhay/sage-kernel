@@ -5,13 +5,17 @@ temporary folder and PATH holds only fakes of uname, brew, git, make and the res
 questions the script asks (which system, which Python, whose clone) and logs every other call.
 """
 
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "install.sh"
+STAMP = ROOT / "make" / "stamp.py"
+RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 URL = "https://github.com/1xabhay/sage-kernel"
 BREW = "raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 EVERY = ("uname", "xcode-select", "brew", "git", "make", "python3", "colima", "docker", "docker-compose", "uv", "ollama")
@@ -29,6 +33,11 @@ echo "${0##*/} $*" >> "$FAKE_LOG"
 
 @unittest.skipUnless((ROOT / "Makefile").exists(), "checks the source tree; the image ships without install.sh")
 class Bootstrap(unittest.TestCase):
+    ref = "main"  # what a clone gets when SAGE_REF is not set
+
+    def script(self):
+        return SCRIPT.read_text()
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -36,6 +45,8 @@ class Bootstrap(unittest.TestCase):
         self.home.mkdir()
         self.bin.mkdir()
         self.clone = self.home / "sage-kernel"
+        self.file = Path(folder.name) / "install.sh"
+        self.file.write_text(self.script())
 
     def sh(self, tools=EVERY, **env):
         """Run install.sh on a Mac that has these tools; return (exit code, what it printed, what it ran)."""
@@ -43,7 +54,7 @@ class Bootstrap(unittest.TestCase):
             (self.bin / tool).write_text(FAKE)
             (self.bin / tool).chmod(0o755)
         fake = {"FAKE_OS": "Darwin", "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "FAKE_ORIGIN": ""}
-        done = subprocess.run(["/bin/sh", str(SCRIPT)], capture_output=True, text=True, check=False, cwd=self.home,
+        done = subprocess.run(["/bin/sh", str(self.file)], capture_output=True, text=True, check=False, cwd=self.home,
                               env={**fake, "HOME": str(self.home), "PATH": str(self.bin), "FAKE_LOG": str(self.log), **env})
         ran = self.log.read_text().splitlines() if self.log.exists() else []
         return done.returncode, done.stdout + done.stderr, ran
@@ -52,7 +63,7 @@ class Bootstrap(unittest.TestCase):
         code, said, ran = self.sh(tools=("uname", "xcode-select", "brew", "git", "make"))
         self.assertEqual(code, 0, said)
         self.assertEqual(ran, ["brew install python colima docker docker-compose uv ollama",
-                               f"git clone --branch main {URL} {self.clone}",
+                               f"git clone --branch {self.ref} {URL} {self.clone}",
                                f"make -C {self.clone} install"])
         places = [said.index(f"+ {step}") for step in ran]  # each step is printed before it runs
         self.assertEqual(places, sorted(places), said)
@@ -113,14 +124,55 @@ class Bootstrap(unittest.TestCase):
                                f"make -C {self.clone} install ROBOT=reachy-mini.local"])
 
     def test_it_is_short_strict_and_says_what_it_does_not_do(self):
-        text = SCRIPT.read_text()
+        text = self.script()
         self.assertLessEqual(len(text.splitlines()), 45)
         self.assertRegex(text, r"(?m)^set -eu$")
         self.assertNotRegex(text, r"(?m)^[^#\n]*\bsudo\b")
         header = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))
         self.assertIn("No sudo", header)
         self.assertIn("sends nothing", header)
-        self.assertRegex(text, r"(?m)^REF=.*main.*# .*release.*tag")
+        self.assertRegex(text, rf"(?m)^REF=.*:-{re.escape(self.ref)}}} # .*release.*tag")
+
+
+class Stamped(Bootstrap):
+    """The copy a release carries: every test above again, and a clone gets the release's tag, not main."""
+
+    ref = "v1.2.3"
+
+    def stamp(self, tag):
+        return subprocess.run([sys.executable, str(STAMP), tag], capture_output=True, text=True, check=False)
+
+    def script(self):
+        done = self.stamp(self.ref)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_only_the_ref_line_differs_from_the_script_in_the_repository(self):
+        ours, theirs = SCRIPT.read_text().splitlines(), self.script().splitlines()
+        self.assertEqual(len(ours), len(theirs))
+        changed = [new for old, new in zip(ours, theirs) if old != new]
+        self.assertEqual(len(changed), 1)
+        self.assertTrue(changed[0].startswith("REF="), changed)
+
+    def test_a_tag_that_is_not_a_plain_version_is_refused_and_prints_no_script(self):
+        for tag in ("", "main", "voice/v1.2.3", "v1.2", "v1.2.3$(id)", "v1.2.3\n"):
+            with self.subTest(tag):
+                done = self.stamp(tag)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(done.stdout, "")
+
+    def test_the_workflow_runs_on_a_version_tag_and_leaves_a_draft(self):
+        text = RELEASE.read_text()
+        self.assertIn('tags: ["v*.*.*"]', text)
+        self.assertNotRegex(text, r"branches:|pull_request|workflow_dispatch")
+        self.assertIn('python3 make/stamp.py "$TAG"', text)
+        for line in text.splitlines():
+            if "gh release create" in line:
+                self.assertIn("--draft", line)
+            self.assertNotIn("--clobber", line)  # replacing an asset sets its download count to zero
+            if "uses:" in line:
+                self.assertRegex(line, r"@[0-9a-f]{40} # v")
+        self.assertIn("gh release create", text)
 
 
 if __name__ == "__main__":

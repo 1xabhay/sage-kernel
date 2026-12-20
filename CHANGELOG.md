@@ -44,6 +44,13 @@ and every protocol change is listed under **Protocol**.
 - The person's name is first in the memory block, then the rest of who they are, then likes. A record
   from an unknown voice that rides on the newest line sits under the never-greet-by-name note.
 - A record the kernel drops for its age or for room leaves a `forget` row (`why`: `old`, `full`).
+- What is said in a long conversation stays in reach after it leaves the 5 to 8 exchange window (memory
+  benchmark, 2026-12: asked nine lines later, 0 of 8 answered). A line that leaves the window is kept as it
+  was said, if the writer could be shown it (said to Sage, clearly heard, not a guest's), and up to 2 that
+  match the newest line ride on that line, quoted, never on a guest's turn. No model call is added: the
+  writer still runs once, after the conversation. The lines go when the conversation ends or with a forget;
+  the newest 40 are kept. The checkpoint gains `earlier`, and its exchanges `who`. Character key added:
+  `prompt.earlier`.
 - A hosted answer that ends with no text is answered by the local model. A local stream that is cut,
   malformed or ends before its `done` chunk fails the turn as an `OSError`, never as half an answer.
 - Character keys added: `prompt.memory_withheld`, `lines.remembers_guest`, `patterns.names`.

@@ -232,11 +232,11 @@ class ReplayTests(Faked):
         self.fake(model(SOME))
         got = rates([bench.score(done) for done in bench.replay(SOME)])
         # This kernel has the body's marks: every case can be told. It writes memory once a conversation has
-        # ended, so a line asked about nine lines on in the same conversation is not stored, nor in reach.
+        # ended, so a line asked about nine lines on in the same conversation is not stored; it is in reach,
+        # as said, on the line that asks for it.
         self.assertEqual({metric: value for metric, value in got.items() if "/" not in metric},
-                         {"applicable": 1, "write": 5 / 6, "read": 6 / 7, "false": 0})
-        self.assertEqual({ability: got[f"read/{ability}"] for ability in bench.ABILITIES},
-                         {**dict.fromkeys(bench.ABILITIES, 1), "single_session": 0})
+                         {"applicable": 1, "write": 5 / 6, "read": 1, "false": 0})
+        self.assertEqual({got[f"read/{ability}"] for ability in bench.ABILITIES}, {1})
         self.assertEqual({ability: got[f"write/{ability}"] for ability in bench.ABILITIES if ability != "abstention"},
                          {**dict.fromkeys(set(bench.ABILITIES) - {"abstention"}, 1), "single_session": 0})
 
@@ -279,14 +279,14 @@ class NoiseTests(Faked):
         self.assertNotEqual(off["fixtures_sha256"], records[0]["fixtures_sha256"])  # the control is another eval
         metrics = records[0]["metrics"]
         self.assertEqual(metrics["applicable"], {"value": 1.0, "cases": [1.0, 1.0, 1.0]})  # this kernel has marks
-        # Asked in the conversation it was said in: not yet written, and out of the window (ReplayTests).
-        self.assertEqual(metrics["read/single_session"], {"value": 0.0, "cases": [0.0, None, None]})
+        # Asked in the conversation it was said in: not yet written, and read off the line it rides on (ReplayTests).
+        self.assertEqual(metrics["read/single_session"], {"value": 1.0, "cases": [1.0, None, None]})
         self.assertEqual((metrics["write"]["value"], metrics["read"]["value"], metrics["false"]["value"]),
-                         (1 / 2, 2 / 3, 0))
+                         (1 / 2, 1, 0))
         self.assertEqual((off["metrics"]["write"]["value"], off["metrics"]["read/single_session"]["value"],
                           off["metrics"]["read/abstention"]["value"]), (0, 0, 1))
         rows = {row["metric"]: row for row in noise.report(records)}
-        self.assertEqual((rows["read"]["mean"], rows["read"]["cases"], rows["applicable"]["cases"]), (2 / 3, 3, 3))
+        self.assertEqual((rows["read"]["mean"], rows["read"]["cases"], rows["applicable"]["cases"]), (1, 3, 3))
         written = (out.read_text() + out.with_name("off.jsonl").read_text()).lower()
         for said in ("pumpernickel", "corwin", "kettle", "what is my cat called", UNSURE.lower(), str(ROOT).lower()):
             with self.subTest(said=said):

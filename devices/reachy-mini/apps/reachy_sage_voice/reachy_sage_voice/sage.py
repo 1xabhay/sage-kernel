@@ -429,6 +429,7 @@ class SageProcessor(FrameProcessor):
         turn = self._turn
         running = turn is not None and not turn.ended
         joins = (running and turn.reply_seq is None and turn.first_audio_at is None
+                 and not turn.moment  # the TV's words, never the person's
                  and not self._anothers(turn, speaker))
         if not (rule := self._attended(heard, signals, joins)):
             return  # and a turn still running runs on: talk between others does not replace it

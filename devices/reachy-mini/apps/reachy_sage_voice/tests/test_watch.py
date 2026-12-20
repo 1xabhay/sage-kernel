@@ -52,6 +52,14 @@ def test_a_big_moment_gets_words_first_then_moves():
     assert any(e in media_cheers() for e in emotes)  # the next one is a move alone
 
 
+def test_the_tvs_moment_never_leads_the_persons_line():
+    session = FakeSession()  # thinking: the moment has no reply yet; nobody has a voiceprint
+    moment = "And he's through, what an overtake into the lead at turn four!"
+    run(make(session, emotes=[]),
+        [*broadcast(moment), heard("Sage, who's leading?"), SleepFrame(0.1)])
+    assert [text for _, text, _ in session.started][-2:] == [moment, "Sage, who's leading?"]
+
+
 def media_cheers():
     from reachy_sage_voice.expressions import REACTIONS
     return REACTIONS["cheer"]

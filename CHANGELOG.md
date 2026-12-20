@@ -51,6 +51,15 @@ and every protocol change is listed under **Protocol**.
   writer still runs once, after the conversation. The lines go when the conversation ends or with a forget;
   the newest 40 are kept. The checkpoint gains `earlier`, and its exchanges `who`. Character key added:
   `prompt.earlier`.
+- How long ago something was said is worked out by the kernel, not the model (memory benchmark, 2026-12: time
+  questions answered right 44% of the time with the memory stored 94%). Each record in the memory block and on
+  the newest line ends with `(said today)`, `yesterday`, `N days ago` (2 to 6), `a week ago` (7 to 13),
+  `N weeks ago` (14 to 59 days), `N months ago` (60 to 364) or `over a year ago`: whole calendar days in
+  `SAGE_TZ`, so two minutes across midnight is yesterday. A record's `at` is now when its cited line was heard,
+  where it was when the writer ran, which could be the next day. Records that ride on the newest line are
+  listed newest first. The block keeps its 600 characters: with the phrases the oldest open thread is the
+  first left out. It changes at midnight, one re-read of the history a day. Character keys added:
+  `calendar.ago` (seven texts), `templates.said`.
 - A hosted answer that ends with no text is answered by the local model. A local stream that is cut,
   malformed or ends before its `done` chunk fails the turn as an `OSError`, never as half an answer.
 - Character keys added: `prompt.memory_withheld`, `lines.remembers_guest`, `patterns.names`.

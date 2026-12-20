@@ -97,6 +97,8 @@ and every protocol change is listed under **Protocol**.
 
 ### Added
 
+- `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`: per metric, whether a change made an eval better, worse
+  or showed no difference, from two sets of records. A PR that changes talking or memory carries its output.
 - `python -m sage memory list | forget ID | edit ID "text" | add "text"`: what Sage remembers, each
   record with the line it came from, for its owner to see and fix while the kernel runs.
 - **Protocol** (v1.6, additive): a `submitted` request may carry `Sage-Speaker: owner` or `guest`

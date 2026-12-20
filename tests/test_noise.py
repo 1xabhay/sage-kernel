@@ -279,7 +279,7 @@ class CompareTests(unittest.TestCase):
         printed, status = self.compared(side("a", {"read": LOW}), [*side("b", {"read": HIGH})[:3]])
         self.assertEqual(status, 2)
         self.assertIn("Too few runs to conclude anything", printed)
-        self.assertNotRegex(printed, r"better|worse")
+        self.assertNotRegex(printed, r"(?i)better|worse")
 
     def test_it_prints_both_kernels_and_never_calls_no_difference_a_pass(self):
         base, change = side("a", {"read": MIXED}), side("b", {"read": MIXED})

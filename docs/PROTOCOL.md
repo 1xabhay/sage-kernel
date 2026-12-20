@@ -31,6 +31,11 @@ device's turn, and a `stop` naming another device's `turn_id` is `409 stale`
 instead of stopping it. A bare `stop` still stops every body. No device sends
 the second today (the Reachy voice app names only its own turns).
 
+**v1.3** (owner, 2026-12-19) answers one sentence once when two bodies hear it
+(§3, §7): the second body to submit the same spoken line is refused
+`409 duplicate`. Still protocol `1`. A device alone with the kernel, a typed
+line and a line with no `input` see no change.
+
 **Versions.** A protocol version is an integer. It is in every route
 (`/v1/...`), and a device and the kernel agree on one in `hello`: the device
 lists the versions it speaks in `protocols`, the kernel answers with the one it
@@ -271,6 +276,8 @@ so is any field a kind does not list below. `turn_id` ≤ 128 chars, `text` ≤
   run alongside (v1.2). Resubmitting a
   `turn_id` this device already submitted admits nothing and returns the
   current state. `input` (v1.1) says how the line came in (below).
+  A spoken line another device submitted first is refused `409 duplicate`
+  (v1.3, below).
 - `stop` `{turn_id?}` cancels running turns and delivers a `stop` effect to
   each device that is acting (§5). Any authenticated device may send it, at any
   time; it is journaled with its sender. Without `turn_id` it is the global
@@ -308,6 +315,19 @@ unfinished (no end mark) or repeating itself like song lyrics is marked. The
 kernel no longer guesses who a short line was said to: a body sends the lines
 that are for Sage. `input` is journaled with the line and kept with its
 exchange.
+
+**Same utterance** (v1.3). Two bodies in one room hear one sentence, and each
+submits it. The kernel answers the first to arrive. A `submitted` whose
+`input.medium` is `speech` is refused `409 duplicate` when another device
+submitted a `speech` line at most 5 seconds before it, by the kernel's clock,
+and the two texts are the same line: in lower case and without punctuation,
+their similarity (the ratio of Python's `difflib.SequenceMatcher`) is 0.8 or
+more. "Is the tea ready yet" and "is the tea ready yet?" are one line. The
+first line counts while its turn runs and after its reply is done. The refused
+line starts no turn and is not journaled; its device drops it and does not
+retry. A `text` line and a line with no `input` are never refused this way and
+never make another line a duplicate. A device's own earlier line is not
+compared, so a person can say the same thing twice to one body.
 
 **Acts** (v1.1). A body reports each plan it ran by itself (a reflex or a
 grammar command) and each line it spoke outside a turn ("I'm listening"):
@@ -616,6 +636,7 @@ Every error is `{"code", "message"}`; the message says what to do next.
 | 401 | `unauthorized` | Missing or unknown token |
 | 404 | `not_found` | No such route |
 | 409 | `busy` | Another turn of this device is running. Retry the same `turn_id` |
+| 409 | `duplicate` | Another device submitted this spoken line first and is answered (§3). Drop the turn; do not retry |
 | 409 | `unknown_pending` | This device's reply was interrupted by a restart. It must `acknowledged` it first |
 | 409 | `forbidden` | This device may not do that, e.g. acknowledge another device's turn or report its result |
 | 409 | `stale` | A `stop` named a turn of the sender's that is neither running nor being acted on, or another device's turn; nothing was stopped |
@@ -635,7 +656,8 @@ Every error is `{"code", "message"}`; the message says what to do next.
   returns the same effects with the same `sequence` values, after a kernel
   restart at any point too. Only `reply_delta` is not journaled.
 - An interrupted turn is never replayed.
-- Another device's turn never refuses this device's (v1.2).
+- Another device's turn never refuses this device's (v1.2), except a spoken
+  line that device submitted first: `duplicate` (v1.3).
 - **Decided (lead):** a `storage` failure is safe to retry with the same
   request.
 

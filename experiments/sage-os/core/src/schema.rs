@@ -1,5 +1,6 @@
 //! Checks a tool call's input against the tool's `inputSchema`.
 
+use alloc::{format, string::String};
 use serde_json::Value;
 
 /// What is wrong with `value` under `schema`, if anything.
@@ -19,9 +20,7 @@ pub fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
             "boolean" => value.is_boolean(),
             "null" => value.is_null(),
             "number" => value.is_number(),
-            "integer" => {
-                value.is_i64() || value.is_u64() || value.as_f64().is_some_and(|f| f.fract() == 0.0)
-            }
+            "integer" => value.is_i64() || value.is_u64() || value.as_f64().is_some_and(whole),
             _ => true,
         };
         if !fits {
@@ -65,4 +64,32 @@ pub fn check(schema: &Value, value: &Value, at: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Whether `f` has no fraction, as `f.fract() == 0.0`: without the standard library floats do
+/// not round. From 2^53 up every float is whole; below it the cast to i64 is exact.
+fn whole(f: f64) -> bool {
+    f.abs() >= 9_007_199_254_740_992.0 && f.is_finite() || f as i64 as f64 == f
+}
+
+#[cfg(test)]
+#[test]
+fn whole_is_a_zero_fraction() {
+    let inf = f64::INFINITY;
+    for f in [
+        0.0,
+        -0.0,
+        3.0,
+        -3.0,
+        0.5,
+        -2.5,
+        1e15 + 0.5,
+        1e300,
+        -1e300,
+        inf,
+        -inf,
+        f64::NAN,
+    ] {
+        assert_eq!(whole(f), f.fract() == 0.0, "{f}");
+    }
 }

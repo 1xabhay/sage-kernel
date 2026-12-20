@@ -15,9 +15,10 @@ import time
 import uuid
 from pathlib import Path
 
+from updown import DOCKER  # one command for the live journal: SAGE_DOCKER, by default the colima context
+
 ROOT = Path(__file__).resolve().parents[1]
 KERNEL, VOLUME = "sage-kernel-kernel-1", "sage-kernel_kernel-data"
-DOCKER = ("docker", "--context", "colima")  # named: the default context has fallen back before (2026-10-20)
 
 # Runs inside the kernel's image, as its user, on the volume: argv is the data folder and a stamp, stdin the
 # backup. The old journal and its sqlite side files are renamed, the new one is written beside and renamed in.

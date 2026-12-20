@@ -1,0 +1,172 @@
+"""make install ROBOT=<host>: from a fresh clone to a talking robot, in one command.
+
+make install with no ROBOT: the same for a Mac with no robot. Nothing is asked of a robot, the token is
+the one of the device named mac, and in place of the robot's voice and sage-up it readies the voice's
+environment and says how to talk (make talk). Every deploy has already started what make talk needs;
+sage-up would refuse, since it requires the robot's voice job.
+
+It checks what must be there before anything is downloaded (the tools, the robot, Docker), writes the
+two settings files with one new token, and then runs the targets a person would run by hand, in
+order: the kernel, the speech and research services, the native text to speech, the voice, and
+sage-up. A second run keeps every setting that is there and deploys again.
+
+What it cannot do for the person: install Homebrew's tools, switch the robot on and put it on the
+same network, and allow "Local Network" for Python when macOS asks.
+"""
+
+from __future__ import annotations
+
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from updown import DOCKER  # one Docker command for every target: SAGE_DOCKER, by default the colima context
+
+VOICE = "devices/reachy-mini/apps/reachy_sage_voice"
+TOOLS = ("docker", "uv", "ollama")
+DEVICE = "reachy"  # the robot's name in the kernel's SAGE_DEVICES
+MAC = "mac"  # the body with no robot (make talk)
+URLS = ("SAGE_VOICE_KERNEL_URL", "SAGE_VOICE_STT_URL", "SAGE_VOICE_TTS_URL")
+PLACEHOLDER = "replace-with"
+# ponytail: the VM the author runs the services in; a guess for another Mac, never measured on one.
+VM = ("colima", "start", "--cpu", "4", "--memory", "8")
+
+
+def settings(file: Path) -> dict[str, str]:
+    """Return the KEY=value lines of a settings file."""
+    return dict(line.split("=", 1) for line in file.read_text().splitlines()
+                if "=" in line and not line.lstrip().startswith("#"))
+
+
+def fill(file: Path, values: dict[str, str]) -> None:
+    """Set each key that is missing or empty; a value that is there is the owner's and is kept."""
+    lines, have = file.read_text().splitlines(), settings(file)
+    for key, value in values.items():
+        if have.get(key, "").strip():
+            continue
+        at = next((i for i, line in enumerate(lines) if line.startswith(f"{key}=")), None)
+        if at is None:
+            lines.append(f"{key}={value}")
+        else:
+            lines[at] = f"{key}={value}"
+    file.write_text("\n".join(lines) + "\n")
+    file.chmod(0o600)
+
+
+def token_for(root: Path, zone: str, device: str = DEVICE) -> str:
+    """Return the device's token from the kernel's .env, written with a new one if there is no .env.
+
+    A .env with no token for the robot is the owner's to edit; the Mac's own body is added to it.
+    """
+    env = root / ".env"
+    if not env.exists():
+        token = secrets.token_urlsafe(32)
+        text = (root / ".env.example").read_text()
+        placeholder = next(v for v in settings(root / ".env.example")["SAGE_DEVICES"].split("=") if PLACEHOLDER in v)
+        env.touch(mode=0o600)
+        env.write_text(text.replace(f"{DEVICE}={placeholder}", f"{device}={token}"))
+        fill(env, {"SAGE_TZ": zone})
+        return token
+    have = [d.strip() for d in settings(env).get("SAGE_DEVICES", "").split(",") if d.strip()]
+    devices = dict(d.split("=", 1) for d in have if "=" in d)
+    if device == MAC:
+        # A placeholder is in .env.example, so public: the kernel must never be given it as a token.
+        keep = [d for d in have if PLACEHOLDER not in d]
+        if PLACEHOLDER in devices.get(MAC, PLACEHOLDER):
+            devices[MAC] = secrets.token_urlsafe(32)
+            keep.append(f"{MAC}={devices[MAC]}")
+        if keep != have:
+            lines = env.read_text().splitlines()
+            at = next((i for i, line in enumerate(lines) if line.startswith("SAGE_DEVICES=")), len(lines))
+            lines[at:at + 1] = ["SAGE_DEVICES=" + ",".join(keep)]
+            env.write_text("\n".join(lines) + "\n")
+            env.chmod(0o600)
+        return devices[MAC]
+    if PLACEHOLDER in devices.get(device, PLACEHOLDER):
+        sys.exit(f"make install: {env} has no token for the robot. Add {DEVICE}=<32 or more random characters> "
+                 "to its SAGE_DEVICES, or move the file away to have a new one written.")
+    return devices[device]
+
+
+def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.which, zone: str = "",
+            wait=time.sleep) -> None:
+    """Check, write the settings, then deploy each part in order; stop at the first step that fails."""
+    missing = [tool for tool in TOOLS if not which(tool)]
+    if missing:
+        sys.exit(f"make install: {', '.join(missing)} not found. Install with: brew install {' '.join(missing)}")
+    env = root / ".env"
+    if robot and env.exists():
+        token_for(root, zone)  # refuses here, before anything runs, if it holds no token for the robot
+    status = f"http://{robot}:8000/api/daemon"
+    if robot and run(["curl", "-sf", "-m", "10", "-o", "/dev/null", f"{status}/status"], check=False).returncode:
+        sys.exit(f"make install: no robot answers at {robot}. Is it switched on, on this network, and is "
+                 f"that its name? (make install ROBOT=<host>; macOS may ask to allow Local Network.)")
+    if run([*DOCKER, "compose", "version"], check=False).returncode:  # a plugin: it answers without a daemon
+        sys.exit('make install: `docker compose` does not answer. Install with: brew install docker-compose, then '
+                 'add what Homebrew prints to ~/.docker/config.json: "cliPluginsExtraDirs": '
+                 '["/opt/homebrew/lib/docker/cli-plugins"]')
+    if run([*DOCKER, "info"], check=False).returncode:
+        if "colima" not in DOCKER or not which("colima"):
+            sys.exit(f"make install: Docker does not answer at `{' '.join(DOCKER)}`. Start it, or: brew install colima")
+        run(list(VM))
+    token = token_for(root, zone, DEVICE if robot else MAC)
+    if not voice_settings.exists():
+        voice_settings.parent.mkdir(parents=True, exist_ok=True)
+        voice_settings.touch(mode=0o600)
+        voice_settings.write_text((root / VOICE / ".env.example").read_text())
+    example = settings(root / VOICE / ".env.example")
+    fill(voice_settings, {"SAGE_VOICE_KERNEL_TOKEN": token, "REACHY_MINI_HOST": robot} if robot
+         else {"SAGE_VOICE_LOCAL_TOKEN": token, **{key: example[key] for key in URLS}})
+    (root / ".deploy" / "hf").mkdir(parents=True, exist_ok=True)  # pocket-on refuses without the shared cache
+    model = settings(env).get("SAGE_MODEL") or settings(root / ".env.example")["SAGE_MODEL"]
+    answers = ["sh", "-c", "ollama list > /dev/null 2>&1"]
+    if run(answers, check=False).returncode:  # Homebrew's Ollama does not run until it is started
+        if which("brew"):
+            run(["brew", "services", "start", "ollama"], check=False)
+        for _ in range(30):  # seconds: the server answers within a few of its start
+            if not run(answers, check=False).returncode:
+                break
+            wait(1)
+        else:
+            sys.exit("make install: Ollama does not answer. Start it in another terminal with: ollama serve "
+                     "(or open the Ollama app), then run make install again: what is done is kept.")
+    body = [["make", "-C", VOICE, "deploy"], ["make", "sage-up"]] if robot else [["uv", "sync", "--directory", VOICE]]
+    for step in (["ollama", "pull", model],
+                 *([["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"]]
+                   if robot else []),  # the voice wakes it
+                 # A kernel that is there but stopped (after sage-down): make up copies the journal through
+                 # a running kernel and refuses without one. On a first install there is none, and this is silent.
+                 ["sh", "-c", f"{' '.join(DOCKER)} start sage-kernel-kernel-1 > /dev/null 2>&1 || true"],
+                 ["make", "up"],
+                 ["make", "-C", f"{VOICE}/services", "deploy", "SHA=HEAD"],
+                 ["make", "-C", f"{VOICE}/services", "pocket-on"],
+                 *body):
+        print(f"install: {' '.join(step)}", flush=True)
+        run(step)
+    print("sage: installed and up. Say hello to your robot." if robot else
+          f"sage: installed. To talk to it, type this, with headphones for the first try:\n  make -C {VOICE} talk")
+
+
+def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
+    """Run with the terminal's own output: the downloads and builds show their progress."""
+    done = subprocess.run(command, check=False)
+    if check and done.returncode:
+        sys.exit(f"make install: stopped at `{' '.join(command)}` ({done.returncode}). Fix that and run it "
+                 "again: what is done is kept.")
+    return done
+
+
+def _zone() -> str:
+    """The Mac's time zone as an IANA name, or "" (the kernel then keeps UTC)."""
+    parts = Path("/etc/localtime").resolve().parts
+    return "/".join(parts[parts.index("zoneinfo") + 1:]) if "zoneinfo" in parts else ""
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2:
+        sys.exit("usage: make install, or with a robot: make install ROBOT=<its host name or address>")
+    install(_run, Path.cwd(), Path.home() / "Library" / "Application Support" / "reachy_mini" / "sage_voice" / ".env",
+            "".join(sys.argv[1:]), zone=_zone())

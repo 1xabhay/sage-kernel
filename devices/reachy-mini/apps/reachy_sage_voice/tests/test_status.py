@@ -4,6 +4,7 @@ The HTTP layer is a fake ``urlopen``: each URL answers JSON, an HTTP error, or
 nothing at all.
 """
 
+import ast
 import io
 import json
 import os
@@ -12,6 +13,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import pytest
+
+import reachy_sage_voice
 from reachy_sage_voice.status import main, render
 
 NO_VOICE = Path("/nonexistent/reachy-sage-voice-motion.json")
@@ -70,11 +74,14 @@ def test_a_daemon_whose_backend_is_not_ready_is_down():
     assert lines["robot"].split()[1] == "down" and "backend not ready" in lines["robot"]
 
 
-def test_a_mic_whose_asr_beam_is_not_routed_is_down():
-    # Recordings and STT need the ASR beam on R: make -C robot beam-on.
+def test_a_mic_whose_asr_beam_is_not_routed_is_a_warning_that_says_how_to_route_it():
+    # The beam is written over SSH with a key the owner put on the robot. A robot without it
+    # keeps its factory routing, which the voice hears too: no reason to refuse a deploy.
     code, lines = status({**UP, BEAM: {"name": "AUDIO_MGR_OP_R", "values": [8, 0]}})
-    assert code == 1
-    assert lines["beam"].split()[1] == "down" and "mic beam: not routed" in lines["beam"]
+    assert code == 0
+    assert lines["beam"].split()[1] == "warn" and "mic beam: not routed" in lines["beam"]
+    assert "optional" in lines["beam"] and "make -C robot beam-on" in lines["beam"]
+    assert "ssh-copy-id pollen@" in lines["beam"]
 
 
 def test_a_daemon_in_error_is_down_with_its_error():
@@ -195,14 +202,25 @@ def test_a_kernel_that_does_not_answer_is_down():
 def test_an_optional_layer_down_is_a_warning_and_a_required_one_fails(tmp_path):
     """Deploy runs status: an optional layer down warns, a required one fails.
 
-    The face is optional (tracking and watch off, or nobody in view); robot, beam, stt, tts and
-    kernel are required.
+    The face is optional (tracking and watch off, or nobody in view), and so is the beam (a robot
+    without the owner's SSH key); robot, stt, tts and kernel are required.
     """
-    layers = {"voice.face": {"layer": "voice.face", "ok": False, "since": time.time(),
-                             "detail": "stale"}}
+    layers = {name: {"layer": name, "ok": False, "since": time.time(), "detail": "stale"}
+              for name in ("voice.face", "voice.beam")}
     code, lines = status(UP, motion=heartbeat(tmp_path / "beat.json", layers))
     assert code == 0 and lines["voice.face"].split()[1] == "warn"
+    assert lines["voice.beam"].split()[1] == "warn"
     layers["voice.kernel"] = {"layer": "voice.kernel", "ok": False, "since": time.time(),
                               "detail": "no answer"}
     code, lines = status(UP, motion=heartbeat(tmp_path / "beat.json", layers))
     assert code == 1 and lines["voice.kernel"].split()[1] == "down"
+
+
+@pytest.mark.parametrize("name", ["status.py", "chip.py", "preflight.py"])
+def test_what_make_runs_with_the_macs_own_python3_runs_on_its_3_9(name):
+    # make status, preflight and -C robot beam-* use plain python3, which is 3.9.6 on a stock Mac:
+    # there `X | None` in a signature raises unless annotations are never evaluated.
+    tree = ast.parse((Path(reachy_sage_voice.__file__).parent / name).read_text(),
+                     feature_version=(3, 9))
+    assert any(isinstance(node, ast.ImportFrom) and node.module == "__future__"
+               and node.names[0].name == "annotations" for node in tree.body)

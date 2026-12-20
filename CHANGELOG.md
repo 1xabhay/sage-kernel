@@ -90,6 +90,22 @@ and every protocol change is listed under **Protocol**.
   doubles the wait, replacing "never twice unanswered".
 - `evals/companion.py` scores the conversation design on a journal's lines: as recorded, the recorded answers through this kernel
   (no model), and, with `--model`, answered again.
+- The speech persona fits any body: it opens "You are Sage, a friend talking aloud with the person" (main said
+  "a small robot friend talking with the person in front of you", the redesign "a small robot companion at home
+  with the person talking to you"). A body's own `body` text says what it is. The rest of the persona is the
+  companion's, above, for every speaking body, the Reachy voice included: it has no persona of its own any more.
+- A `SAGE_DEVICES` token that is still the placeholder from `.env.example` (`replace-with...`) stops the
+  kernel at start, naming the device: the placeholder is public and was accepted as a token.
+- The voice's local text to speech times each streamed word by Pocket TTS's own attention to its
+  text instead of the word's share of a guessed sentence length: a word goes out with the 80 ms
+  frame it starts in (starts within 160 ms of the recogniser's for 85% of words, against 30%;
+  `bench/LEDGER.md`, "Voice word timings"). A sentence that cannot be aligned keeps the guess and
+  logs why once. One generation runs at a time, and the first audio waits for the second frame.
+- The voice's native text to speech is deployed like the voice: its services' `pocket-on SHA=<sha>` runs it from a
+  `git archive` export of one commit (`.deploy/tts/<sha>`), tested there first, with one shared model cache
+  (`.deploy/hf`), a line in the deploy log and the last three exports kept. A deploy that fails loads the
+  agent that ran before. How, and the one-time cache move:
+  [docs/DEPLOYING.md](docs/DEPLOYING.md#voice-services-the-native-tts).
 
 ### Added
 
@@ -109,6 +125,42 @@ and every protocol change is listed under **Protocol**.
   Text only, and the key is never logged. SECURITY.md says exactly what leaves. Unset: no change.
 - **Protocol** (v1.5, additive): a `submitted` request may carry the header `Sage-Addressed: 1`. A kernel
   that does not know it ignores it; no event field changes.
+- `python3 -m evals.noise`: a written eval run K times against a model, one record of counts and metric
+  values per run, and a report of each metric's mean, run-to-run spread, bootstrap 95% interval and minimum
+  detectable difference. How to run and read it: [evals/README.md](evals/README.md).
+- `python3 -m evals.noise run memory`: a memory benchmark of 48 scripted multi-session cases (recall in and
+  across sessions, time, updates, abstention, voice), scored by code as write, read and false-memory rates
+  per ability, against the kernel of any checkout (`--kernel`); `memory_off` is its no-memory control and
+  `memory_gate` what a missed "said to Sage" mark costs. [evals/README.md](evals/README.md).
+
+### Fixed
+
+- **Protocol:** the `stop` effect delivered for a Stop naming a turn carries that turn's `turn_id` (a
+  bare Stop's stays null). The Reachy voice body ignores a stop naming a turn it has since replaced:
+  the kernel's answer to the body's own stop of a short line no longer ends the question that followed.
+- The Reachy voice's status shows the motion link up again in a session after one that lost it,
+  and the motion runner logs one line at each yield: how far a listening reflex went and what was left
+  on the robot. These three ran on the live robot and were missing from `main`.
+
+### Protocol
+
+- **Changed** (v1.5): the manifest's `moves` field is ignored and `moves` is no longer listed in
+  `features`; a line is framed `heard (unclear): "…"`, on the newest message only, and without a
+  `confidence` only an unfinished or repeating line is; an exact repeat where no words are needed
+  is delivered as its tool effects alone, with no reply; a turn with no reply is not kept in the
+  model's context; `SAGE_NUDGE_GAP_S` defaults to 1200 and doubles per unanswered nudge.
+- v1.3, same utterance (§3, §7): when two devices submit the same spoken line (`input.medium: speech`)
+  within 5 seconds, the kernel answers the first and refuses the second with the new error
+  `409 duplicate`. The texts are compared in lower case without punctuation, by `difflib.SequenceMatcher`
+  ratio at 0.8 or more. A typed line, a line with no `input` and a device's own repeat are unaffected.
+  Still protocol `1`; a lone device sees no change, and a body built on `sage_device` needs none (its
+  `Session.start` already returns "refused"). Before, two bodies in one room each answered the sentence.
+  The checkpoint's turns gain `said` and `said_at`; earlier checkpoints read as before.
+
+## [0.3.0] - 2026-11-23
+
+### Added
+
 - The pet's character is a file: its name and the near-misses of it, the persona, the examples, the notes
   to the model and the fixed spoken lines moved from `sage/policy.py` to `sage/character.json`.
   `SAGE_CHARACTER` names another file, read once at start; one missing a key, or with a key of the wrong
@@ -157,9 +209,6 @@ and every protocol change is listed under **Protocol**.
 
 ### Fixed
 
-- **Protocol:** the `stop` effect delivered for a Stop naming a turn carries that turn's `turn_id` (a
-  bare Stop's stays null). The Reachy voice body ignores a stop naming a turn it has since replaced:
-  the kernel's answer to the body's own stop of "Okay, Sage." no longer ends the question that followed.
 - The pet's name heard a little wrong ("age", "saige", "sayge", "sarge" for "Sage") as a short
   line's first or last word counts as said to Sage and reaches the model; it got a head tilt and
   no answer before. No prompt change.
@@ -177,12 +226,6 @@ and every protocol change is listed under **Protocol**.
   to such a line is never a miss.
 
 ### Protocol
-
-- **Changed** (v1.5): the manifest's `moves` field is ignored and `moves` is no longer listed in
-  `features`; a line is framed `heard (unclear): "…"`, on the newest message only, and without a
-  `confidence` only an unfinished or repeating line is; an exact repeat where no words are needed
-  is delivered as its tool effects alone, with no reply; a turn with no reply is not kept in the
-  model's context; `SAGE_NUDGE_GAP_S` defaults to 1200 and doubles per unanswered nudge.
 
 - v1.2, per-device turn lanes (§1, §3, §5, §7): each device has its own turn.
   Another body's turn no longer makes a device `busy`; a turn cut off by a
@@ -268,6 +311,7 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/1xabhay/sage-kernel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/1xabhay/sage-kernel/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/1xabhay/sage-kernel/releases/tag/v0.1.0

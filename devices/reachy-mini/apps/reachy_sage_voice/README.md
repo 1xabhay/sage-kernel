@@ -23,6 +23,9 @@ emotes. Every model runs on your own machine.
 
 ## Quick start
 
+On a Mac, `make install ROBOT=<the robot's host>` from the root of the checkout does all of the
+below and the kernel too (see the root README). By hand:
+
 Prerequisites:
 
 - macOS or Linux, with [uv](https://docs.astral.sh/uv/) and Docker (Compose v2).
@@ -90,7 +93,7 @@ make deploy RECORDINGS=<folder>  # also record each start's utterances in <folde
 make logs                # follow the running voice's log
 make agents              # the voice's and azelma's LaunchAgents: loaded, pid, last exit
 make undeploy            # stop it and remove the LaunchAgent
-make -C services pocket-on   # azelma natively as its own LaunchAgent; pocket-off back to Docker
+make -C services pocket-on   # azelma natively as its own LaunchAgent; pocket-off stops it
 ```
 
 A lost robot link never ends the voice: it waits for the robot, a log line a
@@ -98,7 +101,8 @@ minute, and carries on when the robot is back, beam routed again.
 
 `make deploy` refuses a dirty tree, exports the commit to `.deploy/voice/<sha>`
 at the monorepo root (git-ignored; the last three stay), runs `uv sync --locked`
-and the whole test suite there, then `make status`, and only then loads
+and the whole test suite there, then `make status` without its `voice.*` lines (the voice
+being replaced may be what is down), and only then loads
 `~/Library/LaunchAgents/ai.sage.reachy-voice.plist` and waits for the log
 (`~/Library/Logs/reachy-sage/bot-<sha>.log`) to show the pipeline running. Each
 deploy adds a line to `~/Library/Logs/reachy-sage/DEPLOYS.log`. One known
@@ -174,6 +178,8 @@ missing one stops the app with its name.
 | `SAGE_VOICE_VISION_MODEL` | none (no sight) | The local vision model (Ollama) that turns a camera frame into a sentence when asked "What do you see?", "What am I holding?": only the words go to the kernel, the frame is never kept, and people are only "a person". Named, the body declares the `vision` sense and describes what it sees. Off by default: on a 16 GB Mac a second model beside the kernel's evicts it (measured 2026-11-08) |
 | `SAGE_VOICE_VISION_URL` | `http://127.0.0.1:11434` | Its Ollama |
 | `SAGE_VOICE_SCENE_S` | `0` | Every this many seconds, while quiet, a changed scene is told to the kernel, so replies can refer to it; `0`: only when asked |
+| `SAGE_VOICE_LOCAL_BODY` | a Mac's microphone and speaker | With no robot only (below): what the body is, as the model is told it, for another body with the same parts |
+| `SAGE_VOICE_LOCAL_TOKEN` | the robot's token | With no robot only: this body's own token in the kernel, for the device named `mac` |
 | `SAGE_VOICE_IDLE` | `1` | `0`: no idle motion and no glance toward your voice when you start speaking |
 | `SAGE_VOICE_IDLE_SCALE` | `1` | Multiplies every idle amplitude (head about 12° yaw, 6° pitch, 4° roll, body sway 8°, antennas), within fixed limits: `0.5` calmer, `1.5` livelier, `0` still |
 | `SAGE_VOICE_MOTION_SPEED` | `1` | With the motion arbiter (the default; `SAGE_VOICE_ARBITER=0` rolls back to the old path): how fast moves go (looks, turns, glances, home; at `1` the body turns at most 45°/s, the head 90°/s), from `0.25` to `2`: `0.5` slower and softer, `2` twice as fast |
@@ -275,11 +281,34 @@ It never reaches the live kernel or its journal.
 cd ../reachy_sim && uv run pytest -q tests/test_device.py
 ```
 
+## With no robot
+
+The same voice on this Mac's microphone and speaker, or on WAV files
+(`reachy_sage_voice/local.py`): it declares a body that hears and speaks, with no moves, no tools
+and no camera.
+
+```sh
+make talk                                 # the Mac's default microphone and speaker, until Ctrl-C
+make talk IN=question.wav OUT=reply.wav   # WAV files instead
+```
+
+`make talk` with no files has not yet been run on real devices. Wear headphones for the first try:
+on open speakers the microphone hears the reply, and the echo cancellation is untested here. It
+uses the Mac's default input and output (System Settings, Sound), so earbuds need no setting, and
+macOS asks once to let the terminal use the microphone. It refuses to start, before opening a
+device, if a setting is missing or the kernel, STT or TTS does not answer.
+
+Each `--in` file is one turn: 16 kHz 16-bit WAV, heard in real time. What Sage says is written to
+`--out` at 24 kHz, `--wait` seconds (default 15) after the last file. It needs the kernel, STT and
+TTS settings above, with a device token of its own in `SAGE_VOICE_KERNEL_TOKEN`: the kernel's
+token for the device named `mac`, never the robot's.
+
 ## Development
 
 ```sh
 make test                # the app's tests: no robot, no network, no GPU
-make -C services test    # the STT and TTS contract tests (loads the real models), and research's (offline)
+make -C services test    # the services' tests that load no model (research's, offline)
+make -C services test-models   # the STT and TTS contract tests: they load the real models, so stop the pet first
 make hygiene             # lint, imports, vuln (uv audit; audit-ignore.txt says why each is ignored), secrets, test
 ```
 

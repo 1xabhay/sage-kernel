@@ -1,0 +1,9 @@
+[package]
+name = "sage-guest"
+version = "0.1.0"
+edition = "2024"
+description = "sage-core as a bare RISC-V program: one JSON request in, one JSON answer out (`make guest`)."
+license = "MIT"
+
+[dependencies]
+sage-core = { path = "../core" }

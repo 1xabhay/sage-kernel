@@ -380,6 +380,51 @@ class Lanes(unittest.TestCase):
                          "phone")  # `turn` stays the last lane touched, so today's kernel can still read it
 
 
+class SameUtterance(unittest.TestCase):
+    """Two bodies in one room hear one sentence: the first to submit it is answered, the other is refused."""
+    SPOKEN, TEA = {"medium": "speech"}, "Is the tea ready yet"
+
+    def heard(self, text, source, turn_id, now, state=None, input=SPOKEN):
+        return policy.submit(state or Companion(), source, turn_id, text, {}, False, input, now=now)[0]
+
+    def refused(self, *args, **kwargs):
+        with self.assertRaises(Refused) as refused:
+            self.heard(*args, **kwargs)
+        return refused.exception.code
+
+    def test_the_second_body_to_submit_a_spoken_line_is_refused_however_its_transcript_is_spelled(self):
+        first = self.heard(self.TEA, "reachy", "r1", 100.0)
+        self.assertEqual(self.refused("is the tea ready yet?", "mac", "m1", 101.0, first), "duplicate")
+        self.assertEqual(self.refused("Is the tea ready, yeah?", "mac", "m1", 104.9, first), "duplicate")
+        done, _ = answered(first)  # the first body's turn is over: its line still counts
+        self.assertEqual(self.refused(self.TEA, "mac", "m1", 101.0, done), "duplicate")
+        self.assertEqual(policy.lane(done, "mac").status, "none")  # refused: nothing started
+
+    def test_a_typed_line_a_later_line_or_another_sentence_is_admitted(self):
+        first = self.heard(self.TEA, "reachy", "r1", 100.0)
+        for case, (text, now, input) in {"typed": (self.TEA, 101.0, {"medium": "text"}),
+                                         "how it came in not said": (self.TEA, 101.0, None),
+                                         "10 s later": (self.TEA, 110.0, self.SPOKEN),
+                                         "another sentence": ("What is the weather today", 101.0, self.SPOKEN)}.items():
+            with self.subTest(case):
+                self.assertEqual(policy.lane(self.heard(text, "mac", "m1", now, first, input), "mac").status, "active")
+        typed = self.heard(self.TEA, "phone", "p1", 100.0, input={"medium": "text"})
+        self.assertEqual(policy.lane(self.heard(self.TEA, "mac", "m1", 101.0, typed), "mac").status, "active")
+
+    def test_a_body_repeating_its_own_line_is_not_refused_for_it(self):
+        done, _ = answered(self.heard(self.TEA, "reachy", "r1", 100.0))
+        again = self.heard(self.TEA, "reachy", "r2", 101.0, done)
+        self.assertEqual((again.turn.turn_id, again.turn.status), ("r2", "active"))
+
+    def test_the_heard_line_and_its_time_survive_the_checkpoint_and_an_older_checkpoint_has_none(self):
+        first = self.heard(self.TEA, "reachy", "r1", 100.0)
+        kept = policy.decode(json.loads(json.dumps(policy.encode(first))))
+        self.assertEqual(self.refused(self.TEA, "mac", "m1", 101.0, kept), "duplicate")
+        old = policy.encode(first)
+        old["turn"] = {k: v for k, v in old["turn"].items() if k in ("turn_id", "source", "status", "text", "timing", "input")}
+        self.assertEqual(policy.lane(self.heard(self.TEA, "mac", "m1", 101.0, policy.decode(old)), "mac").status, "active")
+
+
 class Provenance(unittest.TestCase):
     def test_the_prompt_is_one_frozen_value_with_a_stable_start(self):
         first = policy.compile_prompt(asked(), "reachy", MANIFEST)
@@ -843,11 +888,21 @@ class Persona(unittest.TestCase):
     def test_the_persona_engages_briefly_and_keeps_the_rules_that_matter(self):
         """Live run 5b: hollow replies ("Thank you.", "I'm here."), no question back, the person's name lost."""
         persona = policy.PERSONA.lower()
-        for needle in ("sage", "robot", "companion", "answer what", "ask", "their name", "short",
+        for needle in ("sage", "aloud", "answer what", "ask", "their name", "short",
                        "never claim a sense your body lacks", "never say labels, tool names or emoji aloud"):
             self.assertIn(needle, persona)
         for primer in ("show feelings", "lives in", "silence is fine", "mostly answer with a move", "emote"):
             self.assertNotIn(primer, persona)
+
+    def test_a_speech_body_with_no_moves_is_told_what_it_is_by_its_manifest_alone(self):
+        """A Mac's microphone and speaker, or glasses: no robot, and nobody "in front of" it."""
+        body = "A Mac computer: its microphone and speaker. No camera, nothing that moves."
+        declared = {"senses": ("speech",), "tools": (), "body": body}
+        system = policy.compile_prompt(asked(source="mac"), "mac", declared).system
+        self.assertTrue(system.startswith("You are Sage, a friend talking aloud with the person;"))
+        self.assertIn(body, system)
+        for wording in ("robot", "in front of you"):
+            self.assertNotIn(wording, system.lower())
 
 
 class Events(unittest.TestCase):

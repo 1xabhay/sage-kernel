@@ -13,9 +13,12 @@ from pathlib import Path
 
 KERNEL = "sage-kernel-kernel-1"
 SERVICES = ("reachy-sage-voice-searxng-1", "reachy-sage-voice-research-1", "reachy-sage-voice-stt-1")
+OPTIONAL = SERVICES[:2]  # song research and its web search: Sage hears and speaks without them
 JOBS = ("ai.sage.reachy-pocket", "ai.sage.reachy-voice")  # the TTS first: the voice speaks through it
 LOGIN = "ai.sage.up"
-DOCKER = ("docker", "--context", "colima")  # named: the default context has fallen back before (2026-10-20)
+# SAGE_DOCKER (the Makefile exports it). By default the colima context, named: the default context has fallen
+# back before (2026-10-20).
+DOCKER = tuple((os.environ.get("SAGE_DOCKER") or "docker --context colima").split())
 HEALTHY_WITHIN_S = 120
 
 
@@ -25,13 +28,20 @@ def up(run, agents: Path, uid: str, sleep=time.sleep) -> None:
         if not (agents / f"{job}.plist").exists():
             sys.exit(f"sage-up: {job} was never installed. Run the voice app's make deploy (and its "
                      "services' make pocket-plist) first.")
-    if run(["colima", "status"], check=False).returncode:
+    if run([*DOCKER, "info"], check=False).returncode:  # no daemon answers: the VM is Colima's to start, or nobody's
+        if "colima" not in DOCKER:
+            sys.exit(f"sage-up: Docker does not answer ({' '.join(DOCKER)} info). Start it, then make sage-up again.")
         run(["colima", "start"])
+    started = []
     for name in (KERNEL, *SERVICES):
-        if run([*DOCKER, "start", name], check=False).returncode:
+        if not run([*DOCKER, "start", name], check=False).returncode:
+            started.append(name)
+        elif name in OPTIONAL:
+            print(f"sage-up: {name} did not start (optional): skipped. The voice services' make deploy makes it.")
+        else:
             sys.exit(f"sage-up: there is no container {name}. Run make deploy (the kernel) and the voice "
                      "services' make deploy first.")
-    for name in (KERNEL, *SERVICES):
+    for name in started:
         for _ in range(HEALTHY_WITHIN_S):
             if run([*DOCKER, "inspect", "-f", "{{.State.Health.Status}}", name], check=False).stdout.strip() == "healthy":
                 break

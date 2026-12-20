@@ -467,7 +467,8 @@ async def report_presence(session, event: dict) -> None:
 async def run(media: ReachyMedia, play_emote: Callable, moves: Mapping,
               env: Mapping[str, str] = os.environ, play_sound: Callable | None = None,
               presence: Callable[[], bool] | None = None, observers: list | None = None,
-              recover: Callable | None = None, executor=None) -> None:
+              recover: Callable | None = None, executor=None,
+              session: Session | None = None) -> None:
     """Run the voice until cancelled. Always on: no idle timeout.
 
     A lost robot link (a quiet mic, or a ConnectionError from an emote or a
@@ -476,6 +477,7 @@ async def run(media: ReachyMedia, play_emote: Callable, moves: Mapping,
     SAGE_VOICE_MIC_RECOVERY=0.
     ``presence`` reads the face tracker; when given, seen/lost edges go to the kernel.
     ``observers`` watch the frames. The executor breathes beside the pipeline.
+    ``session`` is the body's own kernel session; without one it is a Reachy's (``kernel_session``).
     """
     lost = asyncio.get_running_loop().create_future()
 
@@ -498,7 +500,8 @@ async def run(media: ReachyMedia, play_emote: Callable, moves: Mapping,
         logger.info("the STT holds a voiceprint: only the owner is heard or barges in")
     if env.get("SAGE_VOICE_MIC_RECOVERY", "1") == "0":
         recover = None
-    session = kernel_session(env, moves, executor)  # the voice's and presence's: one hello
+    # the voice's and presence's: one hello
+    session = session or kernel_session(env, moves, executor)
     pipeline = build(media, play_emote, moves, env, play_sound, owner if enrolled else None,
                      link_lost, recover, executor=executor, session=session)
     await runner.add_workers(PipelineWorker(pipeline, idle_timeout_secs=None,

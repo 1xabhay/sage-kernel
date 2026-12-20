@@ -97,6 +97,11 @@ and every protocol change is listed under **Protocol**.
   with the person talking to you"). A body's own `body` text says what it is. The rest of the persona is the
   companion's, above, for every speaking body, the Reachy voice included: it has no persona of its own any more.
 
+### Fixed
+
+- The Reachy voice joins an earlier piece of speech (held, cut off, or a turn with no reply yet) to the next line
+  only when both carry the same speaker mark; a guest's words no longer reach the kernel as the owner's, or the reverse.
+
 ### Added
 
 - `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`: per metric, whether a change made an eval better, worse

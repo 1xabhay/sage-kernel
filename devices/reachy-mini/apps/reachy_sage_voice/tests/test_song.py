@@ -226,8 +226,8 @@ def test_while_it_listens_transcripts_are_dropped_and_a_barge_in_does_not_stop_i
     processor._song = listener
     submit = processor._submit
 
-    async def handled(heard, hold=True):
-        await submit(heard, hold)
+    async def handled(heard, signals, hold=True):
+        await submit(heard, signals, hold)
         submitted.append(heard)
     processor._submit = handled
 

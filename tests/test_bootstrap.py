@@ -20,7 +20,7 @@ STAMP = ROOT / "make" / "stamp.py"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 URL = "https://github.com/1xabhay/sage-kernel"
 BREW = "raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
-EVERY = ("uname", "xcode-select", "brew", "git", "make", "python3", "colima", "docker", "docker-compose", "uv", "ollama")
+EVERY = ("uname", "xcode-select", "brew", "git", "make", "python3", "uv", "ollama")
 FAKE = """#!/bin/sh
 case "${0##*/} $*" in
 "uname -s") echo "$FAKE_OS"; exit ;;
@@ -64,7 +64,7 @@ class Bootstrap(unittest.TestCase):
     def test_a_mac_with_only_homebrew_installs_the_tools_then_clones_then_runs_make_install(self):
         code, said, ran = self.sh(tools=("uname", "xcode-select", "brew", "git", "make"))
         self.assertEqual(code, 0, said)
-        self.assertEqual(ran, ["brew install python colima docker docker-compose uv ollama",
+        self.assertEqual(ran, ["brew install python uv ollama",
                                f"git clone --branch {self.ref} {URL} {self.clone}",
                                f"make -C {self.clone} install"])
         places = [said.index(f"+ {step}") for step in ran]  # each step is printed before it runs

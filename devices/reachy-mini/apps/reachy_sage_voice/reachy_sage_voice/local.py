@@ -50,7 +50,7 @@ NO_SOUND_LINE = ("I hear nothing from the microphone. Open System Settings, Priv
 #: A live microphone's noise is never exactly zero this long, in seconds, however quiet the room.
 #: ponytail: that macOS gives zeros when it refuses the microphone is a guess, not yet seen.
 ZEROS_S = 10
-#: The most one read returns: 20 ms, as the robot's microphone delivers.
+#: What one read returns: 20 ms, as the robot's microphone delivers.
 CHUNK = IN_RATE // 50
 #: Silence after each file, so one file is one turn.
 #: ponytail: fixed; a reply longer than a file plus this is talked over by the next file.
@@ -92,13 +92,16 @@ class FileMedia:
         """Nothing to release."""
 
     def get_audio_sample(self) -> npt.NDArray[np.float32] | None:
-        """Return up to 20 ms of what a microphone would have by now, silence after the files."""
-        count = min(CHUNK, int((self._clock() - self._started) * IN_RATE) - self._given)
-        if count <= 0:
+        """Return the next 20 ms once all of it is due, None until then; silence after the files.
+
+        Never less: the transport reads again at once, and thousands of scraps a second queue
+        ahead of the VAD, where an interruption then waits its turn behind them.
+        """
+        if int((self._clock() - self._started) * IN_RATE) - self._given < CHUNK:
             return None
-        chunk = self._audio[self._given:self._given + count]
-        self._given += count
-        return np.pad(chunk, (0, count - len(chunk)))
+        chunk = self._audio[self._given:self._given + CHUNK]
+        self._given += CHUNK
+        return np.pad(chunk, (0, CHUNK - len(chunk)))
 
     def start_playing(self) -> None:
         """Nothing to open: the file is written when playing stops."""

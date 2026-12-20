@@ -25,7 +25,7 @@ def write_wav(path, pcm, rate=16000):
     return path
 
 
-def test_a_fed_wav_comes_back_in_real_time_in_chunks_of_at_most_20_ms_then_silence(tmp_path):
+def test_a_fed_wav_comes_back_in_real_time_in_chunks_of_20_ms_then_silence(tmp_path):
     pcm = np.arange(1, 4001, dtype=np.int16)  # a quarter of a second
     now = [100.0]
     media = FileMedia([write_wav(tmp_path / "in.wav", pcm)], tmp_path / "out.wav",
@@ -36,12 +36,26 @@ def test_a_fed_wav_comes_back_in_real_time_in_chunks_of_at_most_20_ms_then_silen
     for tick in range(1, 17):  # one second
         now[0] = 100.0 + tick * TICK_S
         while (chunk := media.get_audio_sample()) is not None:
-            assert chunk.dtype == np.float32 and 0 < len(chunk) <= 320
+            assert chunk.dtype == np.float32 and len(chunk) == 320
             heard.append(chunk)
-        assert sum(map(len, heard)) == tick * 1000  # as much as a microphone would have by now
+        assert len(heard) == tick * 1000 // 320  # as much as a microphone would have by now
     heard = np.concatenate(heard)
     assert np.array_equal(heard[:4000], to_float32(pcm.tobytes()))
     assert not heard[4000:].any()  # silence after the file, never a mic gone quiet
+
+
+def test_a_reader_that_never_rests_gets_50_chunks_a_second_not_thousands_of_scraps(tmp_path):
+    # Scraps queued ahead of the VAD faster than it takes them, and an interruption waits behind
+    # them: on a slow machine the speaker stopped 2 s late (CI, 2026-12-20).
+    now = [100.0]
+    media = FileMedia([], tmp_path / "out.wav", clock=lambda: now[0])
+    media.start_recording()
+    chunks = []
+    for tick in range(4097):  # one second, asked about every quarter of a millisecond
+        now[0] = 100.0 + tick / 4096
+        if (chunk := media.get_audio_sample()) is not None:
+            chunks.append(len(chunk))
+    assert chunks == [320] * 50
 
 
 def test_what_is_played_is_written_as_a_24_khz_wav_when_playing_stops(tmp_path):

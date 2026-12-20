@@ -110,7 +110,7 @@ def provider(url: str, model: str, num_predict: int | None = None):
 
 # The memory writer: always this machine's model (owner, 2026-11-21: memory is written locally), with the
 # talking model's own sampling and context size: another num_ctx would reload the model under the conversation.
-# ponytail: 500 tokens for five short records and a day line, unmeasured; `python3 evals/memory.py writer` counts
+# ponytail: 500 tokens for five picks, far more than they need, unmeasured; `python3 evals/memory.py writer` counts
 # answers cut short.
 WRITER_PREDICT = 500
 

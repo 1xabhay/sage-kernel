@@ -428,15 +428,22 @@ after a conversation, never during a turn:
   what to keep. It is shown only the conversation's lines that were said to
   the kernel, not by a `guest`, not the TV's and not maybe misheard, each
   with its journal sequence, with the kernel's replies and the records it
-  holds. It answers at most 5 operations (`add`, `update`, `drop`) and one
-  line about the day. The kernel refuses any operation that does not cite
-  one of those lines, and any change to an `owner` record from a line in an
-  unknown voice. The call is dropped the moment any turn starts and made
+  holds. It answers at most 5 operations: `add` (a line's number and a
+  `kind`), `update` (a line that takes a record's place) and `drop` (a line
+  that ends one). It writes no text: the kernel stores the line as it was
+  said, or for a `promise` its own reply to the line, up to 120 characters
+  and never half a word. So the model can pick a poor line, such as a
+  question, but cannot make a fact up. The kernel refuses any operation that
+  does not cite one of those lines, a line it already holds, and any change
+  to an `owner` record from a line in an unknown voice. The call is dropped the moment any turn starts and made
   again after the next conversation; a conversation is never read twice.
-- A record is `{id, who, kind, text, at, from}`: `who` is `owner` or
+- A record is `{id, who, kind, text, at, from, quote}`: `who` is `owner` or
   `unknown` (the cited line's speaker; a guest is never stored), `kind` is
-  `person`, `like`, `thread`, `promise` or `day`, `from` the cited line's
-  sequence. Records live in the checkpoint; each change is a `remember` or
+  `person`, `like`, `thread` or `promise`, `from` the cited line's
+  sequence, `quote` true when `text` is the words that were said. A record
+  without it is in an earlier kernel's words or the owner's own from the
+  terminal, and is used as before; a `day` record (a line about the day) is
+  an earlier kernel's, no longer written. Records live in the checkpoint; each change is a `remember` or
   `forget` row whose source says who made it (`writer`, `owner`, `kernel`),
   and each writer answer a `written` row with what was refused and why. At
   most 200 are kept; a `day` or `thread` record older than 14 days is left
@@ -467,15 +474,17 @@ after a conversation, never during a turn:
   never to greet anyone by a name from them. Up to 2 records the block has
   no room for ride on the newest line when they match it, newest first.
 - How long ago a record was said is worked out by the kernel, never left
-  to the model: each record in the block and on the line ends with one of
-  seven phrases, `(said today)`, `yesterday`, `N days ago` (2 to 6), `a
+  to the model: each record in the block and on the line holds one of
+  seven phrases, `today`, `yesterday`, `N days ago` (2 to 6), `a
   week ago` (7 to 13), `N weeks ago` (14 to 59 days, 2 to 8), `N months
-  ago` (60 to 364 days, months of 30), `over a year ago`. Days are whole
+  ago` (60 to 364 days, months of 30), `over a year ago`. A quote names who
+  said it, so its "I" is not read as the pet: `They said 2 days ago: "My
+  test is tomorrow."`, and `You said …` for a promise; any other record ends
+  with `(said 2 days ago)`. Days are whole
   calendar days in `SAGE_TZ` between the record's `at` and the kernel's
   clock, the same clock and zone each line's date is told from: said at
   23:59 and asked about at 00:01, it was yesterday. A record's `at` is
-  when its cited line was heard (a `day` record: the conversation's last
-  line), not when the writer ran. A record with no time (`at` 0, from
+  when its cited line was heard, not when the writer ran. A record with no time (`at` 0, from
   before records) has no phrase. The phrases count toward the 600
   characters: what no longer fits is passed over in the block's order, so
   the oldest open thread or promise goes first and who the person is last,
@@ -496,7 +505,9 @@ after a conversation, never during a turn:
 - Said to the kernel by anyone but a guest, "forget about …" drops every
   record holding those words at once, with no model call, and nothing said
   in the conversation up to then is ever shown to the writer; "what do you
-  remember?" is answered from the records, up to 5 and a count of the rest.
+  remember?" is answered from the records, up to 5 and a count of the rest,
+  each under whose words it is: "You said:", "I said:" (a promise), "Someone
+  said:" (an unknown voice, when the owner asks) or "I noted:" (no quote).
   A forget from a `guest`, from a line maybe misheard or from one not said
   to the kernel changes nothing: the kernel answers that nothing was
   forgotten and why, with no model call.

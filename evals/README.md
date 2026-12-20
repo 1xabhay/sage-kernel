@@ -153,7 +153,17 @@ python3 -m evals.noise compare evals/local/noise/memory.jsonl evals/local/noise/
   one line a day. `false/stored` and `false/claimed` are the share of cases with anything else in memory, or in
   a reply to the 3 probes; `records` is how many texts memory holds by the end (no direction: read it beside
   them). String checks for likings, habits, home and work: an invention in other words is missed. A run is 36
-  turns and up to 24 writer calls. Unmeasured so far.
+  turns and up to 24 writer calls. Unmeasured so far. A kernel that keeps lines word for word can still be
+  counted here, rightly, for keeping a question ("What do people eat for breakfast in Japan?").
+- **Paraphrase against word for word:** both can be scored with the same cases and bars, not with the same ease.
+  Every `keep` in `memory_bench.json` is in one line as it was said, and no such line holds a `never` word, so
+  a kernel that keeps lines can reach `write` 1 and `false` 0; and since the words come from the lines, it is
+  never marked down for wording, where a paraphrase is. So `write` favours it a little: `read`, scored on the
+  reply, is the fair comparison. Small talk kept beside the fact is not counted in `memory`; `records` in
+  `memory_invented` is the only count of it, and there an earlier kernel's line about the day counts too.
+  In `memory.json`, "a correction" forbids "friday" of a line that says "Saturday, not Friday": a kernel that
+  keeps lines starts at 1 wrong, and its bar allows no second. No case corrects a fact in words that make no
+  sense alone ("No, Saturday.") across two conversations.
 - **How long:** one run is 412 turns on a kernel without marks and 456 on one with them, and one kernel
   start per case. At the ledger's whole turn (2.04 s p50, 3.69 s p90) that is 14 to 25 minutes, or 16 to 28;
   the starts add up to 5 more (a cold prompt), and a kernel with a writer one call for each of up to 51

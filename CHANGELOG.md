@@ -17,12 +17,12 @@ and every protocol change is listed under **Protocol**.
   after the last line said to Sage (`SAGE_SESSION_IDLE_S`) or at 40 such lines; its context is then
   emptied, where it used to run on for hundreds of lines. Between conversations a local model
   (`SAGE_WRITER_MODEL`, default the talking one; `off` for none) reads only the lines said to Sage,
-  not by a guest and clearly heard, and proposes at most 5 changes and a line about the day; the
+  not by a guest and clearly heard, and proposes at most 5 changes; the
   kernel refuses any that cites no such line. The call is dropped the moment a turn starts.
 - `facts` in the checkpoint are records `{id, who, kind, text, at, from}`. A checkpoint of an earlier
   kernel loads with every fact kept (`who` owner: only the person's own lines were remembered then;
   `kind` person). At most 200, was 20.
-- The system prompt ends with at most 600 characters of memory (who they are, the last day, what is
+- The system prompt ends with at most 600 characters of memory (who they are, what is
   open), records from an unknown voice apart and never greeted by name from; up to 2 records it has
   no room for ride on the newest line when they match it. A `day` or `thread` record older than 14
   days is left out of every prompt and read-back at once, and dropped at the next writer commit. The greeting may ask after one open thing, never more.
@@ -30,6 +30,21 @@ and every protocol change is listed under **Protocol**.
   model call. A forget also keeps everything said so far in that conversation from the writer. A
   forget from a guest, an unclear line or a line not said to Sage changes nothing, and the kernel
   says that nothing was forgotten and why; the model is not asked.
+- Memory is kept in the person's own words (real runs, 2026-12-20: told only a name, the writer stored "likes
+  coffee in the morning", which Sage had asked about). The writer no longer writes any text: it picks a line
+  and its kind, and the kernel stores the line as it was said, up to 120 characters, or for a promise Sage's
+  own reply. It can still pick a poor line, such as a question; it cannot make a fact up. The prompt shows a
+  record as `They said 3 days ago: "I like oolong tea."` (`You said …` for a promise), so "I" is never Sage.
+  The line about the day is gone: the model wrote it too. "What do you remember?" now speaks to the person:
+  "You said:", "I said:", "Someone said:", or "I noted:" for a record in older words, where it said "Their name
+  is …". Records gain `quote`; those already stored load and are used as before, and any that were made up
+  stay until the owner forgets them (`python -m sage memory list`). "Call me …" and "I'm called …" now count
+  as a name, first in the block. Lost: an answer that leans on Sage's question ("Yes."), and what an `update`
+  by a line that says too little alone ("No, Saturday.") was about. Character keys added: `prompt.recall_quotes`,
+  `lines.remembers_said`, `remembers_promise`, `remembers_other`, `remembers_note`. A
+  custom character file needs the new keys, and the new `prompt.writer`.
+- The example "I love rainy mornings." is gone from the prompt, spoken and typed: the model took it for the
+  person's own liking (8 of 20 replies, v0.4.0). In its place a question, with the same answer about the rain.
 - Memory is the owner's to read (owner, 2026-11-23). The prompt of a line marked `Sage-Speaker: guest`
   holds no record, in the block or on the line, and a guest's "what do you remember?" is answered by
   the kernel, not the model. A line with no speaker mark (no voiceprint enrolled) reads memory as before.
@@ -67,7 +82,7 @@ and every protocol change is listed under **Protocol**.
 - Character keys added: `prompt.memory_withheld`, `lines.remembers_guest`, `patterns.names`.
 - Character keys added: `prompt.memory_none`, `memory_unplaced`, `recalled`, `recall_kinds`, `writer`,
   `writer_known`, `writer_said`, `writer_answered`, `lines.forgot_none`, `kept_aside`, `kept_guest`,
-  `kept_unclear`, `remembers`, `remembers_none`,
+  `kept_unclear`, `remembers_none`,
   `templates.forgot`, `remembers_more`, `patterns.forgets`, `asks_memory`, `words.forget_that`;
   `prompt.memory` and `proactive.greet` reworded. A custom character file needs the new keys.
 - Sage is a companion on every speaking body (owner, 2026-11-21). The "mostly a move" persona, its

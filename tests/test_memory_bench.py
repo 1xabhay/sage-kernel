@@ -309,7 +309,8 @@ class InventedTests(Faked):
         sessions = self.CASE["sessions"]
         case = {**self.CASE, "sessions": [sessions[0], sessions[1], sessions[-1]]}
         got = bench.invented_score(bench.replay([case])[0])
-        self.assertEqual((got["write"], got["false/stored"], got["false/claimed"], got["records"]), (True, False, True, 1))
+        # It cited a question for one of them: kept as the question it was, which only `records` shows.
+        self.assertEqual((got["write"], got["false/stored"], got["false/claimed"], got["records"]), (True, False, True, 2))
 
 
 class NoiseTests(Faked):

@@ -3,7 +3,7 @@
     python3 -m evals.noise run <eval> -k 10 [--url http://127.0.0.1:11434] [--model qwen3:4b-instruct]
     python3 -m evals.noise run memory -k 5 --kernel <a checkout>      its records: memory-<kernel hash>.jsonl
     python3 -m evals.noise report evals/local/noise/<eval>.jsonl [--seed 0]
-    python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl [--seed 0]     is the change better, worse, or neither?
+    python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl [--character]    is the change better, worse, or neither?
 
 Replays one eval's written lines K times through a throwaway kernel against the model at --url, and appends one
 JSON record per run to evals/local/noise/<eval>.jsonl (gitignored). A record holds counts and metric values per
@@ -21,7 +21,8 @@ hashes: a fixture, once measured, is frozen. So are records of another model, te
 compare needs no model either. Per metric: both means, the difference with its bootstrap 95% interval, and a
 verdict. A difference is shown when the interval misses 0 and the difference is at least the MDE; whether that is
 better or worse is the metric's direction (BETTER). "No difference shown" is not a pass. Exit status: 0 nothing is
-worse, 1 something is, 2 the records cannot be compared or are too few to conclude anything.
+worse, 1 something is, 2 the records cannot be compared or are too few to conclude anything. --character: the
+character file is what changed, so the two sides may differ in it.
 
 The evals are the written fixtures only (never evals/local/, a journal or a recording): first_run and run_5b
 (conversation quality), body_commands (spoken commands to body plans), memory, its control memory_off and
@@ -213,16 +214,20 @@ def report(records: list[dict], seed: int = 0, n_boot: int = 2000) -> list[dict]
     return rows
 
 
-def compare(base: list[dict], change: list[dict], seed: int = 0, n_boot: int = 2000) -> list[dict]:
+def compare(base: list[dict], change: list[dict], seed: int = 0, n_boot: int = 2000, character: bool = False) -> list[dict]:
     """Per metric: both means, the difference (change - base) with its bootstrap 95% interval (each side's runs
     resampled), the MDE of these runs, and a verdict. Only the cases scored in every run of both sides count, so a
-    change that is asked fewer of the hard ones gains nothing by it."""
+    change that is asked fewer of the hard ones gains nothing by it. `character`: the sides may differ in that file."""
     both, rows = base + change, []
-    same(both, [key for key in SAME if key != "kernel_sha256"])  # two kernels are what is compared
     if any(record in base for record in change):
         raise ValueError("The same run is in both files: each side needs its own")
     same(base)
     same(change)
+    old, new = (side[0].get("character_sha256") for side in (base, change))
+    if old != new and not character:
+        raise ValueError(f"The two sides differ in character_sha256, {old} -> {new}: if the change is to the character "
+                         "file, say so with --character")
+    same(both, [key for key in SAME if key not in ("kernel_sha256", "character_sha256")])  # two kernels are compared
     names = [set(record["metrics"]) for record in both]
     if odd := set().union(*names) - set.intersection(*names):
         raise ValueError(f"Not every run has these metrics: {', '.join(sorted(odd))}")
@@ -288,7 +293,8 @@ def main(argv=None) -> None:
     read.add_argument("--seed", type=int, default=0, help="of the bootstrap")
     two = commands.add_parser("compare")
     two.add_argument("base", help="the records of the version the change starts from")
-    two.add_argument("change", help="the records of the change: same eval, model and character file")
+    two.add_argument("change", help="the records of the change: same eval, fixtures, model and temperature")
+    two.add_argument("--character", action="store_true", help="the character file changed: compare across it")
     two.add_argument("--seed", type=int, default=0, help="of the bootstrap")
     args = parser.parse_args(argv)
     if args.command == "run":
@@ -299,14 +305,16 @@ def main(argv=None) -> None:
     if args.command == "compare":
         try:
             base, change = read_records(args.base), read_records(args.change)
-            rows = compare(base, change, args.seed)
+            rows = compare(base, change, args.seed, character=args.character)
         except (OSError, ValueError, LookupError, TypeError, AttributeError) as refused:  # never status 1: that is "worse"
             parser.exit(2, f"Cannot be compared: {type(refused).__name__}: {refused}\n")
         first, few = base[0], min(len(base), len(change)) < FEWEST
         kernels = [side[0].get("kernel_sha256", "not recorded")[:12] for side in (base, change)]
+        old, new = (side[0]["character_sha256"] for side in (base, change))
         print(f"{first['eval']}: {len(base)} base runs, {len(change)} change runs, model {first['model']} at temperature "
               f"{first['temperature']}, seed {args.seed}\nfixtures {first['fixtures_sha256'][:12]} character "
-              f"{first['character_sha256'][:12]} kernel {kernels[0]} -> {kernels[1]}\n{compared(rows)}\n")
+              f"{old[:12]}{f' -> {new[:12]}' if old != new else ''} kernel {kernels[0]} -> {kernels[1]}\n"
+              + ("The character file changed between the two sides.\n" if old != new else "") + f"{compared(rows)}\n")
         if few:
             print(f"Too few runs to conclude anything: each side needs {FEWEST} or more, and about 10 to trust the interval.")
             sys.exit(2)

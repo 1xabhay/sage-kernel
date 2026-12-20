@@ -87,7 +87,8 @@ The tests cannot say whether Sage talks or remembers better, so the PR carries t
    and what must not get worse.
 2. Run the eval on the base and on the change, at least 4 times each, with Sage stopped. Change no fixture.
 3. Attach both record files (counts only, no lines), name the two commits, and paste the output of
-   `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`. "No difference shown" is not a pass.
+   `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`, with `--character` if the change is to the
+   character file. "No difference shown" is not a pass.
 
 A maintainer runs both sides again before merging. CI runs no model, so a green CI says nothing about this.
 How to record and read it: [evals/README.md](evals/README.md#compare-is-a-change-better-worse-or-neither).

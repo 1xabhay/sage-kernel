@@ -323,6 +323,16 @@ class Install(unittest.TestCase):
         self.assertEqual(voice["REACHY_MINI_HOST"], "reachy-mini.local")
         self.assertIn("make sage-up", mac.ran)
 
+    def test_an_install_that_stops_says_why_and_then_where_to_report_it(self):
+        # No tool is on this PATH, so it stops at its first check: nothing is run or written.
+        done = subprocess.run([sys.executable, str(ROOT / "make" / "install.py")], cwd=self.root, check=False,
+                              env={"PATH": "", "HOME": str(self.root)}, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        why, where = done.stderr.strip().splitlines()
+        self.assertIn("brew install", why)
+        self.assertIn("https://github.com/1xabhay/sage-kernel/issues/new?template=install.yml", where)
+        self.assertTrue((ROOT / ".github" / "ISSUE_TEMPLATE" / "install.yml").exists())
+
     def test_an_install_runs_no_test_suite_on_this_mac_ci_ran_them_at_the_commit(self):
         for robot, deploys in (("reachy-mini.local", 3), ("", 2)):
             with self.subTest(robot=robot):

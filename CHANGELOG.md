@@ -37,6 +37,8 @@ and every protocol change is listed under **Protocol**.
   were answered with memory in the prompt, so a read-back or a reply that used a record could be asked for
   again. On a turn that is not a guest's, a guest's exchange is one narrated line (`(a guest) they said …`),
   not a line of the person's own. With no speaker marks nothing changes. Exchanges in the checkpoint gain `guest`.
+- A guest's prompt holds notes only when the kernel looked them up for a guest's line, and of the body's
+  own acts only what it saw; the rest is there again on the owner's next turn. The checkpoint gains `notes_guest`.
 - A memory writer stream that is cut, malformed or ends before its `done` chunk is a failed write: the
   conversation stays unread and is asked for again, where half an answer used to be taken as the whole and
   the conversation passed over for good. Failed writes in a row wait 1 minute, then double, to at most an

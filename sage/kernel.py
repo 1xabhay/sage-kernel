@@ -387,7 +387,7 @@ class Kernel:
             if not passages:
                 return None
             state, rows = policy.take_notes(policy.focus(self.state, source), source, query[:200],
-                                            [p[:600] for p in passages])
+                                            [p[:600] for p in passages], guest=turn.speaker == "guest")
             self._commit(state, rows)
             return policy.compile_prompt(self.state, source, declared, self.clock(), self.local())
 

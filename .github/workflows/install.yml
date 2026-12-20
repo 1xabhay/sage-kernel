@@ -1,0 +1,58 @@
+name: install
+# The install on machines that have never had Sage. GitHub's Macs cannot start Colima's VM, so it is in two
+# halves: a fresh Mac as far as the VM, then what runs natively there; and, on arm64 Linux, what runs in the VM.
+# Not covered: the VM itself, the microphone prompt, a reply that is heard.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [install.sh, make/install.py, .github/workflows/install.yml]
+
+permissions:
+  contents: read
+
+env:
+  VOICE: devices/reachy-mini/apps/reachy_sage_voice
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: install.sh stops only where the VM starts
+        env:
+          SAGE_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          sh install.sh 2>&1 | tee "$RUNNER_TEMP/install.log" || true
+          grep -F 'stopped at `colima start' "$RUNNER_TEMP/install.log"
+      - name: The voice's environment, and the audio it talks through
+        run: |
+          uv sync --directory "$VOICE"
+          cd "$VOICE" && .venv/bin/python -c "
+          from reachy_mini.media.audio_gstreamer import GStreamerAudio
+          from gi.repository import Gst
+          Gst.init(None)
+          missing = [e for e in ('osxaudiosrc', 'osxaudiosink', 'webrtcdsp') if not Gst.ElementFactory.find(e)]
+          assert not missing, missing"
+      - name: The size of what a person downloads
+        if: always()
+        run: du -sh "$VOICE/.venv" "$(brew --prefix)/Cellar"/{colima,docker,docker-compose,ollama,uv} ~/Library/Caches/Homebrew 2>/dev/null || true
+
+  vm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: make install as far as the native text to speech
+        env:
+          SAGE_DOCKER: docker
+        run: |
+          mkdir "$RUNNER_TEMP/bin" && printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/ollama" && chmod +x "$RUNNER_TEMP/bin/ollama"
+          PATH="$RUNNER_TEMP/bin:$PATH" make install 2>&1 | tee "$RUNNER_TEMP/install.log" || true
+          grep -F 'pocket-on' "$RUNNER_TEMP/install.log"
+      - name: What is up, and how big it is
+        if: always()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'; docker images --format '{{.Repository}} {{.Size}}'
+          docker ps --filter health=healthy --format '{{.Names}}' | grep kernel

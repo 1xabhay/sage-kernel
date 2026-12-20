@@ -9,8 +9,15 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
 ### Added
 
+- Sage on a Mac with no robot: `make install` sets it up, and it talks through the Mac's own microphone and
+  speakers (`make -C devices/reachy-mini/apps/reachy_sage_voice talk`). With a robot: `make install ROBOT=<host>`.
+- `install.sh`, attached to each release: it installs what is missing with Homebrew, clones the release and
+  runs `make install`. An install that stops says why and where to report it.
+- `make uninstall` removes Sage's jobs and containers, keeps its memory, and prints how to remove that too.
 - `python3 -m evals.noise`: a written eval run K times against a model, one record of counts and metric
   values per run, and a report of each metric's mean, run-to-run spread, bootstrap 95% interval and minimum
   detectable difference. How to run and read it: [evals/README.md](evals/README.md).

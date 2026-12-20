@@ -166,5 +166,130 @@ class FrozenTests(unittest.TestCase):
             noise.report(records({"engages": [1, 0, 0, 0]}))
 
 
+def side(kernel: str, values: dict, **constant) -> list[dict]:
+    """Invented records of one kernel, {metric: its value in each run}, every run of 4 cases that all hold the value."""
+    runs = [dict(zip(values, ([v] * 4 for v in run), strict=True)) for run in zip(*values.values(), strict=True)]
+    return [{**record, "kernel_sha256": kernel * 64, **constant} for record in records(*runs)]
+
+
+LOW, HIGH, MIXED = (0.2, 0.3, 0.2, 0.3), (0.7, 0.8, 0.7, 0.8), (0.2, 0.8, 0.3, 0.7)
+
+
+class CompareTests(unittest.TestCase):
+    def verdicts(self, base, change):
+        return {row["metric"]: row["verdict"] for row in noise.compare(base, change)}
+
+    def compared(self, base, change, *flags):
+        """`compare` as a person runs it, on two files: what it printed, and its exit status."""
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory) / name for name in ("base.jsonl", "change.jsonl")]
+            for path, side in zip(paths, (base, change), strict=True):
+                path.write_text(side if isinstance(side, str) else "".join(json.dumps(r) + "\n" for r in side))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                    self.assertRaises(SystemExit) as ended:
+                noise.main(["compare", *map(str, paths), *flags])
+        return out.getvalue(), ended.exception.code
+
+    def test_a_clear_difference_is_better_or_worse_by_the_metrics_direction(self):
+        names = ("read", "read/temporal", "write", "false", "false/voice", "echoes")
+        base, change = side("a", dict.fromkeys(names, LOW)), side("b", dict.fromkeys(names, HIGH))
+        self.assertEqual(self.verdicts(base, change), dict(zip(names, ["better"] * 3 + ["worse"] * 3, strict=True)))
+        self.assertEqual(self.verdicts(change, base), dict(zip(names, ["worse"] * 3 + ["better"] * 3, strict=True)))
+
+    def test_a_metric_with_no_known_direction_is_never_better_or_worse(self):
+        # write/unmarked: keeping a line nobody marked as said to Sage is no plain gain.
+        names = ("reply_chars", "write/unmarked", "invented")
+        base, change = side("a", dict.fromkeys(names, LOW)), side("b", dict.fromkeys(names, HIGH))
+        self.assertEqual(self.verdicts(base, change), dict.fromkeys(names, "differs, no direction"))
+
+    def test_the_difference_its_interval_and_the_mde_match_the_hand_computed_ones(self):
+        """Base 0.2, 0.3, 0.2, 0.3: mean 0.25, sd sqrt(4 * 0.05^2 / 3) = 0.057735. The change is the same, 0.5 up.
+        A resample of one side is all one value 1 time in 16; the difference is 0.4 or 0.6 only when both sides are,
+        1 in 256, under 2.5%, and 0.425 or less 9 times in 256, over it: the interval is 0.425 to 0.575.
+        MDE: 2.801585 * 0.057735 * sqrt(2 / 4) = 0.114374."""
+        row, = noise.compare(side("a", {"read": LOW}), side("b", {"read": HIGH}))
+        for key, expected in (("base", 0.25), ("change", 0.75), ("diff", 0.5), ("mde", 0.114374)):
+            with self.subTest(key=key):
+                self.assertAlmostEqual(row[key], expected, places=6)
+        self.assertAlmostEqual(row["ci"][0], 0.425)
+        self.assertAlmostEqual(row["ci"][1], 0.575)
+
+    def test_a_difference_inside_the_noise_is_no_difference_shown(self):
+        self.assertEqual(self.verdicts(side("a", {"read": MIXED}), side("b", {"read": (0.3, 0.8, 0.4, 0.7)})),
+                         {"read": "no difference shown"})
+        # The interval misses 0, but the difference is under the MDE: luck until more runs say otherwise.
+        row, = noise.compare(side("a", {"read": (0.2, 0.3, 0.4, 0.5)}), side("b", {"read": (0.4, 0.5, 0.6, 0.5)}))
+        self.assertGreater(row["ci"][0], 0)
+        self.assertLess(row["diff"], row["mde"])
+        self.assertEqual(row["verdict"], "no difference shown")
+
+    def test_metrics_that_never_move_compare_without_dividing_by_zero(self):
+        base = side("a", {"read": [0.1] * 4, "write": [0.1] * 4})
+        self.assertEqual(self.verdicts(base, side("b", {"read": [0.1] * 4, "write": [0.3] * 4})),
+                         {"read": "no difference shown", "write": "better"})
+
+    def test_only_the_cases_scored_in_every_run_of_both_sides_are_compared(self):
+        base, change = side("a", {"read": LOW}), side("b", {"read": LOW})
+        for record in base:  # a hard case the base was asked and the change could not be
+            record["metrics"]["read"]["cases"][3] = 0.0
+            record["metrics"]["read"]["value"] *= 3 / 4
+        for record in change:
+            record["metrics"]["read"]["cases"][3] = None
+        row, = noise.compare(base, change)
+        self.assertEqual((row["diff"], row["cases"], row["scored"], row["verdict"]), (0, 3, 4, "no difference shown"))
+        self.assertIn("3 of 4", self.compared(base, change)[0])
+
+    def test_what_was_not_measured_alike_is_refused(self):
+        base = side("a", {"read": LOW})
+        for key, other in (("fixtures_sha256", "e" * 64), ("model", "other"), ("temperature", 0.4),
+                           ("character_sha256", "d" * 64), ("eval", "big")):
+            with self.subTest(key=key):
+                printed, status = self.compared(base, side("b", {"read": HIGH}, **{key: other}))
+                self.assertEqual(status, 2)
+                self.assertIn(key, printed)
+        unscored = side("b", {"read": HIGH})
+        for record in unscored:
+            record["metrics"]["read"]["cases"] = [None] * 4
+        for name, change, why in (
+                ("two kernels on one side", side("b", {"read": HIGH}) + side("c", {"read": HIGH}), "kernel_sha256"),
+                ("another metric", side("b", {"write": HIGH}), "write"),
+                ("a run in both files", side("b", {"read": HIGH}) + base[:1], "both"),
+                ("no case in common", unscored, "read"),
+                ("one run", side("b", {"read": HIGH})[:1], "2 runs"), ("an empty file", "", "2 runs"),
+                ("a cut line", '{"eval": "ti', "")):
+            with self.subTest(name=name):
+                printed, status = self.compared(base, change)
+                self.assertEqual(status, 2, printed)
+                self.assertIn(why, printed)
+
+    def test_a_missing_file_is_not_comparable_rather_than_worse(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ended:
+            noise.main(["compare", "nowhere/base.jsonl", "nowhere/change.jsonl"])
+        self.assertEqual(ended.exception.code, 2)
+
+    def test_the_exit_status_is_0_unless_something_is_worse(self):
+        base = side("a", {"read": LOW, "false": LOW})
+        for change, expected in (({"read": HIGH, "false": LOW}, 0), ({"read": LOW, "false": LOW}, 0),
+                                 ({"read": HIGH, "false": HIGH}, 1)):
+            with self.subTest(change=change):
+                self.assertEqual(self.compared(base, side("b", change))[1], expected)
+
+    def test_too_few_runs_conclude_nothing_however_far_apart(self):
+        printed, status = self.compared(side("a", {"read": LOW}), [*side("b", {"read": HIGH})[:3]])
+        self.assertEqual(status, 2)
+        self.assertIn("Too few runs to conclude anything", printed)
+        self.assertNotRegex(printed, r"better|worse")
+
+    def test_it_prints_both_kernels_and_never_calls_no_difference_a_pass(self):
+        base, change = side("a", {"read": MIXED}), side("b", {"read": MIXED})
+        printed, _ = self.compared(base, change)
+        for words in ("a" * 12, "b" * 12, "no difference shown", "not a pass"):
+            with self.subTest(words=words):
+                self.assertIn(words, printed)
+        self.assertEqual(printed, self.compared(base, change)[0])  # seeded
+        self.assertNotEqual(printed, self.compared(base, change, "--seed", "8")[0])
+
+
 if __name__ == "__main__":
     unittest.main()

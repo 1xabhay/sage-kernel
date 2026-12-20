@@ -19,6 +19,7 @@ FIRST_SCREEN = (
     "sh ~/sage-kernel/install.sh",
     "**Requirements:** an Apple Silicon Mac",
     "no telemetry",
+    "(docs/START.md)",
     "](https://github.com/1xabhay/sage-kernel/issues)",
 )
 

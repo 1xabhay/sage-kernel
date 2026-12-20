@@ -572,6 +572,36 @@ class TheirName(Home):
                     if told[-1] == "maya lindqvist":
                         self.assertFalse([query for query in asked if "lindqvist" in query], asked)
 
+    def test_a_name_stays_home_however_long_ago_however_often_and_in_the_very_line_searched(self):
+        cases = (("Do you know my name?", "Maya.", *(f"The kettle boiled {n} times today." for n in range(12))),  # long out of the window
+                 ("Do you know my name?", "maya", "LATER", "maya"),  # said again, with nothing before it
+                 ("My name is Maya, can you hear me?", "LATER"),  # a question: no line is kept
+                 ())
+        for told in cases:
+            with self.subTest(told=told):
+                (self.dir / "kernel.sqlite3").unlink(missing_ok=True)
+                asked = []
+                kernel = self.kernel(search=lambda query, asked=asked: asked.append(query.lower()) or [])
+                for line in told:
+                    self.later(kernel) if line == "LATER" else self.say(kernel, line)
+                self.later(kernel)
+                kernel = self.kernel(search=lambda query, asked=asked: asked.append(query.lower()) or [])  # and a restart
+                self.say(kernel, "I'm called Maya, who won the match today?" if not told else "Who is Maya?")
+                self.say(kernel, "What's the weather for maya's run in Oslo today?")
+                self.assertFalse([query for query in asked if "maya" in query], asked)
+                self.assertTrue(any("oslo" in query for query in asked))
+
+    def test_with_memory_off_a_name_stays_home_only_while_its_conversation_lasts(self):
+        asked = []
+        kernel = self.kernel(remembers=False, search=lambda query: asked.append(query.lower()) or [])
+        self.say(kernel, "Maya, that's my name.")
+        self.say(kernel, "My name is Maya.")
+        self.say(kernel, "Who is Maya?")
+        self.later(kernel)
+        self.assertEqual(kernel.state.hushed, ())
+        self.say(kernel, "Who is Maya?")
+        self.assertEqual(len(asked), 1)
+
     def test_a_guest_s_name_never_leaves_either_and_a_singer_asked_about_may_be_looked_up_again(self):
         asked = []
         kernel = self.kernel(search=lambda query: asked.append(query.lower()) or [])

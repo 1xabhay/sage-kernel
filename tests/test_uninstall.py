@@ -8,7 +8,6 @@ import contextlib
 import io
 import re
 import shlex
-import subprocess
 import sys
 import tempfile
 import unittest

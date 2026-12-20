@@ -82,8 +82,8 @@ def kept(root: Path, voice_settings: Path, volumes: list[str], model: str) -> st
         "sage: uninstalled. Its launchd jobs and containers are gone. make install brings the same Sage back.",
         "Kept, and how to remove each. There is no undo:",
         *(f"- {what}\n    {command}" for what, command in lines),
-        "Left, because other things on this Mac may use them: Homebrew and its tools (colima, docker, "
-        "docker-compose, uv, ollama, python),",
+        "Left, because other things on this Mac may use them: Homebrew and its tools",
+        "(colima, docker, docker-compose, uv, ollama, python),",
         f"~/.docker/config.json, colima's VM (to stop it: colima stop) and the Ollama model{f' (to remove it: ollama rm {model})' if model else ''}."])
 
 

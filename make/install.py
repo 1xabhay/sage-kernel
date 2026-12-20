@@ -46,8 +46,8 @@ PLUGINS = Path("/opt/homebrew/lib/docker/cli-plugins")  # where Homebrew puts co
 # The journal is copied before its kernel is replaced, and a copy that fails stops the install. With no kernel
 # container none is replaced: a first install, or one after make uninstall, whose kept volume make backup cannot
 # read without a running kernel.
-BACKUP = ["sh", "-c", f"if {' '.join(DOCKER)} inspect sage-kernel-kernel-1 > /dev/null 2>&1; then make backup; "
-          "else echo 'install: no kernel here to replace: no new copy of the memory is made'; fi"]
+BACKUP = ["sh", "-c", (f"if {' '.join(DOCKER)} inspect sage-kernel-kernel-1 > /dev/null 2>&1; then make backup; "
+                       "else echo 'install: no kernel here to replace: no new copy of the memory is made'; fi")]
 
 
 def settings(file: Path) -> dict[str, str]:

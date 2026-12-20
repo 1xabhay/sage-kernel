@@ -13,8 +13,8 @@ and every protocol change is listed under **Protocol**.
 
 ### Added
 
-- Sage on a Mac with no robot: `make install` sets it up, and `make talk` in the voice app uses the Mac's own
-  microphone and speakers. With a robot: `make install ROBOT=<host>`.
+- Sage on a Mac with no robot: `make install` sets it up, and it talks through the Mac's own microphone and
+  speakers (`make -C devices/reachy-mini/apps/reachy_sage_voice talk`). With a robot: `make install ROBOT=<host>`.
 - `install.sh`, attached to each release: it installs what is missing with Homebrew, clones the release and
   runs `make install`. An install that stops says why and where to report it.
 - `make uninstall` removes Sage's jobs and containers, keeps its memory, and prints how to remove that too.

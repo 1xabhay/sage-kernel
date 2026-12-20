@@ -263,6 +263,34 @@ class CompareTests(unittest.TestCase):
                 self.assertEqual(status, 2, printed)
                 self.assertIn(why, printed)
 
+    def test_a_changed_character_file_is_compared_only_when_the_flag_says_so(self):
+        base, change = side("a", {"read": LOW}), side("b", {"read": HIGH}, character_sha256="d" * 64)
+        printed, status = self.compared(base, change)
+        self.assertEqual(status, 2)
+        self.assertIn("--character", printed)
+        printed, status = self.compared(base, change, "--character")
+        self.assertEqual(status, 0, printed)
+        for words in (f"character {'c' * 12} -> {'d' * 12}", "The character file changed", "Better: read"):
+            with self.subTest(words=words):
+                self.assertIn(words, printed)
+        self.assertNotIn("The character file changed", self.compared(base, side("b", {"read": HIGH}), "--character")[0])
+
+    def test_the_character_flag_lifts_no_other_refusal(self):
+        base, other = side("a", {"read": LOW}), {"character_sha256": "d" * 64}
+        for key, value in (("fixtures_sha256", "e" * 64), ("model", "other"), ("temperature", 0.4), ("eval", "big")):
+            with self.subTest(key=key):
+                printed, status = self.compared(base, side("b", {"read": HIGH}, **other, **{key: value}), "--character")
+                self.assertEqual(status, 2)
+                self.assertIn(key, printed)
+        mixed = side("b", {"read": HIGH}) + side("b", {"read": HIGH}, **other)
+        for flags in ((), ("--character",)):  # two characters in one file: the flag is no way out, and is not offered
+            for files in ((base, mixed), (mixed, base)):
+                with self.subTest(flags=flags, first=files[0] is base):
+                    printed, status = self.compared(*files, *flags)
+                    self.assertEqual(status, 2)
+                    self.assertIn("character_sha256", printed)
+                    self.assertNotIn("--character", printed)
+
     def test_a_missing_file_is_not_comparable_rather_than_worse(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ended:
             noise.main(["compare", "nowhere/base.jsonl", "nowhere/change.jsonl"])

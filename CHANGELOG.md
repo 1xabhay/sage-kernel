@@ -105,6 +105,7 @@ and every protocol change is listed under **Protocol**.
 
 ### Fixed
 
+- With no voiceprint, the TV's big moment no longer leads the person's next line, sent to the kernel as theirs.
 - The Reachy voice joins an earlier piece of speech (held, cut off, or a turn with no reply yet) to the next line
   only when both carry the same speaker mark; a guest's words no longer reach the kernel as the owner's, or the reverse.
 

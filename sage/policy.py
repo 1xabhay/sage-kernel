@@ -209,6 +209,7 @@ class Companion:
     topic: str = ""  # what the notes are about; "" when there are none
     notes: tuple[str, ...] = ()  # passages a device found, most useful first
     notes_idle: int = 0  # turns since the notes arrived or last matched
+    notes_guest: bool = False  # the web was asked for a guest's line; else a guest's turn holds no notes
     acts: tuple[Act, ...] = ()  # since each body's last exchange; its next one keeps that body's
     lanes: tuple[Turn, ...] = ()  # the other devices' turns; `turn` is the lane touched last (v1.2)
     spoke_at: float | None = None  # when the last line was said to Sage; None: no conversation is open
@@ -669,6 +670,9 @@ def _heard(line: str, input: dict | None = None) -> str:
     return f'heard (unclear): "{line}"' + (f" (or {others})" if others else "")
 
 
+SAW = "(your {} body's camera saw: "  # how a sight opens, and no other act
+
+
 def act(state: Companion, source: str, data: dict):
     """A body's own act or aside (acted, v1.1): journaled, never a model call, and told to the model just
     before the next line, inside that line's exchange, so it takes no place in the window of its own."""
@@ -681,7 +685,7 @@ def act(state: Companion, source: str, data: dict):
     what = data["what"] + (" " + cut(json.dumps(data["input"], ensure_ascii=False)) if "input" in data else "")
     outcome = data["status"] + (f" ({cut(data['reason'])})" if data.get("reason") else "")
     said = f'; you said "{spoken}"' if (spoken := cut(data.get("said", ""))) else ""
-    told = Act(source, data["act_id"], f"(your {source} body's camera saw: {cut(data['input'])})" if data["what"] == "saw"
+    told = Act(source, data["act_id"], f"{SAW.format(source)}{cut(data['input'])})" if data["what"] == "saw"
                else f"(your {source} body, on its own ({cut(data['origin'])}): {what}: {outcome}{said})")
     mine, rest = _own(state.acts, source)
     return (replace(state, acts=rest + (mine + (told,))[-MAX_ACTS:]),
@@ -693,9 +697,11 @@ def _own(acts, device: str) -> tuple[tuple[Act, ...], tuple[Act, ...]]:
     return tuple(a for a in acts if a.device == device), tuple(a for a in acts if a.device != device)
 
 
-def _acts(acts, device: str) -> list[dict]:
-    """The acts of `device`'s own body: another body's are its own business, plan JSON and all."""
-    return [{"role": "tool", "content": a.text} for a in acts if a.device == device]
+def _acts(acts, device: str, mine: bool = True) -> list[dict]:
+    """The acts of `device`'s own body: another body's are its own business, plan JSON and all. On a guest's turn
+    (not `mine`) only what it saw: an aside names the song the owner asked about, or calls the owner by name."""
+    return [{"role": "tool", "content": a.text} for a in acts
+            if a.device == device and (mine or a.text.startswith(SAW.format(device)))]
 
 
 def _narrated(exchange: Exchange) -> dict:
@@ -710,10 +716,12 @@ def _narrated(exchange: Exchange) -> dict:
     return {"role": "tool", "content": f"({where}) {they}{said}"}
 
 
-def take_notes(state: Companion, source: str, topic: str, passages):
-    """Notes replace the last ones; an empty topic with no passages clears them."""
+def take_notes(state: Companion, source: str, topic: str, passages, guest: bool = False):
+    """Notes replace the last ones; an empty topic with no passages clears them. `guest`: looked up for a guest's
+    line. ponytail: a body's own notes (a song) do not say who asked, so no guest is shown them; let the body
+    mark them with Sage-Speaker if guests miss it."""
     passages = tuple(passages)
-    return (replace(state, topic=topic if passages else "", notes=passages, notes_idle=0),
+    return (replace(state, topic=topic if passages else "", notes=passages, notes_idle=0, notes_guest=guest),
             (Row("notes", source, None, {"topic": topic, "passages": list(passages)}),))
 
 
@@ -855,7 +863,9 @@ def compile_prompt(state: Companion, device: str, declared: dict, now: float | N
     # unsure of the voice should send no mark rather than `guest` if that is heard too often.
     mine = state.turn.speaker != "guest"
     # What the person said earlier in the conversation is theirs like the records are: a guest's turn holds none.
-    state = replace(state, facts=_fresh(state.facts, now) if mine else (), earlier=state.earlier if mine else ())
+    # Nor the notes, unless a guest's line looked them up: withheld here, still held for the person's next turn.
+    state = replace(state, facts=_fresh(state.facts, now) if mine else (), earlier=state.earlier if mine else (),
+                    topic=state.topic if mine or state.notes_guest else "")
 
     def framed(line: str, input: dict | None = None, newest: bool = False) -> str:
         when = f"[{input['when']}]\n" if input and input.get("when") else ""
@@ -868,12 +878,12 @@ def compile_prompt(state: Companion, device: str, declared: dict, now: float | N
             continue
         # older checkpoints name no device: one body's, in full
         if exchange.device not in (device, "") or (mine and exchange.guest):
-            context += [*_acts(exchange.acts, device), _narrated(exchange)]
+            context += [*_acts(exchange.acts, device, mine), _narrated(exchange)]
             continue
-        context += [*_acts(exchange.acts, device),
+        context += [*_acts(exchange.acts, device, mine),
                     {"role": "user", "content": framed(exchange.user, exchange.input) + reminder(declared)},
                     {"role": "assistant", "content": _answer(exchange)}, *_cut(exchange), *_failures(exchange)]
-    context += _acts(state.acts, device)
+    context += _acts(state.acts, device, mine)
     context.append({"role": "user", "content": framed(state.turn.text, state.turn.input, True) + _watching(state.turn.input)
                     + _notes(state) + _recalled(state, today) + _earlier(state)
                     + reminder(declared) + "".join("\n\n" + REPAIRS[name] for name in repairs(state, device))})
@@ -1514,7 +1524,8 @@ def decode(data: dict) -> Companion:
                          open),  # once, every turn answered with no words was kept
         open=open, quiet_until=data.get("quiet_until"),
         facts=records(data.get("facts", ())), topic=data.get("topic", ""), notes=tuple(data.get("notes", ())),
-        notes_idle=data.get("notes_idle", 0), acts=tuple(Act(**a) for a in data.get("acts", ())),
+        notes_idle=data.get("notes_idle", 0), notes_guest=data.get("notes_guest", False),
+        acts=tuple(Act(**a) for a in data.get("acts", ())),
         lanes=tuple(Turn(**t) for t in data.get("lanes", ())),  # none before v1.2: one lane, `turn`
         spoke_at=data.get("spoke_at"), said=data.get("said", 0), due=data.get("due", 0), cursor=data.get("cursor", 0),
         earlier=tuple(data.get("earlier", ())))

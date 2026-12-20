@@ -32,6 +32,8 @@ DEVICE = "reachy"  # the robot's name in the kernel's SAGE_DEVICES
 MAC = "mac"  # the body with no robot (make talk)
 URLS = ("SAGE_VOICE_KERNEL_URL", "SAGE_VOICE_STT_URL", "SAGE_VOICE_TTS_URL")
 PLACEHOLDER = "replace-with"
+REPORT = ("Stuck? Send the last lines above, and it gets fixed for everyone: "
+          "https://github.com/1xabhay/sage-kernel/issues/new?template=install.yml")
 # No test suite runs on the person's Mac: CI ran them at the commit. Each deploy skips its tests for this,
 # says so, and keeps its health checks; the owner's own deploys never pass it (docs/DEPLOYING.md).
 SKIP = "SAGE_INSTALL=1"
@@ -184,5 +186,8 @@ def _zone() -> str:
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         sys.exit("usage: make install, or with a robot: make install ROBOT=<its host name or address>")
-    install(_run, Path.cwd(), Path.home() / "Library" / "Application Support" / "reachy_mini" / "sage_voice" / ".env",
-            "".join(sys.argv[1:]), zone=_zone())
+    try:
+        install(_run, Path.cwd(), Path.home() / "Library" / "Application Support" / "reachy_mini" / "sage_voice" / ".env",
+                "".join(sys.argv[1:]), zone=_zone())
+    except SystemExit as stop:
+        sys.exit(f"{stop.code}\n{REPORT}" if isinstance(stop.code, str) else stop.code)

@@ -21,8 +21,7 @@ sh ~/sage-kernel/install.sh
   installer stops without them. 16 GB of memory is recommended, not checked: it starts a VM with 8 GB, and less
   is not yet measured. About 8 GB of downloads (an estimate). No account, no cloud, no telemetry.
 - **If it stops,** fix what its last lines name and run it again: what is done is kept.
-- **To remove it,** `make -C ~/sage-kernel uninstall` removes Sage's jobs and containers. It keeps the memory,
-  backups and settings, and prints where they are and how to delete them.
+- **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
 - **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
 
 **Status:** on 2026-12-19 the install ran end to end on the author's Mac, with a robot and with none, over an

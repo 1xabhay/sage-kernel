@@ -228,6 +228,20 @@ def test_this_body_uses_its_own_token_when_one_is_set(monkeypatch):
     assert tokens == ["robots", "its-own"]
 
 
+def test_whoever_this_body_hears_is_in_front_of_it(monkeypatch):
+    # No camera to see them by, and no head to tilt when unsure: a first line must be answered. The
+    # settings are the robot's too, so its own number does not count here.
+    given = []
+
+    async def run(media, play_emote, moves, env, **kwargs):
+        given.append(env["SAGE_VOICE_FACE_S"])
+
+    monkeypatch.setattr(local, "Session", lambda client, manifest: None)
+    monkeypatch.setattr(local, "run", run)
+    asyncio.run(local.talk(None, {"SAGE_VOICE_KERNEL_TOKEN": "t", "SAGE_VOICE_FACE_S": "3"}))
+    assert [float(value) for value in given] == [float("inf")]
+
+
 def test_a_mac_with_no_robot_talks_on_its_own_token_alone(monkeypatch):
     # make install with no ROBOT writes SAGE_VOICE_LOCAL_TOKEN and no robot's token: there is none.
     from reachy_sage_voice.__main__ import check

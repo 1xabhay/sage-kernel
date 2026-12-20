@@ -80,6 +80,7 @@ NAMES = re.compile(_RULES["names"], re.IGNORECASE)
 RECALLED, AS_KIND = _PROMPT["recalled"], _PROMPT["recall_kinds"]
 WRITER = {key: _PROMPT[key] for key in ("writer", "writer_known", "writer_said", "writer_answered")}
 FORGETS, ASKS_MEMORY = re.compile(_RULES["forgets"]), re.compile(_RULES["asks_memory"])
+ABOUT_THE_TALK = re.compile(_RULES["about_the_talk"], re.IGNORECASE)  # "Maya asked if ...": a note on the talk, no memory
 FORGET_THAT = frozenset(_WORDS["forget_that"])  # "forget that": nothing named, so only this conversation is let go
 GRACE_S = 2.0
 REPLY_TIMEOUT_S = 30.0
@@ -1237,14 +1238,47 @@ def writer_prompt(facts, lines) -> CompiledPrompt:
                                               + WRITER["writer_said"] + said},), WRITER_FORMAT)
 
 
+def _stems(text: str) -> list[str]:
+    """`_terms` cut until no ending is left, so "mornings" and "morning", "loves" and "love" are one word."""
+    def cut(word: str) -> str:
+        while len(word) > 4 and (shorter := re.sub(_RULES["suffix"], "", word)) != word:
+            word = shorter
+        return word.removesuffix("e")
+    return [cut(term) for term in _terms(text)]
+
+
+SAYS_NOTHING = frozenset(_stems(" ".join([NAME, *_WORDS["says_nothing"]])))
+
+
+def _content(*texts: str) -> set[str]:
+    """The words of `texts` that state something. Words any record is phrased in (`says_nothing`: "like", "name",
+    "will") and the pet's own name are no evidence of who said it, nor is a single letter or digit."""
+    return {stem for text in texts for stem in _stems(text) if len(stem) > 1} - SAYS_NOTHING
+
+
+def _unsaid(text: str, lines, facts, old: str = "") -> str:
+    """Why `text` is not something the person told in `lines`, or "". The model that writes memory takes Sage's
+    replies, and its own guesses, for the person's words, whatever its prompt says (2026-12-20), so it is checked
+    here: no word that only Sage said, and at least one that the person did. A name already remembered may
+    appear, and is no evidence; `old` is the record an update corrects, whose words may stay.
+    ponytail: words, not meaning: "Yes" to Sage's question is lost, and a word neither side said passes beside
+    one the person did. A model that checks each record against its line, if a benchmark shows the need."""
+    words, said = _content(text), _content(*(line for _, _, line, _ in lines))
+    names = _content(*(w for r in facts if NAMES.search(r["text"]) for w in r["text"].split() if w[0].isupper()))
+    if words & (_content(*(reply for *_, reply in lines)) - said - names - _content(old)):
+        return "holds words only Sage said"
+    return "" if words & said - names else "holds nothing the person said"
+
+
 def written(state: Companion, end: int | None, lines, output: str | None, now: float, said_at: dict | None = None):
     """Apply what the writer answered for the conversation that closed at journal sequence `end`. `lines` are
     the ones it was shown, (sequence, who, text, reply); `output` None: there were none, and it was not asked.
     `said_at` is when each was heard, by its sequence: a record's `at` is its cited line's time (the day line's,
     the last line's), since the writer may run hours after the talk; `now` for a line with no time given.
     An operation is refused unless it cites one of those lines, and a line from a voice the body could not place
-    never changes what the owner said. Whatever the answer, the cursor moves past the conversation: it is never
-    read again, so a dropped memory cannot grow back."""
+    never changes what the owner said. What it writes must be what the person said (`_unsaid`), not a note that
+    they said it (ABOUT_THE_TALK); a promise is Sage's own words, and is not held to that. Whatever the answer,
+    the cursor moves past the conversation: it is never read again, so a dropped memory cannot grow back."""
     if end is None:  # nothing closed after the cursor: the count was stale (a spoken forget jumps the cursor)
         return replace(state, due=0), ()
     who_said, said_at = {sequence: who for sequence, who, _, _ in lines}, said_at or {}
@@ -1265,13 +1299,16 @@ def written(state: Companion, end: int | None, lines, output: str | None, now: f
             why = "cites no line said to Sage in this conversation"
         elif op.get("op") == "add":
             why = ("needs a kind and a text" if op.get("kind") not in KINDS or not text
-                   else "already known" if text.lower() in (r["text"].lower() for r in facts) else "")
+                   else "already known" if _stems(text) in (_stems(r["text"]) for r in facts) else "")
         elif op.get("op") in ("update", "drop"):
             why = ("no such record" if old is None
                    else "not the owner's voice" if old["who"] == "owner" and who != "owner"
                    else "needs a text" if op["op"] == "update" and not text else "")
         else:
             why = "not add, update or drop"
+        if not why and op["op"] != "drop" and (old["kind"] if op["op"] == "update" else op["kind"]) != "promise":
+            why = ("about the conversation, not the person" if ABOUT_THE_TALK.search(text)
+                   else _unsaid(text, lines, facts, old["text"] if op["op"] == "update" else ""))
         if why:
             refused.append({"operation": op, "why": why})
         elif op["op"] == "drop":
@@ -1283,7 +1320,10 @@ def written(state: Companion, end: int | None, lines, output: str | None, now: f
                       if op["op"] == "update" else _record(facts, who, op["kind"], text, at, op["from"]))
             facts, kept = _kept(facts, record, now, "writer")
             rows += kept
-    if lines and (day := _clean(answer.get("day"))):
+    day = _clean(answer.get("day")) if lines else ""
+    if day and (why := _unsaid(day, lines, facts)):  # shown as "Last time you talked: ..." and read back as it is
+        refused.append({"operation": {"day": day}, "why": why})
+    elif day:
         record = _record(facts, "owner" if all(who == "owner" for who in who_said.values()) else "unknown", "day",
                          day, said_at.get(lines[-1][0], now), lines[0][0])
         facts, kept = _kept(facts, record, now, "writer")

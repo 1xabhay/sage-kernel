@@ -431,7 +431,13 @@ after a conversation, never during a turn:
   holds. It answers at most 5 operations (`add`, `update`, `drop`) and one
   line about the day. The kernel refuses any operation that does not cite
   one of those lines, and any change to an `owner` record from a line in an
-  unknown voice. The call is dropped the moment any turn starts and made
+  unknown voice. It also refuses an `add` or `update` (but for a `promise`,
+  the kernel's own words) and a line about the day that hold a content word
+  only the kernel's replies said, or none the person said: names already
+  remembered, and an updated record's own words, may stay. A record about the
+  conversation itself ("asked if …", "introduced herself") and one in the
+  words of a record it holds are refused too. This reads words, not meaning:
+  "Yes" to the kernel's question is not remembered. The call is dropped the moment any turn starts and made
   again after the next conversation; a conversation is never read twice.
 - A record is `{id, who, kind, text, at, from}`: `who` is `owner` or
   `unknown` (the cited line's speaker; a guest is never stored), `kind` is

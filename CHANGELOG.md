@@ -30,6 +30,16 @@ and every protocol change is listed under **Protocol**.
   model call. A forget also keeps everything said so far in that conversation from the writer. A
   forget from a guest, an unclear line or a line not said to Sage changes nothing, and the kernel
   says that nothing was forgotten and why; the model is not asked.
+- Memory keeps only what the person said, checked in code (real runs, 2026-12-20: told only a name, the writer
+  stored Sage's own talk of coffee and mornings as the person's, and notes such as "asked if Sage knows her
+  name"). The kernel now refuses an added or updated record, and a day line, that holds a content word only
+  Sage said, or none the person said; a record about the conversation itself; and one in the same words as a
+  record it holds. Promises are Sage's own words and are exempt. Some true memories are lost: "Yes" to "Do you
+  like coffee?", or "allergic" when only Sage used the word. Records already stored are not touched: see them
+  with `python -m sage memory list`. Character keys added: `patterns.about_the_talk`, `words.says_nothing`. A
+  custom character file needs the new keys.
+- The example "I love rainy mornings." is gone from the prompt, spoken and typed: the model took it for the
+  person's own liking (8 of 20 replies, v0.4.0). In its place a question, with the same answer about the rain.
 - Memory is the owner's to read (owner, 2026-11-23). The prompt of a line marked `Sage-Speaker: guest`
   holds no record, in the block or on the line, and a guest's "what do you remember?" is answered by
   the kernel, not the model. A line with no speaker mark (no voiceprint enrolled) reads memory as before.
@@ -101,6 +111,8 @@ and every protocol change is listed under **Protocol**.
 
 - `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`: per metric, whether a change made an eval better, worse
   or showed no difference, from two sets of records. A PR that changes talking or memory carries its output.
+- `python3 -m evals.noise run memory_invented`: told only a name, then asked a question a day for a week, what a
+  kernel stores or claims about the person that was never told. Three more cases of it in `evals/memory.json`.
 - `python -m sage memory list | forget ID | edit ID "text" | add "text"`: what Sage remembers, each
   record with the line it came from, for its owner to see and fix while the kernel runs.
 - **Protocol** (v1.6, additive): a `submitted` request may carry `Sage-Speaker: owner` or `guest`

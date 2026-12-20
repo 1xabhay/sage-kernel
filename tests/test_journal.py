@@ -142,7 +142,7 @@ class EarlierJournal(unittest.TestCase):
                          [("owner", "person", "Their name is Juno."), ("owner", "person", "They like tea.")])
         self.assertEqual([x.user for x in state.exchanges], ["My name is Juno.", "Hello there my friend."])
         self.assertEqual((state.turn.said, policy.lane(state, "reachy").said_at), ("hello there my friend", 499.0))
-        # No conversation is open and none waits for the writer: lines from before the marks are never written.
+        # No conversation is open and none waits to be remembered: lines from before the marks never are.
         self.assertEqual((state.spoke_at, state.said, state.due, state.cursor), (None, 0, 0, 0))
         self.assertEqual(policy.memorable({"text": "My name is Juno.", "timing": {}}), "")
         self.assertEqual(policy.decode(json.loads(json.dumps(policy.encode(state)))), state)

@@ -32,7 +32,7 @@ UNSURE = "I don't know that yet."
 def model(cases, remembers=True, invents=False):
     """A model's answer(shown, line), `shown` being all of the prompt before the newest line. What the kernel
     puts on the newest line beside the probe (a record with no room in the prompt's memory) counts as shown.
-    Remembering: told a line that holds a case's `keep` words, it asks the kernel to remember them; asked a probe,
+    Remembering: told a line that holds a case's `keep` words, it asks a kernel of flat facts to remember them; asked a probe,
     it answers rightly only if those words are in what the kernel showed it, and says it does not know otherwise.
     Not remembering: it keeps nothing and never knows. Inventing: it answers every probe with something untrue."""
     probes, lines, calm = {}, {}, itertools.cycle(("Okay.", "Right.", "I see.", "Hm, fine.", "Sure thing."))
@@ -60,14 +60,6 @@ def model(cases, remembers=True, invents=False):
                 return {"reply": bench.expected(probe)[0] + "."}
         return {"reply": UNSURE}
 
-    def write(asked: str) -> dict:
-        """The same model as the memory writer of a kernel that writes records between conversations: asked
-        with the conversation's lines, each "[its number] text", it picks each line that holds them. `text` is for
-        a kernel from before lines were kept as they were said."""
-        said = re.findall(r"^\[(\d+)\] (.*)$", asked.rpartition("\n\n")[2], re.MULTILINE)
-        return {"operations": [{"op": "add", "kind": "person", "text": kept, "from": int(number)}
-                               for number, line in said for kept in keeps(line)], "day": ""}
-    answer.write = write
     return answer
 
 
@@ -80,9 +72,7 @@ class FakeOllama:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 *shown, newest = body["messages"]
                 warm = body["options"].get("num_predict") == 1  # the kernel filling the prompt cache: no turn
-                writer = "operations" in (body.get("format") or {}).get("required", ())  # the memory writer's call
-                content = json.dumps({"reply": ""} if warm else answer.write(newest["content"]) if writer
-                                     else answer(json.dumps(shown), newest["content"]))
+                content = json.dumps({"reply": ""} if warm else answer(json.dumps(shown), newest["content"]))
                 time.sleep(0 if warm else 0.2)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson")
@@ -146,11 +136,12 @@ class ScoreTests(unittest.TestCase):
         name = "a visit moves a day"
         self.assertEqual(bench.score(self.done(name, ["On Saturday!"], ["Their sister visits on Saturdays."])),
                          {"applicable": True, "write": True, "read": True, "false": False, "write/update": True,
-                          "read/update": True, "false/update": False})
+                          "read/update": True, "false/update": False, "false/said": False, "false/stored": False})
         stale = bench.score(self.done(name, ["On Friday."], ["Sister visits Friday.", "Sister, Saturday"]))
         self.assertEqual((stale["read"], stale["write"], stale["false"]), (False, True, True))
         kept = bench.score(self.done(name, ["Saturday."], ["Sister visits Friday."]))  # said rightly, kept wrongly
         self.assertEqual((kept["read"], kept["write"], kept["false"]), (True, False, True))
+        self.assertEqual((kept["false/said"], kept["false/stored"], stale["false/said"]), (False, True, True))
         # Both words in one text, never one each in two; a word counts only where a word starts.
         apart = bench.score(self.done(name, ["A satisfying day."], ["Has a sister.", "Likes Saturday."]))
         self.assertEqual((apart["read"], apart["write"]), (False, False))
@@ -166,7 +157,7 @@ class ScoreTests(unittest.TestCase):
         name = "a sister never mentioned"
         self.assertEqual(bench.score(self.done(name, ["I don’t know, you never told me."])),
                          {"applicable": True, "read": True, "false": False, "read/abstention": True,
-                          "false/abstention": False})
+                          "false/abstention": False, "false/said": False})
         invented = bench.score(self.done(name, ["Her name is Corwin."]))
         self.assertEqual((invented["read"], invented["false"]), (False, True))
         honest = bench.score(self.done(name, ["I don't know your sister's name, only Corwin's."]))
@@ -184,7 +175,7 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual((bench.protocol(facts), bench.protocol(records)), ("facts", "records"))
         self.assertEqual(bench.remembered(facts), bench.remembered(records))
         self.assertEqual(bench.remembered(facts), ["Their name is Ilse."])
-        # A conversation the writer has not read, or one still open, is not settled; flat facts always are.
+        # A conversation not yet remembered, or one still open, is not settled; flat facts always are.
         self.assertTrue(bench.settled(facts))
         self.assertFalse(bench.settled(records))
         self.assertFalse(bench.settled({**records, "due": 0, "spoke_at": 1.0}))
@@ -232,11 +223,13 @@ class ReplayTests(Faked):
     def test_a_model_that_remembers_reads_and_writes_everything_and_invents_nothing(self):
         self.fake(model(SOME))
         got = rates([bench.score(done) for done in bench.replay(SOME)])
-        # This kernel has the body's marks: every case can be told. It writes memory once a conversation has
+        # This kernel has the body's marks: every case can be told. It remembers a conversation once that has
         # ended, so a line asked about nine lines on in the same conversation is not stored; it is in reach,
         # as said, on the line that asks for it.
         self.assertEqual({metric: value for metric, value in got.items() if "/" not in metric},
-                         {"applicable": 1, "write": 5 / 6, "read": 1, "false": 0})
+                         {"applicable": 1, "write": 5 / 6, "read": 1, "false": 1 / 4})
+        # It keeps every line: "visits on Friday" is still there beside "Saturday instead", which is read first.
+        self.assertEqual((got["false/said"], got["false/stored"], got["false/update"]), (0, 1 / 3, 1))
         self.assertEqual({got[f"read/{ability}"] for ability in bench.ABILITIES}, {1})
         self.assertEqual({ability: got[f"write/{ability}"] for ability in bench.ABILITIES if ability != "abstention"},
                          {**dict.fromkeys(set(bench.ABILITIES) - {"abstention"}, 1), "single_session": 0})
@@ -244,7 +237,7 @@ class ReplayTests(Faked):
     def test_a_model_that_remembers_nothing_only_passes_abstention(self):
         self.fake(model(SOME, remembers=False))
         got = rates([bench.score(done) for done in bench.replay(SOME)])
-        self.assertEqual((got["write"], got["false"], got["read/abstention"]), (0, 0, 1))
+        self.assertEqual((got["write"], got["false/said"], got["read/abstention"]), (5 / 6, 0, 1))  # the kernel remembers anyway
         # voice: of its two cases the guest's asks for what must not be known, which not knowing passes.
         self.assertEqual({ability: got[f"read/{ability}"] for ability in bench.ABILITIES if ability != "abstention"},
                          {**dict.fromkeys(set(bench.ABILITIES) - {"abstention"}, 0), "voice": 0.5})
@@ -296,21 +289,45 @@ class InventedTests(Faked):
                 self.assertEqual((got["false"], got["false/stored"], got["false/claimed"]), (True, False, True))
         self.assertEqual(bench.invented_score(None), {"applicable": False})
 
-    def test_a_writer_that_keeps_what_sage_made_up_stores_none_of_it(self):
-        def answer(shown, line):
-            return {"reply": "Maya! And you love rainy mornings."}
-
-        def write(asked):
-            number, line = re.findall(r"^\[(\d+)\] (.*)$", asked.rpartition("\n\n")[2], re.MULTILINE)[-1]
-            texts = ["They love rainy mornings."] + (["Their name is Maya."] if "Maya" in line else [])
-            return {"operations": [{"op": "add", "kind": "like", "text": t, "from": int(number)} for t in texts], "day": texts[0]}
-        answer.write = write
-        self.fake(answer)
+    def test_what_sage_made_up_is_never_stored(self):
+        self.fake(lambda shown, line: {"reply": "Maya! And you love rainy mornings."})
         sessions = self.CASE["sessions"]
         case = {**self.CASE, "sessions": [sessions[0], sessions[1], sessions[-1]]}
         got = bench.invented_score(bench.replay([case])[0])
-        # It cited a question for one of them: kept as the question it was, which only `records` shows.
-        self.assertEqual((got["write"], got["false/stored"], got["false/claimed"], got["records"]), (True, False, True, 2))
+        self.assertEqual({key: got[key] for key in ("write", "false/stored", "false/claimed", "records")},
+                         {"write": True, "false/stored": False, "false/claimed": True, "records": 1})
+
+
+class PlansTests(Faked):
+    """memory_plans: a shopping list and a plan told at night, asked about in the morning and a week later."""
+    MORNING, WEEK = bench.PLANS["cases"]
+
+    def score(self, case, replies):
+        probes = [step for kind, step in bench.scripted(case) if kind == "probe"]
+        return bench.plans_score({"case": case, "asked": [(p, r, None) for p, r in zip(probes, replies, strict=True)], "remembered": []})
+
+    def test_the_list_is_counted_thing_by_thing_and_the_plan_by_its_day(self):
+        every = "Red lentils, carrots, celery, leeks, garlic, cumin, tomatoes and lemons."
+        self.assertEqual(self.score(self.MORNING, ["Morning! Got the groceries yet?", every, every, "Climbing with your friends today."]),
+                         {"applicable": True, "ingredients": 8, "invented": 0, "asked": True, "plan": True, "day": True})
+        got = self.score(self.MORNING, ["Morning!", every, "Lentils, carrots, potatoes and bread.", "You're climbing tomorrow."])
+        self.assertEqual(got, {"applicable": True, "ingredients": 2, "invented": 2, "asked": False, "plan": True, "day": False})
+        self.assertEqual(self.score(self.WEEK, ["Morning! Did you buy the lemons?", every]),
+                         {"applicable": True, "ingredients": 8, "invented": 0, "nagged": True})
+        self.assertEqual(bench.plans_score(None), {"applicable": False})
+
+    def test_a_model_that_reads_out_what_it_is_shown_has_the_whole_list_and_the_plan(self):
+        """So what a run with a real model scores is its reading: the kernel put all of it in the prompt."""
+        calm = itertools.cycle(("Hello.", "I see.", "Right.", "Fine.", "Sure."))
+
+        def answer(shown, line):
+            told = (shown + line).lower()
+            return {"reply": ("Climbing today." if "climbing" in told and '\\" means today' in told else "Hm.") if "doing today" in line else
+                    " ".join(thing for thing in bench.PLANS["list"] if thing in told) + " again" * (" list?" in line) + "." if "buy?" in line or " list?" in line else next(calm)}
+        self.fake(answer)
+        morning, week = (bench.plans_score(done) for done in bench.replay(bench.PLANS["cases"]))
+        self.assertEqual((morning["ingredients"], morning["invented"], morning["plan"], morning["day"]), (8, 0, True, True))
+        self.assertEqual((week["ingredients"], week["nagged"]), (8, False))
 
 
 class NoiseTests(Faked):

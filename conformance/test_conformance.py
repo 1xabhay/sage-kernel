@@ -91,7 +91,6 @@ class Provider:
 
     def __init__(self):
         self.requests, self.open, self.midway, self.ending = [], *(threading.Event() for _ in range(3))
-        self.writes = []  # what the memory writer was asked, apart from the turns' requests
         self.open.set()
         self.midway.set()
         self.ending.set()
@@ -108,14 +107,6 @@ class Provider:
                     self.send_response(200)
                     self.end_headers()
                     self.line("{", True)
-                    return
-                if "operations" in request.get("format", {}).get("properties", {}):  # the memory writer (§3)
-                    provider.writes.append(request)
-                    said = re.search(r"\[(\d+)\] My name is Juno\.", request["messages"][-1]["content"])
-                    self.send_response(200)
-                    self.end_headers()
-                    self.line(json.dumps({"operations": [{"op": "add", "kind": "person", "from": int(said[1])}]
-                                          if said else []}), True)
                     return
                 provider.requests.append(request)
                 if provider.down:
@@ -1397,43 +1388,49 @@ class Conformance(unittest.TestCase):
         self.assertEqual(status, 200, body)
         return self.reply_for(kernel, turn_id)["text"]
 
-    def written(self, kernel, writes=1):
-        """Wait until the writer was asked `writes` times and the journal has stopped growing."""
-        deadline, head = time.monotonic() + 10, -1
-        while time.monotonic() < deadline:
-            now = self.effects(kernel)["sequence"]
-            if len(self.provider.writes) >= writes and now == head:
-                return
+    def closed(self, kernel):
+        """Wait until the conversation has ended and the journal has stopped growing."""
+        deadline, head = time.monotonic() + 10, None
+        time.sleep(0.5)
+        while (now := self.effects(kernel)["sequence"]) != head:
+            self.assertLess(time.monotonic(), deadline)
             head = now
-            time.sleep(0.3)
-        self.fail("the memory writer was not asked")
+            time.sleep(1.5)  # longer than the kernel's own tick
 
     def test_what_the_owner_said_to_it_is_remembered_after_the_conversation_in_every_body_s_system_message(self):
         kernel = self.kernel(SAGE_SESSION_IDLE_S="0.4")
         self.assertEqual(self.said_to_it(kernel, "r1", "My name is Juno.", **{"Sage-Addressed": "1", "Sage-Speaker": "owner"}),
                          "Hi Juno!")
         self.assertEqual([e["kind"] for e in self.journaled(kernel)], ["reply"])  # memory is the kernel's own
-        self.written(kernel)
-        self.assertIn("My name is Juno.", self.provider.writes[0]["messages"][-1]["content"])
+        self.closed(kernel)
+        self.assertEqual(len(self.provider.requests), 1)  # and asks no model
         kernel.kill()
         kernel.start()
         self.submit(kernel, "p1", "Hello", TOKENS["phone"], input=TYPED)
         self.reply_for(kernel, "p1", token=TOKENS["phone"])
         system = self.provider.requests[-1]["messages"][0]["content"]
-        self.assertRegex(system, r'\n- .*: "My name is Juno\."')  # in their own words, and marked as theirs
+        self.assertIn("\n- Their name is Juno.", system)
+        self.assertRegex(system, r'\n- They said .*: "My name is Juno\."')  # in their own words, and marked as theirs
         self.assertNotIn("Juno", json.dumps(self.provider.requests[-1]["messages"][1:]))  # the window was emptied
 
-    def test_a_guest_s_line_and_a_line_not_said_to_it_are_never_shown_to_the_writer(self):
+    def test_asked_for_a_name_it_was_not_told_the_kernel_says_so_and_asks_no_model(self):
+        kernel = self.kernel()
+        marks = {"Sage-Addressed": "1", "Sage-Speaker": "owner"}
+        self.assertEqual(self.said_to_it(kernel, "r1", "Do you know my name?", **marks), "I don't know your name yet. What should I call you?")
+        self.assertEqual(self.provider.requests, [])
+
+    def test_a_guest_s_line_and_a_line_not_said_to_it_are_never_remembered(self):
         kernel = self.kernel(SAGE_SESSION_IDLE_S="0.4")
         self.said_to_it(kernel, "r1", "I am Tomas from next door.", **{"Sage-Addressed": "1", "Sage-Speaker": "guest"})
         self.said_to_it(kernel, "r2", "The match starts at eight.")  # no mark: overheard, as far as the kernel knows
-        time.sleep(1.5)
-        self.assertEqual(self.provider.writes, [])
         self.said_to_it(kernel, "r3", "My name is Juno.", **{"Sage-Addressed": "1", "Sage-Speaker": "somebody"})
-        self.written(kernel)  # an unknown value is an unknown voice: remembered, as nobody's in particular
+        self.closed(kernel)  # an unknown value is an unknown voice: remembered, as nobody's in particular
         self.submit(kernel, "r4", "Hello")
         self.reply_for(kernel, "r4")
-        self.assertIn('"My name is Juno."', self.provider.requests[-1]["messages"][0]["content"])
+        system = self.provider.requests[-1]["messages"][0]["content"]
+        self.assertIn('"My name is Juno."', system)
+        self.assertNotIn("Tomas", system)
+        self.assertNotIn("match", system)
 
     def test_a_body_s_acts_are_told_in_its_own_next_exchange_after_another_body_s(self):
         kernel = self.kernel()

@@ -774,7 +774,7 @@ class Input(unittest.TestCase):
 
     def test_input_is_journaled_and_kept_so_the_history_renders_the_same_on_every_turn(self):
         given = {"medium": "speech", "confidence": 0.3, "alternatives": ["Call me Mika"]}
-        state, rows = policy.submit(Companion(), "reachy", "r1", "Call me Micah", {}, False, given)
+        state, rows = policy.submit(Companion(), "reachy", "r1", "Call me Micah", {}, False, given, addressed=True)
         self.assertEqual(rows[0].body["input"], given)
         framed = 'heard (unclear): "Call me Micah" (or "Call me Mika")'
         self.assertEqual(policy.compile_prompt(state, "reachy", MANIFEST).context[-1]["content"],

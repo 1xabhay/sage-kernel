@@ -147,21 +147,16 @@ class Behaviour(unittest.TestCase):
         path = Path(directory.name) / "k.sqlite3"
         now = [1000.0]
 
-        def write(prompt, heard):  # the writer, scripted: one record, from the line that said it
-            line = re.search(r"\[(\d+)\] My name is Wren\.", prompt.context[-1]["content"])[1]
-            return json.dumps({"operations": [{"op": "add", "kind": "person", "from": int(line)}]})
-        sage, _ = self.sage("Hi Wren!", path=path, write=write, clock=lambda: now[0])
+        sage, _ = self.sage("Hi Wren!", path=path, clock=lambda: now[0])
         self.hears(sage, "My name is Wren.", {"medium": "text"})
         self.assertEqual(sage.state.facts, ())  # nothing is written mid-conversation
         now[0] += policy.SESSION_IDLE_S + 1
         sage.tick()
-        deadline = time.monotonic() + 5
-        while not sage.state.facts and time.monotonic() < deadline:
-            time.sleep(0.01)
-        again, prompts = self.sage("Wren!", path=path)
-        self.hears(again, "Do you remember what I'm called?")
-        self.assertIn('"My name is Wren."', prompts[-1].system)
+        again, prompts = self.sage("Hello!", path=path)
+        self.hears(again, "Good morning.")
+        self.assertIn("Their name is Wren.", prompts[-1].system)
         self.assertNotIn("Wren", json.dumps(prompts[-1].context))  # from memory, not from the history
+        self.assertEqual(self.says(again, "Do you remember what I'm called?", {"medium": "text"}), ["Your name is Wren."])
 
     def test_b13_a_name_said_aloud_in_a_short_sentence_reaches_the_model(self):
         sage, prompts = self.sage("Hi Wren!")

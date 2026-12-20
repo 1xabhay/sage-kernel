@@ -128,6 +128,11 @@ and every protocol change is listed under **Protocol**.
 
 ### Fixed
 
+- The voice says "I heard you, but my model is not answering." when a turn the person began fails with no words,
+  and logs the Ollama command to check; it used to say nothing. Not for a turn nobody began, not over
+  someone speaking, and for failures in a row again only after 5 minutes.
+- On a Mac, `talk` with a microphone that gives nothing ends with one line naming the Mac's microphone setting, not a
+  traceback about the robot's mic. It prints the same line, and goes on, after 10 seconds of exactly zero audio.
 - A release's `install.sh` moves an install that is there to that release; it left it on the old version. Local
   changes, commits on no branch, or a clone newer than the release stop it before it changes anything.
 

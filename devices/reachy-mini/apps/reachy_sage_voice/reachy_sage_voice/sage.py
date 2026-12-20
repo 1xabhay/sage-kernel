@@ -79,6 +79,14 @@ logger = logging.getLogger(__name__)
 #: Said locally when the kernel cannot be reached, and when another body holds it.
 OFFLINE_LINE = "I can't reach my memory right now."
 BUSY_LINE = "One moment."
+#: Said when the kernel ended the person's turn ``failed`` with no words, and logged with it: the
+#: kernel answers, its model does not. Here, as the lines above, not in the kernel's character file:
+#: a body cannot read that file, and the kernel delivers nothing of a failed turn.
+MODEL_DOWN_LINE = "I heard you, but my model is not answering."
+MODEL_DOWN_CHECK = ("the model did not answer. Most likely Ollama is not running, or lacks the model: "
+                    "check with `ollama list`, start it with `brew services start ollama`")
+#: Failures in a row say it again only after this long, in seconds. ponytail: a guess; tune live.
+MODEL_DOWN_EVERY_S = 300.0
 #: Said when a fast-lane command starts, by its first step; nothing for stop or a look.
 ACKS = {"search_face": "Looking for you.", "track_face": "Following you.", "dance": "Dancing!",
         "stop_tracking": "Okay."}
@@ -289,6 +297,7 @@ class SageProcessor(FrameProcessor):
         self._turn_id = NO_TURN  # for the log lines (latency.py); a command's too
         self._task: asyncio.Task | None = None
         self._audio_done = asyncio.Event()
+        self._model_down_at = -math.inf  # when it last said its model is down; a reply clears it
         self._watch = media.Watch()  # watching together: what is on, as heard (sage_device.media)
 
     async def process_frame(self, frame: Frame, direction: FrameDirection):
@@ -658,6 +667,7 @@ class SageProcessor(FrameProcessor):
                     await self._speak(turn, piece)
                 elif kind == "reply":
                     turn.reply_seq, turn.reply_text = effect["sequence"], effect["text"]
+                    self._model_down_at = -math.inf
                     if effect["stale"]:
                         await self._report(turn.reply_seq, "failed", reason="stale")
                         turn.reported = True
@@ -682,6 +692,8 @@ class SageProcessor(FrameProcessor):
                 logger.info(SILENT)  # latency.py: this turn has no audio to measure
                 await self.push_frame(VoiceStyleFrame({}))  # any style asked for has no reply to last for
             if silent or (mine and run.get("run_status") in _ENDED):
+                if run["run_status"] == "failed" and turn.reply_seq is None and not turn.streamed:
+                    await self._model_down(turn)
                 break
         if turn.streamed:
             await self.push_frame(LLMFullResponseEndFrame())
@@ -690,6 +702,20 @@ class SageProcessor(FrameProcessor):
         if turn.reply_seq is not None and not turn.reported:
             turn.reported = True
             await self._report(turn.reply_seq, "done", timing=self._reply_timing(turn))
+
+    async def _model_down(self, turn: _Turn) -> None:
+        """Say, after a failed turn of the person's, why there is no reply: not twice in a row."""
+        logger.warning(MODEL_DOWN_CHECK)
+        logger.info(SILENT)  # latency.py: what is said now is no reply to time
+        if turn.moment or turn.turn_id.startswith(KERNEL_TURN):
+            return  # nobody asked for it
+        if self._now() - self._model_down_at < MODEL_DOWN_EVERY_S:
+            return
+        # The floor's wait has a cap: past it a reply goes out over the voice, this line does not.
+        if not await self._floor() or self._voice_on_at > self._voice_off_at:
+            return
+        self._model_down_at = self._now()
+        await self._say_aside(MODEL_DOWN_LINE)
 
     async def _speak(self, turn: _Turn, piece: str, final: bool = False) -> None:
         if piece and turn.first_text_at is None:

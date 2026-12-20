@@ -54,6 +54,16 @@ class DocsTests(unittest.TestCase):
         for line in (ROOT / "README.md").read_text().splitlines():
             self.assertIsNone(re.search(r"\bcurl\b.*\|\s*(sudo\s+)?(ba|z)?sh\b", line), line)
 
+    def test_the_first_day_guide_covers_talking_restarting_the_mac_and_removing(self):
+        # With no robot make sage-up refuses (the voice's job was never installed), so the guide must not send
+        # a newcomer there.
+        guide = (ROOT / "docs" / "START.md").read_text()
+        for piece in ("make -C ~/sage-kernel/devices/reachy-mini/apps/reachy_sage_voice talk", "colima start",
+                      "make -C ~/sage-kernel uninstall", "/issues/104"):
+            with self.subTest(piece):
+                self.assertIn(piece, guide)
+        self.assertNotIn("sage-up", guide)
+
 
 if __name__ == "__main__":
     unittest.main()

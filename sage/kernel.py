@@ -85,7 +85,8 @@ class Kernel:
     def _commit(self, state, rows) -> None:
         if rows:
             if not self.remembers:  # memory is off: each commit reads past all said so far, so it is never read later
-                state = replace(state, due=0, cursor=self.journal.head + len(rows))
+                state = replace(state, due=0, cursor=self.journal.head + len(rows),
+                                hushed=state.hushed if state.spoke_at is not None else ())
             self.journal.append(rows, state, self.clock())
             self.changed.notify_all()
         self.written = {device: said for device, said in self.written.items()
@@ -216,7 +217,7 @@ class Kernel:
                 # A body may say its lines never go to the web (manifest.search false): a notebook's file stays.
                 web = self.search and declared.get("search", True)
                 known = tuple(record["text"] for record in state.facts)
-                query = policy.needs_search(text, data.get("input"), known, policy.told_names(state)) if web else ""
+                query = policy.needs_search(text, data.get("input"), known, frozenset(state.hushed)) if web else ""
                 threading.Thread(target=self._think, args=(source, turn_id, prompt, declared, query),
                                  daemon=True).start()
             return {"sequence": self.journal.head, **self.view(source)}

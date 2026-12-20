@@ -220,7 +220,7 @@ class Companion:
     exchanges: tuple[Exchange, ...] = ()
     open: tuple[Open, ...] = ()
     quiet_until: float | None = None  # asked to be quiet: no proactive turn before this, by the kernel's clock
-    facts: tuple[dict, ...] = ()  # records {id, who, kind, text, at, from, name?, maybe?}, in the order learned
+    facts: tuple[dict, ...] = ()  # records {id, who, kind, text, at, from, name?}, in the order learned
     topic: str = ""  # what the notes are about; "" when there are none
     notes: tuple[str, ...] = ()  # passages a device found, most useful first
     notes_idle: int = 0  # turns since the notes arrived or last matched
@@ -231,6 +231,10 @@ class Companion:
     said: int = 0  # lines said to Sage in the open conversation
     due: int = 0  # conversations closed and not yet read into memory
     cursor: int = 0  # the journal sequence memory has read through: nothing before it is read again
+    # Every word of every name said to Sage, by anyone, in lower case, from the moment it was heard. Kept out of web
+    # queries, and nothing else: never shown to the model, never "your name". Gone only with a forget, or with the
+    # conversation while memory is off.
+    hushed: tuple[str, ...] = ()
     earlier: tuple[str, ...] = ()  # lines of the open conversation that left the window, for `_earlier`
 
 
@@ -461,6 +465,10 @@ def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict,
     # `when` rides in the turn's input, so the exchange keeps it and the line is rebuilt byte for byte (cache).
     addressed = addressed or (input or {}).get("medium") == "text"  # typed to it: no TV types
     speaker = speaker if speaker in SPEAKERS else "unknown"
+    before, reply = (state.exchanges[-1].user, state.exchanges[-1].reply) if state.exchanges else ("", "")
+    told = {_told_name(text, before, reply, False, False), *_names(text, capitals=bool(_told(text)))}
+    state = replace(state, hushed=tuple(dict.fromkeys(
+        (*state.hushed, *filter(None, (_bare(w) for name in told for w in name.split()))))))
     closing = ()
     if addressed:
         if state.said >= SESSION_TURNS:  # a long conversation is remembered in pieces, and goes on
@@ -671,13 +679,13 @@ def _bare(word: str) -> str:
     return re.sub(r"(['\u2019]s|[^\w-])+$", "", word).lower()
 
 
-def _names(fact: str) -> set[str]:
-    """The names in a record, lower case: every word with a capital inside a sentence, and up to three words after
+def _names(fact: str, capitals: bool = True) -> set[str]:
+    """The names in a record, lower case: every word with a capital inside a sentence (if `capitals`), and up to three words after
     what tells a name (NAMES, MY_NAME), in any case: a line typed or heard may have no capital. They end with the sentence
     or at a stopword, but the first is taken whatever it is ("my name is Will").
     ponytail: "my name is abhay show me ..." gives up "show" too: a search may lose a word, never gain a name.
     Missed, in lower case: "i'm abhay", "abhay is my name"."""
-    found = set(re.findall(r"(?<!^)(?<![.!?] )\b[A-Z][\w-]+", fact))
+    found = set(re.findall(r"(?<!^)(?<![.!?] )\b[A-Z][\w-]+", fact)) if capitals else set()
     for told in (*NAMES.finditer(fact), *MY_NAME.finditer(fact)):
         first, *rest = re.split(r"[.!?]", fact[told.end():])[0].split()[:3] or [""]
         found |= {first, *takewhile(lambda word: _bare(word) not in STOPWORDS, rest)}
@@ -686,8 +694,8 @@ def _names(fact: str) -> set[str]:
 
 def needs_search(line: str, input: dict | None, facts: tuple[str, ...], told: frozenset[str] = frozenset()) -> str:
     """The query to ask the web for `line`, or "" when its answer needs no web. Never for a line that may be
-    misheard: noise does not leave the Mac. Names the person told Sage are dropped, by the records'
-    texts `facts` (`_names`) and those `told` as one (`told_names`): the line alone leaves, never memory or history."""
+    misheard: noise does not leave the Mac. Names are dropped: those in the records' texts `facts`
+    (`_names`), and every word `told` as one (`Companion.hushed`): the line alone leaves, never memory or history."""
     if line.startswith("[") or misheard(line, input) or not (needs_words(line, input) or LOOK_UP.search(line)):
         return ""
     if ABOUT_SAGE.search(line) and not LOOK_UP.search(line):
@@ -1345,17 +1353,6 @@ def _name_of(state: Companion, asking: str) -> str:
     return name or (found if asking != "guest" else "")
 
 
-def told_names(state: Companion) -> frozenset[str]:
-    """Every word of a name Sage was told, lower case, that no web query may hold: by whoever told it, in a record or in
-    the conversation still open, a bare "Maya." to Sage's question too. Better a search too poor than a name gone."""
-    names = {r.get(key, "") for r in state.facts for key in ("name", "maybe")}
-    before, reply = "", ""
-    for line, answer in [(line, "") for line in state.earlier] + [(x.user, x.reply) for x in state.exchanges if not x.overheard]:
-        names |= {_told_name(line, before, reply, False, False), *_names(_told(line))}
-        before, reply = line, answer
-    return frozenset(_bare(word) for name in names for word in name.split()) - {""}
-
-
 def written(state: Companion, end: int | None, lines):
     """Remember the conversation that closed at journal sequence `end`: `lines`, those said to Sage by no guest, as
     (sequence, who, text, Sage's reply, when it was heard), `who` by `memorable`. One with no `who` was half heard:
@@ -1371,14 +1368,12 @@ def written(state: Companion, end: int | None, lines):
             before, reply = text, answer
             continue
         known = any(_name_in(r) for r in facts if r["who"] == who)
-        name, maybe = _told_name(text, before, reply, known), _told_name(text, before, reply, False, False)
-        before, reply = text, answer
+        name, (before, reply) = _told_name(text, before, reply, known), (text, answer)
         told = _told(text)
         same = next((r for r in facts if r["text"].lower() == told.lower()), None)
         if not told or same and same["who"] == "owner" != who:
             continue
         record = {**_record(facts, who, "said", told, at, sequence), **({"name": name} if name else {}),
-                  **({"maybe": maybe} if maybe and maybe != name else {}),
                   **({"id": same["id"]} if same else {})}
         facts, kept = _kept(facts, record)
         rows += kept
@@ -1426,7 +1421,8 @@ def remembering(state: Companion, device: str, head: int, cap: int = manifest.MA
         gone = [r for r in state.facts if named and named <= set(_terms(f"{r['text']} {NAME_LINE if _name_in(r) else ''}"))]
         rows = tuple(Row("forget", "kernel", turn.turn_id, {"id": r["id"]}) for r in gone) + (
             Row("forget", "kernel", turn.turn_id, {"through": head}),)
-        state = replace(state, facts=tuple(r for r in state.facts if r not in gone), cursor=max(state.cursor, head), due=0,
+        let_go = {_bare(w) for r in gone for name in (_name_in(r), *_names(r["text"])) for w in name.split()}
+        state = replace(state, facts=tuple(r for r in state.facts if r not in gone), hushed=tuple(set(state.hushed) - let_go), cursor=max(state.cursor, head), due=0,
                         earlier=(), exchanges=tuple(replace(x, who="") for x in state.exchanges))  # nor kept past the window
         return state, rows, _NOTES["forgot"].format(count=len(gone)) if gone else _LINES["forgot_none"]
     if not ASKS_MEMORY.search(plain):
@@ -1461,7 +1457,7 @@ def amend(state: Companion, op: str, now: float, id: int | None = None, text: st
         raise ValueError("it needs some text")
     if op == "forget":
         return replace(state, facts=tuple(r for r in state.facts if r is not old)), (Row("forget", "owner", None, {"id": id}),)
-    record = ({**old, "who": "owner", "kind": "person", "text": text, "at": now, "name": "", "maybe": ""} if op == "edit"
+    record = ({**old, "who": "owner", "kind": "person", "text": text, "at": now, "name": ""} if op == "edit"
               else _record(state.facts, "owner", "person", text, now, None))
     facts, rows = _kept(state.facts, record, "owner")
     return replace(state, facts=facts), rows
@@ -1638,4 +1634,4 @@ def decode(data: dict) -> Companion:
         acts=tuple(Act(**a) for a in data.get("acts", ())),
         lanes=tuple(Turn(**t) for t in data.get("lanes", ())),  # none before v1.2: one lane, `turn`
         spoke_at=data.get("spoke_at"), said=data.get("said", 0), due=data.get("due", 0), cursor=data.get("cursor", 0),
-        earlier=tuple(data.get("earlier", ())))
+        earlier=tuple(data.get("earlier", ())), hushed=tuple(data.get("hushed", ())))

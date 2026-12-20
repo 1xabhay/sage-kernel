@@ -58,6 +58,7 @@ up:
 # One image per commit and service, reachy-sage-<svc>:<sha>, built from git archive of the commit's
 # folder, never the working tree; then the contract tests inside the new images, then up-tag. If the
 # services are not healthy, the tag that ran before comes back. Rollback by hand: make up-tag.
+# SAGE_INSTALL=1 (make install passes it; the owner's own deploy never does) skips the tests, and only them.
 SHA ?= HEAD
 SERVICES := stt research searxng
 DEPLOY_LOG ?= $(HOME)/Library/Logs/reachy-sage/DEPLOYS.log
@@ -71,11 +72,12 @@ deploy:
 	top=$$(git rev-parse --show-toplevel) && here=$$(git rev-parse --show-prefix) || exit 1; \
 	for s in $(SERVICES); do git -C "$$top" archive "$$sha:$$here$$s" | docker build -q -t reachy-sage-$$s:$$sha - > /dev/null \
 	  || { echo "make $@: reachy-sage-$$s:$$sha did not build; nothing changed" >&2; exit 1; }; done; \
+	if [ -n "$(SAGE_INSTALL)" ]; then echo "make $@: SAGE_INSTALL is set: the services' tests are not run on this Mac; they ran before $$sha was published"; else \
 	docker compose stop stt > /dev/null; \
 	for s in stt research; do SAGE_SERVICES_TAG=$$sha docker compose run -T --rm --no-deps \
 	  -e SAGE_VOICEPRINT=/nonexistent $$s python -m unittest -q test_app \
 	  || { echo "make $@: $$s's tests fail at $$sha: back to $$prev" >&2; \
-	  $(MAKE) -s up-tag SAGE_SERVICES_TAG=$$prev; exit 1; }; done; \
+	  $(MAKE) -s up-tag SAGE_SERVICES_TAG=$$prev; exit 1; }; done; fi; \
 	if $(MAKE) -s up-tag SAGE_SERVICES_TAG=$$sha; then $(call LOG_LINE,deploy $$sha services); \
 	else echo "make $@: $$sha is not healthy: back to $$prev" >&2; $(MAKE) -s up-tag SAGE_SERVICES_TAG=$$prev; \
 	  $(call LOG_LINE,rollback $$sha services to $$prev); exit 1; fi

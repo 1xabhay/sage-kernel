@@ -53,6 +53,17 @@ If you speak while it waits, or Sage is already down, it skips the night. Each n
 to `~/Library/Logs/reachy-sage/nightly.log`: `pass`, `fail <suite>` or `skipped <why>`.
 `make nightly-off` removes the job.
 
+## What an install skips
+
+`make install` runs no test suite on the person's Mac: the commit's tests ran before it was published
+(CI runs the kernel's, the voice app's and the research service's; the STT and TTS contract tests, which
+load the real speech models, run in the owner's deploys and nightly, not in CI). The kernel comes up with
+`make image`, `make backup` and `make up-tag` in place of `make up`, so the journal is still copied before a
+running kernel is replaced; the services' `make deploy`, `pocket-on` and the voice's `make deploy` get
+`SAGE_INSTALL=1`, which skips their tests and nothing else: the health waits, the status check and the
+rollbacks stay, and each says in its output and in the deploy log that the tests were skipped. Without
+`SAGE_INSTALL`, every deploy tests as before.
+
 ## Journal
 
 The journal is the agent's memory: the `kernel-data` volume of the compose project `sage-kernel`.

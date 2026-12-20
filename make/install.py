@@ -16,6 +16,7 @@ same network, and allow "Local Network" for Python when macOS asks.
 
 from __future__ import annotations
 
+import json
 import secrets
 import shutil
 import subprocess
@@ -36,6 +37,8 @@ PLACEHOLDER = "replace-with"
 SKIP = "SAGE_INSTALL=1"
 # ponytail: the VM the author runs the services in; a guess for another Mac, never measured on one.
 VM = ("colima", "start", "--cpu", "4", "--memory", "8")
+DOCKER_CONFIG = Path.home() / ".docker" / "config.json"
+PLUGINS = Path("/opt/homebrew/lib/docker/cli-plugins")  # where Homebrew puts compose; Docker does not look there
 
 
 def settings(file: Path) -> dict[str, str]:
@@ -107,7 +110,13 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
     if robot and run(["curl", "-sf", "-m", "10", "-o", "/dev/null", f"{status}/status"], check=False).returncode:
         sys.exit(f"make install: no robot answers at {robot}. Is it switched on, on this network, and is "
                  f"that its name? (make install ROBOT=<host>; macOS may ask to allow Local Network.)")
-    if run([*DOCKER, "compose", "version"], check=False).returncode:  # a plugin: it answers without a daemon
+    compose = [*DOCKER, "compose", "version"]  # a plugin: it answers without a daemon
+    found = not run(compose, check=False).returncode
+    if not found and (PLUGINS / "docker-compose").exists() and not DOCKER_CONFIG.exists():  # never edits the owner's
+        DOCKER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        DOCKER_CONFIG.write_text(json.dumps({"cliPluginsExtraDirs": [str(PLUGINS)]}) + "\n")
+        found = not run(compose, check=False).returncode
+    if not found:
         sys.exit('make install: `docker compose` does not answer. Install with: brew install docker-compose, then '
                  'add what Homebrew prints to ~/.docker/config.json: "cliPluginsExtraDirs": '
                  '["/opt/homebrew/lib/docker/cli-plugins"]')

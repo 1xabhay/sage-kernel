@@ -85,7 +85,7 @@ class PruneRunTests(unittest.TestCase):
     def run_prune(self, **env):
         return subprocess.run(
             [sys.executable, str(PRUNE), str(self.root)], check=False, capture_output=True, text=True, timeout=30,
-            env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "VOICE_PLIST": str(self.plist),
+            env={**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "VOICE_PLIST": str(self.plist), "HOME": str(self.tmp),
                  "DOCKER_LOG": str(self.tmp / "docker.log"), **env})
 
     def test_it_keeps_the_newest_and_the_running_and_deletes_the_rest(self):

@@ -488,6 +488,26 @@ def test_pocket_on_runs_after_sage_down_turned_the_job_off(tmp_path, monkeypatch
     assert enabled < at(ran, "launchctl bootstrap")
 
 
+def test_stt_on_runs_the_speech_to_text_as_its_own_agent_and_leaves_docker_s_alone(tmp_path, monkeypatch):
+    # make install on a new Mac: the same script as the TTS, with the STT's folder, label, port and log.
+    services_repo(tmp_path)
+    (tmp_path / "repo" / ".deploy" / "hf").mkdir(parents=True)
+    pocket(tmp_path, monkeypatch)  # writes the fakes
+    tools, services = tmp_path / "tools", tmp_path / "repo" / PREFIX / "services"
+    (tools / "loaded").unlink()
+    (tools / "ran").write_text("")
+    done = make(services, tmp_path, "stt-on", "SAGE_INSTALL=1", f"COLIMA={tools}/docker --context colima")
+    assert done.returncode == 0, done.stderr
+    ran = (tools / "ran").read_text()
+    out = tmp_path / "repo" / ".deploy" / "stt" / head(tmp_path)
+    plist = plistlib.loads((tmp_path / "Library/LaunchAgents/ai.sage.reachy-stt.plist").read_bytes())
+    assert (plist["Label"], plist["WorkingDirectory"]) == ("ai.sage.reachy-stt", f"{out}/stt")
+    assert plist["EnvironmentVariables"]["PORT"] == "8781"
+    assert plist["StandardOutPath"].endswith("/stt.log") and plist["KeepAlive"] is True
+    assert "--group stt" in ran and "app.py fetch" in ran and "ai.sage.reachy-pocket" not in ran
+    assert " stop " not in ran  # an STT in Docker keeps its port, and stt-on says so
+
+
 def test_pocket_off_unloads_an_exports_agent_and_starts_no_docker_tts(tmp_path, monkeypatch):
     # pocket-off, and the root's make sage-up and sage-down, know the agent by its label and its
     # plist in ~/Library/LaunchAgents, never by the folder it runs: an export changes nothing.

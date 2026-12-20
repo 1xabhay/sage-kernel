@@ -7,7 +7,7 @@
 set -eu
 REPO=https://github.com/1xabhay/sage-kernel
 DIR=$HOME/sage-kernel
-REF=${SAGE_REF:-main} # main for now; a release will pin its own tag here
+REF=${SAGE_REF:-main} # main here; the copy in a release names its own tag (make/stamp.py)
 
 run() { echo "+ $*" && "$@"; }
 stop() { echo "install.sh: $*" >&2 && exit 1; }

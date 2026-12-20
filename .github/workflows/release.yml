@@ -1,0 +1,35 @@
+# A pushed version tag (v1.2.3) gets a GitHub release with install.sh attached, stamped to clone that tag
+# (make/stamp.py). The release is a draft: the owner reads it and publishes it by hand (docs/DEPLOYING.md,
+# "Releases"). Tagging stays with the owner too.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"] # `*` stops at a slash: voice/v1.2.3 and kernel/v1.2.3 do not match
+
+permissions: {}
+
+jobs:
+  installer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the draft and attach the file; nothing else
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: attach install.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        # An asset that is there already is an error: replacing it would set its download count to zero.
+        run: |
+          mkdir out
+          python3 make/stamp.py "$TAG" > out/install.sh
+          sh -n out/install.sh
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" out/install.sh
+          else
+            gh release create "$TAG" out/install.sh --draft --verify-tag --title "Sage $TAG" --notes "See CHANGELOG.md."
+          fi

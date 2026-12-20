@@ -160,3 +160,25 @@ once key-only sshd is confirmed. Never write the robot's or the Mac's address in
 - `make/release_check.py` checks tag, version and CI (coming: plan C4).
 - `make release` in the voice app (coming: plan C5) publishes an allow-listed file set to the
   Space after a hygiene scan, with `DRY_RUN`.
+
+### The installer's release
+
+What a friend installs from is a `vX.Y.Z` tag, not `kernel/vX.Y.Z`. Pushing one starts
+`.github/workflows/release.yml`, which makes a **draft** release with `install.sh` attached; that copy
+clones the tag, not `main`. Not yet run on a real tag. The owner, on a green `main` whose CHANGELOG has a
+`## [X.Y.Z]` section (a test requires one for every such tag):
+
+```sh
+git fetch origin
+git tag -a vX.Y.Z -m "Sage X.Y.Z" origin/main && git push origin vX.Y.Z
+gh release view vX.Y.Z          # a draft, with the asset install.sh: read it, then publish
+gh release edit vX.Y.Z --draft=false --latest
+```
+
+`v0.3.0` and older tags have no `install.sh`: use a new number. From then on the one line is
+`curl -fsSL https://github.com/1xabhay/sage-kernel/releases/latest/download/install.sh | sh`, and GitHub
+counts the fetches, so never try it through that link yourself:
+
+```sh
+gh api repos/1xabhay/sage-kernel/releases --jq '[.[].assets[] | select(.name == "install.sh").download_count] | add'
+```

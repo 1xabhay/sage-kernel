@@ -214,3 +214,35 @@ def test_deploy_brings_up_the_new_tag_or_rolls_back_to_the_running_one(tmp_path,
         assert done.returncode != 0
         assert ups == [sha, "prev1"]
         assert f"rollback {sha} services to prev1" in deploys
+
+
+@pytest.mark.skipif(not in_checkout(), reason="deploy archives a commit: needs the git checkout")
+def test_an_installs_deploy_runs_no_tests_says_so_and_still_checks_health(tmp_path):
+    # make install passes SAGE_INSTALL=1: a stranger's Mac does not run the commit's tests again.
+    # Only the tests go (and the stop of the live STT that makes room for them).
+    bin = tmp_path / "bin"
+    bin.mkdir()
+    (bin / "docker").write_text(FAKE_DOCKER)
+    (bin / "curl").write_text('#!/bin/sh\necho "curl $*" >> "$FAKE_LOG"\necho \'{"ready":true}\'\n')
+    for tool in bin.iterdir():
+        tool.chmod(0o755)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("MAKE", "MFLAGS", "SAGE_", "DEPLOY_")) and k != "SHA"}
+    log = tmp_path / "Library/Logs/reachy-sage/DEPLOYS.log"
+    env.update(PATH=f"{bin}:{env['PATH']}", HOME=str(tmp_path), UP_OK="1",
+               FAKE_LOG=str(tmp_path / "docker.log"))
+    done = subprocess.run(["make", "-s", "deploy", "SHA=HEAD", "SAGE_INSTALL=1",
+                           f"DEPLOY_LOG={log}"], cwd=COMPOSE.parent, env=env,
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
+    sha = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=COMPOSE.parent,
+                         capture_output=True, text=True, check=True).stdout.strip()
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    assert not [c for c in calls if "unittest" in c or c.endswith("compose stop stt")]
+    assert "SAGE_INSTALL" in done.stdout and "not run" in done.stdout
+    assert [c.split()[-1] for c in calls if " build " in c] == ["-"] * len(SHA_BUILT)
+    up = next(n for n, c in enumerate(calls) if " up " in c)
+    assert calls[up].split()[0] == sha
+    assert [c.split(":")[-1] for c in calls[up + 1:] if c.startswith("curl ")] == [
+        "8781/health", "8783/health"]
+    assert f"deploy {sha} services" in log.read_text()

@@ -1,6 +1,7 @@
 """The assembled pipeline, the bot-speech wiring, and the Reachy transport, with no robot."""
 
 import asyncio
+import math
 import re
 import threading
 import time
@@ -723,6 +724,8 @@ def test_a_transcript_carries_the_face_and_the_direction_to_the_gate(monkeypatch
     assert (fresh.face, fresh.doa) == (True, 72.4)
     assert frame(time.monotonic() - voice_pipeline.FACE_S - 1.0).face is False
     assert frame(None).face is None  # no watch, or no face yet: the gate has no such sense
+    STT.face_s = math.inf  # a body its person sits in front of, with no camera to see them by
+    assert frame(None).face is True
 
 
 def test_the_presence_watch_stamps_when_a_face_was_last_seen(monkeypatch):

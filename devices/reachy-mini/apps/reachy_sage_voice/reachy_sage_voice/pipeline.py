@@ -220,9 +220,11 @@ class MergeBacklog:
         async for frame in super().run_stt(merge_segments(waiting)):
             if isinstance(frame, TranscriptionFrame):
                 doa = getattr(self.executor, "heard_doa", None)
-                # For the gate (sage._signals): None with no watch, or no face ever seen.
+                # For the gate (sage._signals): None with no watch, or no face ever seen; "inf" is
+                # a body whose person is always in front of it (local.talk).
                 age = None if _face_at is None else time.monotonic() - _face_at
-                frame.face = None if age is None else age <= self.face_s
+                always = self.face_s == math.inf
+                frame.face = always or (None if age is None else age <= self.face_s)
                 frame.doa = doa
                 if _log_scores(frame.result, _face_at, doa) and doa is not None:
                     self.executor.heard_doa = None  # one onset's direction, one transcript's

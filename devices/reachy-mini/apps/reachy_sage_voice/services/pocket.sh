@@ -78,11 +78,16 @@ fi
 launchctl bootout "$agent" 2>/dev/null || true
 launchctl enable "$agent"  # make sage-down disables the job, and launchd loads no disabled one
 quiet || back "the old TTS still holds 127.0.0.1:$POCKET_PORT"
-rc=0
-tests=$(cd tts && HF_HUB_OFFLINE=1 ../.venv/bin/python -m unittest -q test_app 2>&1) || rc=$?
-printf '%s\n' "$tests" | tail -n 12
-[ "$rc" -eq 0 ] || back "the TTS tests fail at $sha"
-passed=$(printf '%s\n' "$tests" | sed -n 's/^Ran \([0-9]*\) tests\{0,1\} in .*/\1/p' | tail -n 1)
+if [ -n "${SAGE_INSTALL:-}" ]; then  # make install: the owner's own pocket-on never sets it
+	echo "pocket-on: SAGE_INSTALL is set: the TTS tests are not run on this Mac; they ran before $sha was published"
+	tested="tests skipped (SAGE_INSTALL)"
+else
+	rc=0
+	tests=$(cd tts && HF_HUB_OFFLINE=1 ../.venv/bin/python -m unittest -q test_app 2>&1) || rc=$?
+	printf '%s\n' "$tests" | tail -n 12
+	[ "$rc" -eq 0 ] || back "the TTS tests fail at $sha"
+	tested="tests $(printf '%s\n' "$tests" | sed -n 's/^Ran \([0-9]*\) tests\{0,1\} in .*/\1/p' | tail -n 1) pass"
+fi
 
 # The template is this checkout's, so a rollback to an older commit renders too.
 make -s -C "$src" pocket-plist POCKET_SERVICES="$out"
@@ -91,7 +96,7 @@ healthy || back "$sha is not healthy after ${POCKET_WAIT_S}s (log $POCKET_LOG)"
 echo "pocket-on: $sha is running ($POCKET_LABEL, log $POCKET_LOG)"
 
 mkdir -p "$(dirname "$DEPLOY_LOG")"
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) deploy $sha tts tests $passed pass" >> "$DEPLOY_LOG"
+echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) deploy $sha tts $tested" >> "$DEPLOY_LOG"
 
 # The last three exports stay, for rollback; only .deploy/tts is touched.
 cd "$DEPLOY_ROOT/.deploy/tts" && touch "$sha"

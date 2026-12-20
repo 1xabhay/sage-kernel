@@ -9,15 +9,15 @@ git clone https://github.com/1xabhay/sage-kernel ~/sage-kernel
 sh ~/sage-kernel/install.sh
 ```
 
-Today the install needs a Reachy Mini: put `ROBOT=reachy-mini.local` before `sh`. An install with no robot
-is being built. [install.sh](install.sh) is 40 lines; read it before you run it.
+No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
+`ROBOT=reachy-mini.local` before `sh`. [install.sh](install.sh) is 40 lines; read it before you run it.
 
 **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh). 16 GB of memory is recommended: the
 installer starts a VM with 8 GB, and less is not yet measured. About 8 GB of downloads (an estimate, not yet
 measured). No account, no cloud, no telemetry.
 
-**Status:** `make install ROBOT=<host>` ran end to end on the author's Mac on 2026-12-19, over an existing
-install, and the robot answered. Not yet proven: a Mac that has never had Sage, and an install with no robot.
+**Status:** on 2026-12-19 the install ran end to end on the author's Mac, with a robot and with none, over an
+existing install, and Sage answered on both. Not yet proven: a Mac that has never had Sage.
 
 - **Fully local.** Speech to text, the model and the voice run on your Mac. Web search and song research use
   the internet; both are off until you set them.

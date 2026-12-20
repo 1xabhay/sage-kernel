@@ -22,9 +22,7 @@ from reachy_sage_voice.transport import to_pcm16
 pytestmark = pytest.mark.integration
 
 CLIP = APP / "services/stt/fixtures/good-morning-little-robot.wav"
-# Said to Sage by name: a body with no camera answers a first line only when it is for it
-# (sage_device.gate); "Is the tea ready yet?" alone gets a look, which this body cannot show.
-HEARD = "Sage, is the tea ready yet?"
+HEARD = "Is the tea ready yet?"
 
 
 def settings(rig, device="mock"):  # noqa: F811

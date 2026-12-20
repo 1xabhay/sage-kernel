@@ -146,6 +146,10 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""), token)
     session = Session(client, {**MANIFEST,
                                "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]})
+    # Whoever it hears is in front of it: with no camera and no head to tilt, the gate's look at a
+    # first line it is unsure of would be silence.
+    # ponytail: so a TV is answered too; a voiceprint or a camera is what tells them apart.
+    env = {**env, "SAGE_VOICE_FACE_S": "inf"}
     await run(media, lambda name, sound: None, {}, env, session=session)
 
 

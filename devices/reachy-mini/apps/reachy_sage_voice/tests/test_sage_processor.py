@@ -459,7 +459,10 @@ def test_a_fragment_after_a_turn_with_no_reply_yet_joins_it():
 OWNER, GUEST = 0.8, 0.2  # voiceprint scores; None: no voiceprint enrolled
 MARK = {OWNER: "owner", GUEST: "guest", None: ""}
 OTHER_VOICES = [(OWNER, GUEST), (GUEST, OWNER), (None, OWNER), (OWNER, None)]
-SILENT_TURN = {"turn": {"turn_id": TURN, "run_status": "completed"}}  # over, nothing to say
+
+
+def silent_turn():  # over, nothing to say
+    return {"turn": {"turn_id": TURN, "run_status": "completed"}}
 
 
 def voiced(text, similarity):
@@ -491,7 +494,7 @@ def test_pieces_in_one_voice_join_and_keep_its_mark(voice):
 
 @pytest.mark.parametrize(("first", "then"), OTHER_VOICES)
 def test_a_held_fragment_never_leads_another_voice_and_goes_later_as_its_own(first, then):
-    session = FakeSession([SILENT_TURN])
+    session = FakeSession([silent_turn()])
     run(holding(session, 0.3), [voiced("Sage, why was I going to say, uh", first), SleepFrame(0.05),
                                 voiced("Sage, we had soup.", then), SleepFrame(0.6)])
     assert sent(session) == [("Sage, we had soup.", MARK[then]),
@@ -516,7 +519,7 @@ def test_a_held_fragment_still_gets_its_own_ending_after_another_voice():
 
 @pytest.mark.parametrize(("first", "then"), OTHER_VOICES)
 def test_a_statement_cut_off_never_leads_another_voice_only_its_own(first, then):
-    session = FakeSession([SILENT_TURN])
+    session = FakeSession([silent_turn()])
     run(make(session, emotes=[]), [
         voiced("Somewhat like getting those back for", first), SleepFrame(0.01),
         voiced("Sage, we had soup.", then), SleepFrame(0.05),
@@ -1070,9 +1073,9 @@ def paced(session, emotes=None, step=4.0):
     clock = [100.0]
 
     class Paced(SageProcessor):
-        async def _submit(self, heard, hold=True):
+        async def _submit(self, heard, signals, hold=True):
             clock[0] += step
-            await super()._submit(heard, hold)
+            await super()._submit(heard, signals, hold)
 
     async def play_emote(name, sound):
         if emotes is not None:

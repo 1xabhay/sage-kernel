@@ -17,7 +17,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sage import manifest, policy
-from sage.__main__ import memory
+from sage.__main__ import memory, remembers
 from sage.journal import Journal
 from sage.kernel import Kernel
 from sage.policy import Companion
@@ -316,6 +316,52 @@ class InTheirOwnWords(Home):
                                 self.assertTrue(any(all(bench.has(text, [word]) for word in group) for text in start))
             self.clock.now = 1000.0
             (self.dir / "kernel.sqlite3").unlink()
+
+
+class MemoryOff(Home):
+    """Someone who turned memory off is not remembered, then or later."""
+
+    def test_nothing_is_kept_and_nothing_from_that_time_is_picked_up_when_it_is_on_again(self):
+        kernel = self.kernel(remembers=False)
+        self.say(kernel, "My sister visits on Friday.")
+        self.later(kernel)
+        self.assertEqual(len(self.rows(kernel, "session")), 1)  # a conversation still ends
+        self.say(kernel, "I keep bees.")  # and this one is open when memory comes back
+        self.assertEqual((kernel.state.facts, self.rows(kernel, "remember"), kernel.state.due), ((), [], 0))
+        kernel = self.kernel()
+        self.later(kernel)
+        self.assertEqual(kernel.state.facts, ())
+        self.say(kernel, "I like oolong tea.")
+        self.later(kernel)
+        self.assertEqual(self.texts(kernel), ["I like oolong tea."])
+
+    def test_a_conversation_not_yet_read_when_it_is_turned_off_is_never_read_and_what_was_kept_stays(self):
+        kernel = self.kernel()
+        self.say(kernel, "I like oolong tea.")
+        self.later(kernel)
+        self.say(kernel, "I keep bees.")
+        for on in (False, True):
+            kernel = self.kernel(remembers=on)
+            self.later(kernel)
+            self.assertEqual(self.texts(kernel), ["I like oolong tea."])
+
+    def test_a_kernel_from_before_that_left_conversations_unread_owes_none_of_them(self):
+        kernel = self.kernel()
+        self.say(kernel, "I keep bees.")
+        with kernel.lock:
+            kernel._commit(*policy._close(kernel.state, "idle"))
+        self.assertEqual(kernel.state.due, 1)  # SAGE_WRITER_MODEL=off ended conversations and only counted them
+        self.kernel(remembers=False)
+        kernel = self.kernel()
+        self.later(kernel)
+        self.assertEqual((kernel.state.due, kernel.state.facts), (0, ()))
+
+    def test_either_setting_turns_it_off_and_a_word_it_does_not_know_does_too(self):
+        for env, on in (({}, True), ({"SAGE_MEMORY": ""}, True), ({"SAGE_MEMORY": "on"}, True), ({"SAGE_MEMORY": "off"}, False),
+                        ({"SAGE_MEMORY": " OFF "}, False), ({"SAGE_MEMORY": "0"}, False), ({"SAGE_WRITER_MODEL": "off"}, False),
+                        ({"SAGE_WRITER_MODEL": "Off"}, False), ({"SAGE_MEMORY": "on", "SAGE_WRITER_MODEL": "off"}, False),
+                        ({"SAGE_WRITER_MODEL": "another-model"}, True)):
+            self.assertEqual(remembers(env), on, env)
 
 
 class ManyWeeks(unittest.TestCase):

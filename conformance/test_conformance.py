@@ -1413,6 +1413,15 @@ class Conformance(unittest.TestCase):
         self.assertRegex(system, r'\n- They said .*: "My name is Juno\."')  # in their own words, and marked as theirs
         self.assertNotIn("Juno", json.dumps(self.provider.requests[-1]["messages"][1:]))  # the window was emptied
 
+    def test_with_memory_off_by_either_setting_nothing_is_remembered(self):
+        for setting in ("SAGE_MEMORY", "SAGE_WRITER_MODEL"):
+            kernel = self.kernel(SAGE_SESSION_IDLE_S="0.4", **{setting: "off"})
+            self.said_to_it(kernel, "r1", "My name is Juno.", **{"Sage-Addressed": "1", "Sage-Speaker": "owner"})
+            self.closed(kernel)
+            self.submit(kernel, "r2", "Hello")
+            self.reply_for(kernel, "r2")
+            self.assertNotIn("Juno", json.dumps(self.provider.requests[-1]["messages"]))
+
     def test_asked_for_a_name_it_was_not_told_the_kernel_says_so_and_asks_no_model(self):
         kernel = self.kernel()
         marks = {"Sage-Addressed": "1", "Sage-Speaker": "owner"}

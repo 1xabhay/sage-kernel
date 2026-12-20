@@ -129,7 +129,7 @@ class Bootstrap(unittest.TestCase):
 
     def test_it_is_short_strict_and_says_what_it_does_not_do(self):
         text = self.script()
-        self.assertLessEqual(len(text.splitlines()), 45)
+        self.assertLessEqual(len(text.splitlines()), 55)
         self.assertRegex(text, r"(?m)^set -eu$")
         self.assertNotRegex(text, r"(?m)^[^#\n]*\bsudo\b")
         header = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))

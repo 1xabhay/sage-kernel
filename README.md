@@ -10,7 +10,7 @@ sh ~/sage-kernel/install.sh
 ```
 
 No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
-`ROBOT=reachy-mini.local` before `sh`. [install.sh](install.sh) is 40 lines; read it before you run it.
+`ROBOT=reachy-mini.local` before `sh`. [install.sh](install.sh) is about 50 lines; read it before you run it.
 `make -C ~/sage-kernel uninstall` removes Sage's jobs and containers, keeps its memory, backups and settings,
 and prints where they are and how to delete them.
 

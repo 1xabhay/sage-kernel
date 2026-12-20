@@ -9,6 +9,11 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Fixed
+
+- A release's `install.sh` moves an install that is there to that release; it left it on the old version. Local
+  changes, or commits on no branch, stop it before it changes anything.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

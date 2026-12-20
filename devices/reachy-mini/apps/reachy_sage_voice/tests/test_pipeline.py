@@ -381,7 +381,7 @@ def test_a_mic_that_goes_quiet_reports_the_robot_link_lost(monkeypatch):
     params = TransportParams(audio_in_enabled=True, audio_in_sample_rate=16000)
     asyncio.run(run_test(ReachyInputTransport(FakeMedia(), params, on_silent=lost.append),
                          frames_to_send=[SleepFrame(0.3)]))
-    assert len(lost) == 1 and "mic" in lost[0]
+    assert len(lost) == 1 and "the robot's mic" in lost[0]
 
 
 def test_a_mic_that_keeps_delivering_is_never_reported_quiet(monkeypatch):

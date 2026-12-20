@@ -19,6 +19,7 @@ import contextlib
 import logging
 import math
 import os
+import sys
 import time
 import wave
 from collections.abc import Callable, Iterable, Mapping
@@ -29,7 +30,7 @@ import numpy.typing as npt
 from sage_device.kernel import KernelClient, Session
 
 from reachy_sage_voice.__main__ import check, load_settings
-from reachy_sage_voice.pipeline import REQUIRED, run
+from reachy_sage_voice.pipeline import REQUIRED, RobotLinkLostError, run
 from reachy_sage_voice.transport import to_float32, to_pcm16
 
 #: What this body declares to the kernel (protocol §2): it hears and speaks, and nothing else.
@@ -42,6 +43,13 @@ MANIFEST = {
 }
 
 IN_RATE, OUT_RATE = 16000, 24000
+#: Printed when this Mac's microphone gives nothing: no audio at all, or ``ZEROS_S`` of exact zeros.
+NO_SOUND_LINE = ("I hear nothing from the microphone. Open System Settings, Privacy & Security, "
+                 "Microphone, and turn on Terminal (or the app you typed this in). "
+                 "Then start Sage again.")
+#: A live microphone's noise is never exactly zero this long, in seconds, however quiet the room.
+#: ponytail: that macOS gives zeros when it refuses the microphone is a guess, not yet seen.
+ZEROS_S = 10
 #: What one read returns: 20 ms, as the robot's microphone delivers.
 CHUNK = IN_RATE // 50
 #: Silence after each file, so one file is one turn.
@@ -124,10 +132,21 @@ class DeviceMedia:
     def __init__(self, audio) -> None:
         """Wrap ``audio``, a ``reachy_mini.media.audio_gstreamer.GStreamerAudio``."""
         self._audio = audio
+        self._zeros = 0  # samples of exactly zero in a row
 
     def __getattr__(self, name: str):
         """Hand every other call to the SDK's audio."""
         return getattr(self._audio, name)
+
+    def get_audio_sample(self) -> npt.NDArray[np.float32] | None:
+        """Return what the microphone has; say it once when that has been nothing but zeros."""
+        samples = self._audio.get_audio_sample()
+        if samples is not None:
+            before = self._zeros
+            self._zeros = 0 if samples.any() else before + len(samples)
+            if before < ZEROS_S * IN_RATE <= self._zeros:
+                print(NO_SOUND_LINE, flush=True)
+        return samples
 
     def push_audio_sample(self, data: npt.NDArray[np.float32]) -> None:
         """Play mono on every channel: the SDK's MediaManager does this, its audio class not."""
@@ -181,8 +200,11 @@ def main(argv: list[str] | None = None) -> None:
         check(os.environ, REQUIRED, None)  # before any device is opened
         media, limit = DeviceMedia(sdk_audio()), None
     # Heard, answered, and the reply is written; or Ctrl-C on the devices.
-    with contextlib.suppress(TimeoutError, KeyboardInterrupt):
-        asyncio.run(asyncio.wait_for(talk(media), limit))
+    try:
+        with contextlib.suppress(TimeoutError, KeyboardInterrupt):
+            asyncio.run(asyncio.wait_for(talk(media), limit))
+    except RobotLinkLostError:  # with no robot only the microphone can be lost
+        sys.exit(NO_SOUND_LINE)
 
 
 if __name__ == "__main__":

@@ -56,6 +56,7 @@ use `colima stop`. What Sage remembers is kept.
 | What happens | What to try |
 | --- | --- |
 | It never answers | System Settings, Privacy & Security, Microphone: turn Terminal on. Then stop Sage and start it again. |
+| It says its model is not answering | `brew services start ollama`, wait a minute, and talk to it again. |
 | It hears the wrong microphone | System Settings, Sound, Input: choose the one you want. Then stop Sage and start it again. |
 | It answers itself | Use headphones. |
 | It says a service does not answer | `colima start`, wait a minute, and start it again. |

@@ -11,6 +11,8 @@ sh ~/sage-kernel/install.sh
 
 No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
 `ROBOT=reachy-mini.local` before `sh`. [install.sh](install.sh) is 40 lines; read it before you run it.
+`make -C ~/sage-kernel uninstall` removes Sage's jobs and containers, keeps its memory, backups and settings,
+and prints where they are and how to delete them.
 
 **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh). 16 GB of memory is recommended: the
 installer starts a VM with 8 GB, and less is not yet measured. About 8 GB of downloads (an estimate, not yet

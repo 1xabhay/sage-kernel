@@ -32,7 +32,7 @@ DEPLOY_LOG ?= $(HOME)/Library/Logs/reachy-sage/DEPLOYS.log
 PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
 .PHONY: conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
   conformance eval source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
-  prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill
+  prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill uninstall
 
 help:
 	@echo "make test        unit + conformance inside the commit's image (dirty tree: dev-<lane> image)"
@@ -46,6 +46,7 @@ help:
 	@echo "                 (make up is make deploy)"
 	@echo "make sage-up     the whole of Sage: VM, kernel, services, TTS, voice; back by itself after a reboot"
 	@echo "make sage-down   backs up the journal, stops everything, removes nothing; stays down across a reboot"
+	@echo "make uninstall   undoes make install: jobs and containers removed; memory, backups and settings kept"
 	@echo "rollback         SAGE_TAG=<previous sha> make up-tag   (shas: tail \$$HOME/Library/Logs/reachy-sage/DEPLOYS.log)"
 	@echo "make prune       old sage-kernel/reachy-sage-* tags, voice exports, recordings, journal backups (DRY_RUN=1)"
 	@echo "make maintain-on nightly backup + prune under launchd (ai.sage.maintain); maintain-off removes it"
@@ -211,6 +212,12 @@ install:
 	@$(PYTHON) -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "make install: $(PYTHON) is older than 3.11. Install with: brew install python" >&2; exit 1; }
 	$(PYTHON) make/install.py "$(ROBOT)"
 
+# Undoes make install: a backup, then the launchd jobs and the containers removed (make/uninstall.py). Never a
+# volume, a backup or a settings file: it prints where they are and how a person removes them.
+uninstall:
+	$(MAIN_ONLY)
+	@$(PYTHON) make/uninstall.py
+
 # A throwaway native kernel: free port, temp state, the conformance suite's fake model.
 run:
 	$(PYTHON) make/run.py run
@@ -249,7 +256,7 @@ eval: test-image
 # Source-tree checks on the host (sealed containers, ignore files, hooks, no machine names, the core's
 # imports); they need the checkout, so they skip inside the image.
 source:
-	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_bootstrap tests.test_incidents $(if $(wildcard tests/test_docs.py),tests.test_docs)
+	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_uninstall tests.test_bootstrap tests.test_incidents $(if $(wildcard tests/test_docs.py),tests.test_docs)
 	$(MAKE) conformance-device
 
 # A body against this kernel: the text body, or SAGE_DEVICE_CMD="<command>" for another (conformance/test_device.py).

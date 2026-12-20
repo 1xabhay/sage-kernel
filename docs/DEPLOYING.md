@@ -64,6 +64,9 @@ running kernel is replaced; the services' `make deploy`, `pocket-on` and the voi
 rollbacks stay, and each says in its output and in the deploy log that the tests were skipped. Without
 `SAGE_INSTALL`, every deploy tests as before.
 
+`make uninstall` undoes it and removes no data. With no kernel container left, a later `make install`
+replaces none, so it makes no new copy and starts on the volume that was kept.
+
 ## Journal
 
 The journal is the agent's memory: the `kernel-data` volume of the compose project `sage-kernel`.

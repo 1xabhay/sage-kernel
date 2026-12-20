@@ -503,6 +503,39 @@ class TheirName(Home):
         self.assertEqual(self.asked_for(kernel, speaker="guest"), "Your name is Tomas.")
         self.assertEqual(self.asked_for(kernel), "Your name is Wren.")
 
+    def test_a_name_however_it_was_told_never_leaves_in_a_web_search(self):
+        """By bare answer or correction the line alone does not say it is a name; nor is it a record before the
+        conversation is over."""
+        for told in (("Do you know my name?", "Maya."), ("Do you know my name?", "maya"), ("My name is Soren.", "No, it is maya."),
+                     ("My name is Soren.", "No, it is Maya."), ("My name is Maya.",), ("my name is maya",), ("Hello Sage.", "I'm Maya."),
+                     ("Do you know my name?", "maya lindqvist")):
+            for closed in (False, True):
+                with self.subTest(told=told, closed=closed):
+                    (self.dir / "kernel.sqlite3").unlink(missing_ok=True)
+                    asked = []
+                    kernel = self.kernel(search=lambda query, asked=asked: asked.append(query.lower()) or [])
+                    for line in told:
+                        self.say(kernel, line)
+                    if closed:
+                        self.later(kernel)
+                    self.say(kernel, "Who is Maya?")
+                    self.say(kernel, "What's the weather for maya's run in Oslo today?")
+                    self.say(kernel, "What's the weather for Lindqvist in Oslo today?")
+                    self.assertFalse([query for query in asked if "maya" in query], asked)
+                    self.assertTrue(any("oslo" in query for query in asked))
+                    if told[-1] == "maya lindqvist":
+                        self.assertFalse([query for query in asked if "lindqvist" in query], asked)
+
+    def test_a_guest_s_name_never_leaves_either_and_a_singer_asked_about_may_be_looked_up_again(self):
+        asked = []
+        kernel = self.kernel(search=lambda query: asked.append(query.lower()) or [])
+        self.say(kernel, "My name is Tomas.", speaker="guest")
+        self.say(kernel, "Who is Tomas?")
+        self.say(kernel, "Who is Mira Vale?")
+        self.say(kernel, "What's the latest from Mira Vale?")
+        self.assertEqual(len(asked), 2)
+        self.assertFalse([query for query in asked if "tomas" in query])
+
     def test_a_forgotten_name_is_gone(self):
         kernel = self.kernel()
         self.say(kernel, "My name is Wren.")

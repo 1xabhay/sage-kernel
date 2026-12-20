@@ -20,7 +20,7 @@ sh ~/sage-kernel/install.sh
 - **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh) and the Xcode command line tools; the
   installer stops without them. No Docker and no virtual machine. 16 GB of memory is recommended, not checked:
   less is not yet measured. Several GB of downloads, most of it models. No account, no cloud, no telemetry.
-- **If it stops,** fix what its last lines name and run it again: what is done is kept.
+- **New to this, or it stopped?** [Your first day with Sage](docs/START.md): no code needed. Run it again: what is done is kept.
 - **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
 - **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
 
@@ -35,6 +35,8 @@ GitHub's Macs, and nobody has talked to it yet.
   version 0.4.0 used 39% of what it was told. The next version, not yet released, used 71% in a new install,
   and 77% to 85% when it recognised its owner's voice. All are self-measured, two runs each (2026-12-18 and
   2026-12-20), and the runs are not yet in [bench/LEDGER.md](bench/LEDGER.md).
+- **Known fault:** it sometimes says things about you that you never told it, such as that you love mornings. Seen in
+  0.4.0 on 2026-12-20. It is being fixed for the next version.
 
 ## This repository
 

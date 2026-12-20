@@ -473,7 +473,8 @@ def voiced(text, similarity):
 
 def sent(session):
     """Return each turn that reached the kernel: its words, and whose voice they went as."""
-    return [(text, speaker) for (_, text, _), speaker in zip(session.started, session.speakers, strict=True)]
+    return [(text, speaker) for (_, text, _), speaker
+            in zip(session.started, session.speakers, strict=True)]
 
 
 @pytest.mark.parametrize("voice", [OWNER, GUEST, None])
@@ -483,9 +484,11 @@ def test_pieces_in_one_voice_join_and_keep_its_mark(voice):
                                 voiced("my sister tonight.", voice), SleepFrame(0.4)])
     assert sent(session) == [("Remind me to call my sister tonight.", MARK[voice])]  # held
     session = FakeSession()
-    run(make(session, emotes=[]), [voiced("Somewhat like getting those back for", voice), SleepFrame(0.01),
-                                   voiced("the whole team.", voice), SleepFrame(0.05)])
-    assert sent(session) == [("Somewhat like getting those back for the whole team.", MARK[voice])]  # cut
+    run(make(session, emotes=[]), [
+        voiced("Somewhat like getting those back for", voice), SleepFrame(0.01),
+        voiced("the whole team.", voice), SleepFrame(0.05)])
+    assert sent(session) == [  # cut off
+        ("Somewhat like getting those back for the whole team.", MARK[voice])]
     session = FakeSession()
     run(make(session, emotes=[]), [voiced("We had soup for dinner.", voice), SleepFrame(0.05),
                                    voiced("And then", voice), SleepFrame(0.05)])
@@ -551,9 +554,12 @@ def test_a_guest_s_line_the_gate_only_doubts_leaves_the_owner_s_turn_running():
 def test_a_greeting_not_yet_heard_gives_way_to_a_scrap_in_any_voice():
     # The kernel's own turn holds no one's words: there is nothing to mark wrongly.
     for voice in (OWNER, GUEST, None):
-        session = FakeSession([{"effects": [delta(0, "Hello") | {"turn_id": "kernel-1"}]}], idle=True)
-        run(make(session, emotes=[]), [SleepFrame(0.1), voiced("And then", voice), SleepFrame(0.05)])
-        assert [(text.strip(), speaker) for text, speaker in sent(session)] == [("And then", MARK[voice])]
+        greeting = delta(0, "Hello") | {"turn_id": "kernel-1"}
+        session = FakeSession([{"effects": [greeting]}], idle=True)
+        run(make(session, emotes=[]), [
+            SleepFrame(0.1), voiced("And then", voice), SleepFrame(0.05)])
+        ((text, speaker),) = sent(session)
+        assert (text.strip(), speaker) == ("And then", MARK[voice])
 
 
 def test_a_short_answer_to_the_question_just_asked_goes_to_the_kernel():

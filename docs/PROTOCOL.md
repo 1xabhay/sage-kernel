@@ -781,8 +781,10 @@ them. Notes never start a model call.
 for a line the model cannot know: a question (or "look it up") about something
 fresh (weather, news, scores, prices, "the latest", today) or a named person or
 thing ("Who is Taylor Swift?"). It never asks for a line that was only partly heard. Only
-that line leaves the Mac, never memory or history, with any name capitalized in a
-remembered fact removed; nothing is left to ask, nothing is asked. The search has
+that line leaves the Mac, never memory or history, with any name in a
+remembered fact removed: a word with a capital inside a sentence, or in any case up
+to three words after "my name is", "call me" or "I'm called" (a word that only
+follows the name may go too); nothing is left to ask, nothing is asked. The search has
 3 s; what comes back (at most 4 snippets, each tagged with its site) becomes
 this turn's notes, journaled like any others, and the turn is answered from
 them. Nothing found, the service down or slow: the turn is answered without

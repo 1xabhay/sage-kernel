@@ -270,8 +270,8 @@
       "^(?:(?:please|sage|okay|ok|no|hey|and|actually|just|can you|could you|will you) )*(?:forget|don't remember|do not remember|stop remembering)(?: about)?(?: (?P<what>.+))?$"
     ],
     "names": [
-      "\\bnames?\\b",
-      "\\bcall me\\b",
+      "\\bnames?\\b(?! of\\b)(?: is\\b| are\\b| was\\b|['\u2019]s\\b)?",
+      "\\bcall me\\b(?! (?:a|about|after|again|anytime|around|as|at|back|before|by|for|from|if|in|later|on|once|soon|today|tomorrow|tonight|when|whenever)\\b)",
       "\\bi(?:['\u2019]m| am) called\\b"
     ],
     "asks_memory": [

@@ -39,7 +39,8 @@ and every protocol change is listed under **Protocol**.
   "You said:", "I said:", "Someone said:", or "I noted:" for a record in older words, where it said "Their name
   is …". Records gain `quote`; those already stored load and are used as before, and any that were made up
   stay until the owner forgets them (`python -m sage memory list`). "Call me …" and "I'm called …" now count
-  as a name, first in the block. Lost: an answer that leans on Sage's question ("Yes."), and what an `update`
+  as a name, first in the block. A name told that way never leaves in a web search, in lower case
+  too; a word close behind it may go from the search with it. Lost: an answer that leans on Sage's question ("Yes."), and what an `update`
   by a line that says too little alone ("No, Saturday.") was about. Character keys added: `prompt.recall_quotes`,
   `lines.remembers_said`, `remembers_promise`, `remembers_other`, `remembers_note`. A
   custom character file needs the new keys, and the new `prompt.writer`.

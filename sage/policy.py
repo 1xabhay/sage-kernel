@@ -12,7 +12,7 @@ import re
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from difflib import SequenceMatcher
-from itertools import groupby
+from itertools import groupby, takewhile
 
 from sage import character, manifest, speech
 
@@ -78,6 +78,7 @@ MEMORY, UNPLACED, NOTHING_YET = _PROMPT["memory"], _PROMPT["memory_unplaced"], _
 WITHHELD = _PROMPT["memory_withheld"]
 # A record that says the person's name: first in the block. ponytail: "name", "call me" and "I'm called", English in
 # the default character file ("I'm Maya" is missed, "my cat's name" is not); a "name" kind for the writer if that costs.
+# What follows a match is the name itself, which no web query may hold (`_names`).
 NAMES = re.compile(_RULES["names"], re.IGNORECASE)
 RECALLED, AS_KIND, QUOTED = _PROMPT["recalled"], _PROMPT["recall_kinds"], _PROMPT["recall_quotes"]
 WRITER = {key: _PROMPT[key] for key in ("writer", "writer_known", "writer_said", "writer_answered")}
@@ -646,9 +647,26 @@ WHO_IS = re.compile(_RULES["who_is"])  # a name: "Who is Taylor Swift?"
 ABOUT_SAGE = re.compile(_RULES["about_self"], re.IGNORECASE)
 
 
+def _bare(word: str) -> str:
+    return re.sub(r"(['\u2019]s|[^\w-])+$", "", word).lower()
+
+
+def _names(fact: str) -> set[str]:
+    """The names in a record, lower case: every word with a capital inside a sentence, and up to three words after
+    what tells a name (NAMES), in any case: a line typed or heard may have no capital. They end with the sentence
+    or at a stopword, but the first is taken whatever it is ("my name is Will").
+    ponytail: "my name is abhay show me ..." gives up "show" too: a search may lose a word, never gain a name.
+    Missed, in lower case: "i'm abhay", "abhay is my name"; the writer would have to mark the name."""
+    found = set(re.findall(r"(?<!^)(?<![.!?] )\b[A-Z][\w-]+", fact))
+    for told in NAMES.finditer(fact):
+        first, *rest = re.split(r"[.!?]", fact[told.end():])[0].split()[:3] or [""]
+        found |= {first, *takewhile(lambda word: _bare(word) not in STOPWORDS, rest)}
+    return {_bare(word) for word in found} - {""}
+
+
 def needs_search(line: str, input: dict | None, facts: tuple[str, ...]) -> str:  # `facts`: the records' texts
     """The query to ask the web for `line`, or "" when its answer needs no web. Never for a line that may be
-    misheard: noise does not leave the Mac. Names the person told Sage (capitalized in a fact) are dropped:
+    misheard: noise does not leave the Mac. Names the person told Sage (`_names`) are dropped:
     the line alone leaves, never memory or history."""
     if line.startswith("[") or misheard(line, input) or not (needs_words(line, input) or LOOK_UP.search(line)):
         return ""
@@ -657,8 +675,8 @@ def needs_search(line: str, input: dict | None, facts: tuple[str, ...]) -> str: 
     about = ((input or {}).get("media") or {}).get("about", "")
     if not (FRESH.search(line) or LOOK_UP.search(line) or WHO_IS.search(line) or about):
         return ""
-    names = {w.lower() for fact in facts for w in re.findall(r"(?<!^)(?<![.!?] )\b[A-Z][\w-]+", fact)}
-    words = [w for w in line.split() if re.sub(r"('s|[^\w-])+$", "", w).lower() not in names]
+    names = {name for fact in facts for name in _names(fact)}
+    words = [w for w in line.split() if _bare(w) not in names]
     query = " ".join(words) + (f" {about}" if about else "")  # "Who's leading?" while a race is on
     return query if _terms(re.sub(_RULES["search_drop"], "", query, flags=re.IGNORECASE)) else ""
 

@@ -114,8 +114,8 @@ class Provider:
                     said = re.search(r"\[(\d+)\] My name is Juno\.", request["messages"][-1]["content"])
                     self.send_response(200)
                     self.end_headers()
-                    self.line(json.dumps({"operations": [{"op": "add", "kind": "person", "text": "Their name is Juno.",
-                                                          "from": int(said[1])}] if said else [], "day": ""}), True)
+                    self.line(json.dumps({"operations": [{"op": "add", "kind": "person", "from": int(said[1])}]
+                                          if said else []}), True)
                     return
                 provider.requests.append(request)
                 if provider.down:
@@ -1420,7 +1420,7 @@ class Conformance(unittest.TestCase):
         self.submit(kernel, "p1", "Hello", TOKENS["phone"], input=TYPED)
         self.reply_for(kernel, "p1", token=TOKENS["phone"])
         system = self.provider.requests[-1]["messages"][0]["content"]
-        self.assertIn("- Their name is Juno.", system)
+        self.assertRegex(system, r'\n- .*: "My name is Juno\."')  # in their own words, and marked as theirs
         self.assertNotIn("Juno", json.dumps(self.provider.requests[-1]["messages"][1:]))  # the window was emptied
 
     def test_a_guest_s_line_and_a_line_not_said_to_it_are_never_shown_to_the_writer(self):
@@ -1433,7 +1433,7 @@ class Conformance(unittest.TestCase):
         self.written(kernel)  # an unknown value is an unknown voice: remembered, as nobody's in particular
         self.submit(kernel, "r4", "Hello")
         self.reply_for(kernel, "r4")
-        self.assertIn("- Their name is Juno.", self.provider.requests[-1]["messages"][0]["content"])
+        self.assertIn('"My name is Juno."', self.provider.requests[-1]["messages"][0]["content"])
 
     def test_a_body_s_acts_are_told_in_its_own_next_exchange_after_another_body_s(self):
         kernel = self.kernel()

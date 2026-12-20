@@ -149,8 +149,7 @@ class Behaviour(unittest.TestCase):
 
         def write(prompt, heard):  # the writer, scripted: one record, from the line that said it
             line = re.search(r"\[(\d+)\] My name is Wren\.", prompt.context[-1]["content"])[1]
-            return json.dumps({"operations": [{"op": "add", "kind": "person", "text": "Their name is Wren.",
-                                               "from": int(line)}], "day": ""})
+            return json.dumps({"operations": [{"op": "add", "kind": "person", "from": int(line)}]})
         sage, _ = self.sage("Hi Wren!", path=path, write=write, clock=lambda: now[0])
         self.hears(sage, "My name is Wren.", {"medium": "text"})
         self.assertEqual(sage.state.facts, ())  # nothing is written mid-conversation
@@ -161,7 +160,7 @@ class Behaviour(unittest.TestCase):
             time.sleep(0.01)
         again, prompts = self.sage("Wren!", path=path)
         self.hears(again, "Do you remember what I'm called?")
-        self.assertIn("- Their name is Wren.", prompts[-1].system)
+        self.assertIn('"My name is Wren."', prompts[-1].system)
         self.assertNotIn("Wren", json.dumps(prompts[-1].context))  # from memory, not from the history
 
     def test_b13_a_name_said_aloud_in_a_short_sentence_reaches_the_model(self):

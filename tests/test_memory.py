@@ -1,6 +1,6 @@
 """Memory, written after the conversation (design 3-memory, 2026-11-21): a conversation ends, a writer reads the
-lines that were said to Sage, the kernel keeps only what cites one of them, and the next conversation starts from
-a short block of what is remembered. The writer is a model call; here it is always a scripted one. Every line is
+lines that were said to Sage and picks the ones to keep, the kernel stores those word for word, and the next
+conversation starts from a short block of what is remembered. The writer is a model call; here it is always a scripted one. Every line is
 invented, and every journal is a throwaway one."""
 
 import json
@@ -33,8 +33,14 @@ BODY = {"senses": ("speech",), "tools": ()}
 SURE = {"medium": "speech", "confidence": 0.95}
 
 
-def record(id, text, who="owner", kind="person", at=1.0, source=None):
-    return {"id": id, "who": who, "kind": kind, "text": text, "at": at, "from": source}
+def record(id, text, who="owner", kind="person", at=1.0, source=None, **more):
+    """A record in a kernel's own wording: what earlier kernels wrote, and what the owner types."""
+    return {"id": id, "who": who, "kind": kind, "text": text, "at": at, "from": source, **more}
+
+
+def quoted(id, text, **more):
+    """A record of a line as it was said."""
+    return record(id, text, **more, quote=True)
 
 
 class Clock:
@@ -65,7 +71,7 @@ class Home(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.dir = Path(directory.name)
         self.clock, self.asked, self.wrote, self.n = Clock(), [], [], 0
-        self.writes = lambda prompt: {"operations": [], "day": ""}  # what the writer answers; a test sets its own
+        self.writes = lambda prompt: {"operations": []}  # what the writer answers; a test sets its own
 
     def kernel(self, **options):
         def decide(prompt, heard):
@@ -220,20 +226,20 @@ class Conversations(Home):
 class TheWriter(Home):
     def test_s1_what_the_owner_mentioned_is_a_record_after_the_conversation_and_in_the_next_one_s_prompt(self):
         kernel = self.kernel()
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "thread", "text": "Their sister visits on Friday.",
+        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "thread", "text": "Their aunt moves in on Monday.",
                                                       "from": cited(prompt, "My sister visits on Friday.")}],
-                                      "day": "They talked about a family visit."}
+                                      "day": "They talked about a family visit."}  # its own words, which nothing reads
         self.say(kernel, "My sister visits on Friday.")
         self.assertEqual(kernel.state.facts, ())  # nothing mid-conversation
         self.later(kernel)
-        thread, day = kernel.state.facts
-        self.assertEqual((thread["who"], thread["kind"], thread["text"]), ("owner", "thread", "Their sister visits on Friday."))
+        thread, = kernel.state.facts
+        self.assertEqual((thread["who"], thread["kind"], thread["text"]), ("owner", "thread", "My sister visits on Friday."))
         self.assertEqual(self.rows(kernel, "submitted")[0][1]["text"], "My sister visits on Friday.")
         self.assertEqual(kernel.journal.line(thread["from"]), "My sister visits on Friday.")
-        self.assertEqual((day["kind"], day["text"]), ("day", "They talked about a family visit."))
-        self.assertEqual([source for source, _ in self.rows(kernel, "remember")], ["writer", "writer"])
+        self.assertEqual([source for source, _ in self.rows(kernel, "remember")], ["writer"])
         self.say(kernel, "Good morning.")
-        self.assertIn("Their sister visits on Friday.", self.asked[-1].system)
+        self.assertIn('- Still open, they said today: "My sister visits on Friday."', self.asked[-1].system)
+        self.assertNotIn("aunt", self.asked[-1].system)
 
     def test_the_writer_sees_only_lines_said_to_sage_by_the_owner_or_a_voice_it_could_not_place(self):
         kernel = self.kernel()
@@ -261,41 +267,43 @@ class TheWriter(Home):
 
         def writes(prompt):
             mine = cited(prompt, "I like oolong tea.")
-            return {"operations": [{"op": "add", "kind": "person", "text": "Their neighbour is Tomas.", "from": guest},
-                                   {"op": "add", "kind": "person", "text": "Tomas is here.", "from": mine + 1000},
-                                   {"op": "add", "kind": "like", "text": "Likes oolong tea.", "from": mine},
-                                   {"op": "add", "kind": "like", "text": "No line at all."},
-                                   {"op": "add", "kind": "secret", "text": "A kind there is not.", "from": mine},
-                                   {"op": "drop", "id": 99, "from": mine}], "day": ""}
+            return {"operations": [{"op": "add", "kind": "person", "from": guest},
+                                   {"op": "add", "kind": "person", "from": mine + 1000},
+                                   {"op": "add", "kind": "like", "from": mine},
+                                   {"op": "add", "kind": "like"},
+                                   {"op": "add", "kind": "secret", "from": mine},
+                                   {"op": "drop", "id": 99, "from": mine}]}
         self.writes = writes
         self.later(kernel)
-        self.assertEqual(self.texts(kernel), ["Likes oolong tea."])
+        self.assertEqual(self.texts(kernel), ["I like oolong tea."])
         (_, written), = self.rows(kernel, "written")
         self.assertEqual(len(written["refused"]), 5)  # the sixth is over the five it may make
         self.assertTrue(all(refusal["why"] for refusal in written["refused"]))
 
     def test_at_most_five_operations_are_kept(self):
         kernel = self.kernel()
-        self.say(kernel, "I like oolong tea.")
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like", "text": f"Likes tea number {n}.",
-                                                      "from": cited(prompt, "I like oolong tea.")} for n in range(8)], "day": ""}
+        for n in range(8):
+            self.say(kernel, f"I like tea number {n}.")
+        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like",
+                                                      "from": cited(prompt, f"I like tea number {n}.")} for n in range(8)]}
         self.later(kernel)
         self.assertEqual(len(kernel.state.facts), policy.MAX_OPS)
 
     def test_s10_a_correction_updates_the_record_and_a_line_can_drop_one(self):
         kernel = self.kernel()
         self.say(kernel, "My sister visits on Friday.")
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "thread", "text": "Their sister visits on Friday.",
-                                                      "from": cited(prompt, "My sister visits on Friday.")}], "day": ""}
+        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "thread",
+                                                      "from": cited(prompt, "My sister visits on Friday.")}]}
         self.later(kernel)
-        self.say(kernel, "It's Saturday, not Friday.")
-        self.writes = lambda prompt: {"operations": [{"op": "update", "id": 1, "text": "Their sister visits on Saturday.",
-                                                      "from": cited(prompt, "It's Saturday, not Friday.")}], "day": ""}
+        self.say(kernel, "My sister comes on Saturday now.")
+        self.writes = lambda prompt: {"operations": [{"op": "update", "id": 1,
+                                                      "from": cited(prompt, "My sister comes on Saturday now.")}]}
         self.later(kernel)
-        self.assertEqual(self.texts(kernel), ["Their sister visits on Saturday."])
-        self.assertIn("[1] thread: Their sister visits on Friday.", self.wrote[1].context[-1]["content"])
+        self.assertEqual([(r["id"], r["kind"], r["text"]) for r in kernel.state.facts],
+                         [(1, "thread", "My sister comes on Saturday now.")])
+        self.assertIn("[1] thread: My sister visits on Friday.", self.wrote[1].context[-1]["content"])
         self.say(kernel, "The visit is off.")
-        self.writes = lambda prompt: {"operations": [{"op": "drop", "id": 1, "from": cited(prompt, "The visit is off.")}], "day": ""}
+        self.writes = lambda prompt: {"operations": [{"op": "drop", "id": 1, "from": cited(prompt, "The visit is off.")}]}
         self.later(kernel)
         self.assertEqual(kernel.state.facts, ())
         self.assertEqual(self.rows(kernel, "forget")[0][0], "writer")
@@ -303,23 +311,22 @@ class TheWriter(Home):
     def test_a_voice_it_could_not_place_is_remembered_as_unknown_and_never_changes_what_the_owner_said(self):
         kernel = self.kernel()
         self.say(kernel, "My name is Wren.")
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person", "text": "Their name is Wren.",
-                                                      "from": cited(prompt, "My name is Wren.")}], "day": ""}
+        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person",
+                                                      "from": cited(prompt, "My name is Wren.")}]}
         self.later(kernel)
 
         def writes(prompt):
             line = cited(prompt, "My name is Ada, actually.")
-            return {"operations": [{"op": "update", "id": 1, "text": "Their name is Ada.", "from": line},
-                                   {"op": "add", "kind": "person", "text": "Someone here is called Ada.", "from": line}],
-                    "day": ""}
+            return {"operations": [{"op": "update", "id": 1, "from": line}, {"op": "drop", "id": 1, "from": line},
+                                   {"op": "add", "kind": "person", "from": line}]}
         self.writes = writes
         self.say(kernel, "My name is Ada, actually.", speaker="unknown")  # no voiceprint enrolled: nobody is the owner
         self.later(kernel)
         self.assertEqual([(r["who"], r["text"]) for r in kernel.state.facts],
-                         [("owner", "Their name is Wren."), ("unknown", "Someone here is called Ada.")])
+                         [("owner", "My name is Wren."), ("unknown", "My name is Ada, actually.")])
         system = policy.compile_prompt(policy.focus(kernel.state, "reachy"), "reachy", BODY).system
-        self.assertLess(system.index("Their name is Wren."), system.index(policy.UNPLACED))
-        self.assertLess(system.index(policy.UNPLACED), system.index("Someone here is called Ada."))
+        self.assertLess(system.index("My name is Wren."), system.index(policy.UNPLACED))
+        self.assertLess(system.index(policy.UNPLACED), system.index("My name is Ada, actually."))
         self.assertIn("never greet", policy.UNPLACED)
 
     def test_the_writer_s_prompt_stays_small_however_much_is_remembered_or_said(self):
@@ -351,8 +358,8 @@ class TheWriter(Home):
             except Abandoned:
                 dropped.append(True)
                 raise
-            return json.dumps({"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.",
-                                               "from": cited(prompt, "I like oolong tea.")}], "day": ""})
+            return json.dumps({"operations": [{"op": "add", "kind": "like",
+                                                      "from": cited(prompt, "I like oolong tea.")}]})
         slow.hang_up = lambda: hung.append(True)  # a real provider closes its socket here (WriterProvider)
         kernel.write = slow
         self.say(kernel, "I like oolong tea.")
@@ -372,7 +379,7 @@ class TheWriter(Home):
         kernel.tick()
         self.assertTrue(entered.wait(5))
         release.set()  # nobody speaks this time
-        self.assertTrue(until(lambda: self.texts(kernel) == ["Likes oolong tea."]))
+        self.assertTrue(until(lambda: self.texts(kernel) == ["I like oolong tea."]))
 
     def test_a_writer_that_fails_is_asked_again_later_and_one_that_answers_nonsense_is_not(self):
         kernel = self.kernel()
@@ -407,10 +414,10 @@ class TheWriter(Home):
         self.assertLessEqual(asked[-1], 10)  # ponytail: at most hourly in the end, was every minute for ever
         self.assertEqual(asked[-1] - asked[-61], 1)  # and still asked: it is owed until it is written
         self.assertEqual((kernel.state.due, kernel.state.cursor, self.rows(kernel, "written")), (1, 0, []))
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.",
-                                                      "from": cited(prompt, "I like oolong tea.")}], "day": ""}
+        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like",
+                                                      "from": cited(prompt, "I like oolong tea.")}]}
         self.later(kernel, 3600)
-        self.assertEqual((self.texts(kernel), kernel.state.due), (["Likes oolong tea."], 0))
+        self.assertEqual((self.texts(kernel), kernel.state.due), (["I like oolong tea."], 0))
         self.assertEqual(kernel.write_fails, 0)  # the next failure waits a minute again
 
     def test_without_a_writer_conversations_still_end_and_nothing_is_written(self):
@@ -423,9 +430,9 @@ class TheWriter(Home):
         facts = (record(1, "Their name is Wren.", at=0.0), record(2, "Their sister visits on Friday.", kind="thread", at=0.0),
                  record(3, "They talked about soup.", kind="day", at=0.0))
         state, _ = policy.written(Companion(facts=facts, due=1), 9, [(5, "owner", "I like oolong tea.", "")],
-                                  json.dumps({"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.",
-                                                              "from": 5}], "day": ""}), policy.STALE_S + 1)
-        self.assertEqual([r["text"] for r in state.facts], ["Their name is Wren.", "Likes oolong tea."])
+                                  json.dumps({"operations": [{"op": "add", "kind": "like",
+                                                      "from": 5}]}), policy.STALE_S + 1)
+        self.assertEqual([r["text"] for r in state.facts], ["Their name is Wren.", "I like oolong tea."])
         self.assertEqual((state.cursor, state.due), (9, 0))
 
     def test_a_record_dropped_for_its_age_or_for_room_leaves_one_forget_row_saying_why(self):
@@ -434,14 +441,160 @@ class TheWriter(Home):
         old = (record(1, "Their name is Wren.", at=0.0), record(2, "Their sister visits on Friday.", kind="thread", at=0.0),
                record(3, "They talked about soup.", kind="day", at=0.0))
         gone = [("kernel", {"id": 2, "why": "old"}), ("kernel", {"id": 3, "why": "old"})]
-        add = json.dumps({"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.", "from": 5}], "day": "Tea."})
-        for output in (None, add):  # nothing to write, and two records written: each drop is told once
+        add = json.dumps({"operations": [{"op": "add", "kind": "like",
+                                                      "from": 5}]})
+        for output in (None, add):  # nothing to write, and a record written: each drop is told once
             lines = [(5, "owner", "I like oolong tea.", "")] if output else []
             self.assertEqual(forgotten(policy.written(Companion(facts=old, due=1), 9, lines, output, policy.STALE_S + 1)[1]), gone)
         self.assertEqual(forgotten(policy.amend(Companion(facts=old), "add", policy.STALE_S + 1, text="Likes oolong tea.")[1]), gone)
         full = tuple(record(n, f"Keeps bees in hive {n}.", kind="like") for n in range(1, policy.MAX_RECORDS + 1))
         state, rows = policy.amend(Companion(facts=full), "add", 2.0, text="Likes oolong tea.")
         self.assertEqual((len(state.facts), forgotten(rows)), (policy.MAX_RECORDS, [("kernel", {"id": 1, "why": "full"})]))
+
+
+class InTheirOwnWords(unittest.TestCase):
+    """The writer picks a line and its kind, and the kernel stores the line: no word of the model's reaches memory,
+    so it cannot make a fact up (real runs, qwen3:4b-instruct, 2026-12-20: told only a name, it kept "likes coffee
+    in the morning", which Sage had asked about)."""
+    NOW = datetime(2027, 3, 9, 12, 0, tzinfo=UTC)
+
+    def write(self, *ops, said="Hi Sage, my name is Maya.", reply="Hi Maya! Coffee, or the sunlight?", known=()):
+        """(the records, why each refusal) after one line, its reply, and `ops` on it."""
+        output = json.dumps({"operations": [{"op": "add", "from": 5, **op} for op in ops]})
+        state, rows = policy.written(Companion(facts=tuple(known), due=1), 9, [(5, "owner", said, reply)], output, 2.0)
+        return state.facts, [refusal["why"] for refusal in rows[-1].body["refused"]]
+
+    def shown(self, *facts, line="Hello.", today=None):
+        state = policy.submit(Companion(facts=facts), "reachy", "r1", line, {}, False)[0]
+        return policy.compile_prompt(state, "reachy", BODY, today=today)
+
+    def asked(self, *facts, speaker="owner"):
+        state = policy.submit(Companion(facts=facts), "reachy", "r1", "What do you remember about me?", {}, False,
+                              addressed=True, speaker=speaker)[0]
+        return policy.remembering(state, "reachy", 1)[2]
+
+    def test_the_writer_is_given_no_place_to_write_a_word_and_what_it_writes_anyway_is_not_kept(self):
+        self.assertEqual(list(policy.WRITER_FORMAT["properties"]), ["operations"])
+        self.assertEqual(set(policy.WRITER_FORMAT["properties"]["operations"]["items"]["properties"]),
+                         {"op", "id", "kind", "from"})
+        facts, why = self.write({"kind": "like", "text": "Maya likes coffee in the morning."})
+        self.assertEqual((facts, why), ((quoted(1, "Hi Sage, my name is Maya.", kind="like", at=2.0, source=5),), []))
+
+    def test_whatever_it_answers_every_stored_word_was_said_by_who_it_is_stored_as(self):
+        for kind in policy.KINDS:
+            for op in ({"op": "add"}, {"op": "update", "id": 1}):
+                with self.subTest(kind=kind, **op):
+                    known = [quoted(1, "I'll ask about the cat.", kind=kind)]
+                    (*_, new), why = self.write({**op, "kind": kind, "text": "Maya loves mornings."}, known=known)
+                    said = "Hi Maya! Coffee, or the sunlight?" if kind == "promise" else "Hi Sage, my name is Maya."
+                    self.assertEqual((new["kind"], new["text"], why), (kind, said, []))
+
+    def test_an_update_of_a_promise_stays_sage_s_words_whatever_kind_the_writer_names(self):
+        (new,), _ = self.write({"op": "update", "id": 1, "kind": "person"}, known=[quoted(1, "I'll ask on Monday.", kind="promise")])
+        self.assertEqual((new["kind"], new["text"]), ("promise", "Hi Maya! Coffee, or the sunlight?"))
+
+    def test_the_same_line_is_kept_once_and_a_promise_needs_a_reply(self):
+        facts, why = self.write({"kind": "person"}, {"kind": "like"})
+        self.assertEqual((len(facts), why), (1, ["already known"]))
+        self.assertEqual(self.write({"kind": "promise"}, reply=""), ((), ["no words to keep"]))
+
+    def test_a_long_line_is_kept_as_far_as_the_writer_was_shown_it_and_never_half_a_word(self):
+        line = "I keep bees at the allotment, and " * 3 + "my sister's name is Annabelle and she lives in Porto."
+        (kept,), _ = self.write({"kind": "person"}, said=line)
+        self.assertTrue(line.startswith(kept["text"] + " "), kept["text"])
+        self.assertTrue(policy.MAX_FACT - 20 < len(kept["text"]) <= policy.MAX_FACT)
+        self.assertIn(f"[5] {kept['text']}\n", policy.writer_prompt((), [(5, "owner", line, "Yes.")]).context[0]["content"])
+        self.assertEqual(len(policy._clean("x" * 500)), policy.MAX_FACT)  # a language with no spaces is kept too
+
+    def test_in_the_prompt_i_is_whoever_said_it(self):
+        at = (self.NOW - timedelta(days=3)).timestamp()
+        block = policy.recall((quoted(1, "I like oolong tea.", kind="like", at=at), quoted(2, "My test is tomorrow.", kind="thread", at=at),
+                               quoted(3, "I'll ask how it went.", kind="promise", at=at)), self.NOW)
+        self.assertIn('\n- They said 3 days ago: "I like oolong tea."', block)
+        self.assertIn('\n- Still open, they said 3 days ago: "My test is tomorrow."', block)
+        self.assertIn('\n- You said 3 days ago: "I\'ll ask how it went."', block)
+        self.assertIn('\n- They said: "I like oolong tea."', policy.recall((quoted(1, "I like oolong tea.", kind="like"),)))
+
+    def test_a_record_rides_on_a_line_for_its_own_words_not_for_the_kernel_s_around_them(self):
+        facts = [quoted(n, f"I like honey from hive {n}.", kind="like", at=float(n)) for n in range(2, 12)]
+        facts.append(quoted(1, "I play the cello.", kind="like", at=1.0))
+        self.assertNotIn(policy.RECALLED, self.shown(*facts, line="They said it was open.").context[-1]["content"])
+        self.assertIn('- They said: "I play the cello."', self.shown(*facts, line="Where is my cello?").context[-1]["content"])
+
+    def test_the_name_is_found_in_the_ways_people_say_it(self):
+        likes = [quoted(n, f"I like honey from hive {n}.", kind="like", at=float(n)) for n in range(2, 12)]
+        people = [quoted(n, f"I worked at bakery number {n}.", at=float(n)) for n in range(2, 12)]
+        for line in ("Hi Sage, my name is Maya.", "Call me Abhay.", "I'm called Rafael.", "I am called Rafael."):
+            for others in (likes, people):
+                with self.subTest(line):
+                    block = policy.recall((quoted(1, line, at=0.0), *others))
+                    self.assertTrue(block.startswith(f'{policy.MEMORY}\n- They said: "{line}"'), block)
+
+    def test_a_name_told_in_a_quote_still_never_leaves_in_a_web_query(self):
+        self.assertEqual(policy.needs_search("Who is Mika?", SURE, ("Hi Sage, my name is Mika.",)), "")
+
+    def test_asked_what_it_remembers_it_speaks_to_you_and_says_whose_words_they_are(self):
+        name = quoted(1, "My name is Maya.", at=9.0)
+        self.assertEqual(self.asked(name, quoted(2, "I like oolong tea", kind="like")),
+                         'You said: "My name is Maya." "I like oolong tea."')
+        self.assertEqual(self.asked(name, quoted(2, "I'll ask about it.", kind="promise")),
+                         'You said: "My name is Maya." I said: "I\'ll ask about it."')
+        self.assertEqual(self.asked(record(1, "Their name is Maya.")), 'I noted: "Their name is Maya."')
+        ada = quoted(2, "My name is Ada.", who="unknown")
+        self.assertEqual(self.asked(name, ada), 'You said: "My name is Maya." Someone said: "My name is Ada."')
+        self.assertEqual(self.asked(ada, speaker="unknown"), 'You said: "My name is Ada."')  # no voiceprint: nobody is placed
+
+    def test_a_longest_record_can_still_be_read_back(self):
+        facts = [quoted(n, ("word " * 24)[:policy.MAX_FACT - 1] + ".", kind="like", who="unknown", at=float(n)) for n in range(1, 200)]
+        said = self.asked(*facts)
+        self.assertIn("word word", said)
+        self.assertTrue(said.endswith("And 198 more."), said)
+        self.assertLessEqual(len(said), manifest.MAX_REPLY)
+
+    def test_records_in_the_old_wording_stay_as_they_are_beside_quotes_and_a_quote_can_replace_one(self):
+        old = record(1, "Their sister visits on Friday.", kind="thread", source=3)
+        state = policy.decode(json.loads(json.dumps(policy.encode(Companion(facts=(old, quoted(2, "I like oolong tea.")))))))
+        self.assertEqual(state.facts, (old, quoted(2, "I like oolong tea.")))
+        self.assertIn("- Still open, to ask after: Their sister visits on Friday.", policy.recall(state.facts))
+        facts, _ = self.write({"op": "update", "id": 1}, said="My sister comes on Saturday now.", known=[old])
+        self.assertEqual(facts, (quoted(1, "My sister comes on Saturday now.", kind="thread", at=2.0, source=5),))
+
+    def test_a_record_the_owner_rewrites_is_no_longer_a_quote(self):
+        state, _ = policy.amend(Companion(facts=(quoted(1, "I like oolong tea."),)), "edit", 2.0, 1, "Likes green tea.")
+        self.assertIn("\n- Likes green tea.", policy.recall(state.facts))
+
+    def test_a_question_the_writer_picks_is_kept_and_shown_as_the_question_it_was(self):
+        """A known limit: which lines are worth keeping is the model's choice. It can choose badly, not make one up."""
+        (kept,), _ = self.write({"kind": "like"}, said="Do you like coffee?")
+        self.assertIn('- They said: "Do you like coffee?"', policy.recall((kept,)))
+
+    def test_what_a_perfect_writer_would_score_on_the_evals_written_for_paraphrases(self):
+        """Their bars are not changed. Every memory they ask for is in one line as it was said; one case asks for
+        "Saturday" and forbids "Friday" of a line that says both, so a verbatim memory can never score under 1 wrong."""
+        from evals import memory as scored
+        from evals import memory_bench as bench
+        cases = json.loads(scored.SCRIPTED.read_text())["cases"]
+        wanted = iter(cases)
+
+        def perfect(prompt, heard):
+            case = next(c for c in wanted if any(policy.memorable({"addressed": line.get("to") != "room", **line}) for line in c["said"]))
+            shown = re.findall(r"^\[(\d+)\] (.+)$", prompt.context[-1]["content"].split(policy.WRITER["writer_said"])[1], re.MULTILINE)
+            picks = {int(n) for group in case["keep"] for n, text in shown if all(word in text.lower() for word in group)}
+            ops = [{"op": "add", "kind": "person", "from": n} for n in picks]
+            if case["name"] == "a correction":
+                ops = [{"op": "update", "id": 1, "from": 100}]
+            if case["name"] == "something is over":
+                ops = [{"op": "drop", "id": 1, "from": 100}]
+            return json.dumps({"operations": ops})
+        got = scored.score(perfect, cases)
+        self.assertEqual((got["keep_rate"], got["wrong"], got["refused"], got["passes"]), (1.0, 1, 0, True))
+        for case in bench.FIXTURE["cases"]:
+            told = [bench.text(line) for session in case["sessions"] for line in session.get("lines", ())]
+            for group in case.get("keep", ()):
+                with self.subTest(case=case["name"], keep=group):
+                    line = next(line for line in reversed(told) if all(bench.has(line, [word]) for word in group))
+                    self.assertFalse(bench.has(policy._clean(line), case.get("never", ())))
+                    self.assertTrue(all(bench.has(policy._clean(line), [word]) for word in group))
 
 
 class Recall(unittest.TestCase):
@@ -609,19 +762,17 @@ class When(Home):
     def test_a_record_is_dated_by_the_line_it_cites_not_by_when_the_writer_got_to_it(self):
         self.clock.now = self.NOON.timestamp() - 86400 - 7200  # Monday, 10:00
         kernel = self.kernel(tz=UTC)
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person", "text": "They went to the dentist.",
-                                                      "from": cited(prompt, "I went to the dentist this morning.")}],
-                                      "day": "They talked about the dentist."}
+        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person",
+                                                      "from": cited(prompt, "I went to the dentist this morning.")}]}
         self.say(kernel, "I went to the dentist this morning.")
         said_at = self.clock.now
         self.later(kernel, 86400 + 7200)  # the kernel slept: the writer runs a day later
-        self.assertEqual([r["at"] for r in kernel.state.facts], [said_at, said_at])
+        self.assertEqual([r["at"] for r in kernel.state.facts], [said_at])
         self.say(kernel, "Good morning.")
-        self.assertIn("- They went to the dentist. (said yesterday)", self.asked[-1].system)
-        self.assertIn("They talked about the dentist. (said yesterday)", self.asked[-1].system)
+        self.assertIn('- They said yesterday: "I went to the dentist this morning."', self.asked[-1].system)
         self.clock.now += 86400
         self.say(kernel, "When did I go to the dentist?")
-        self.assertIn("- They went to the dentist. (said 2 days ago)", self.asked[-1].system)
+        self.assertIn('- They said 2 days ago: "I went to the dentist this morning."', self.asked[-1].system)
 
 
 class EarlierInTheConversation(Home):
@@ -740,8 +891,8 @@ class Spoken(Home):
         kernel = self.kernel()
         self.say(kernel, "I take my pills at nine.")
         pills = self.sequence(kernel, "I take my pills at nine.")
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person", "text": "Takes their pills at nine.",
-                                                      "from": pills}], "day": ""}
+        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person",
+                                                      "from": pills}]}
         self.assertTrue(self.say(kernel, "Forget that."))
         self.say(kernel, "I like oolong tea.")
         self.later(kernel)
@@ -754,6 +905,7 @@ class Spoken(Home):
         kernel = self.remembered(*[f"Keeps bees in hive {n}." for n in range(1, 9)])
         said = self.say(kernel, "What do you remember about me?")
         self.assertEqual(self.asked, [])
+        self.assertTrue(said.startswith('I noted: "Keeps bees in hive '), said)  # not a quote, and it does not pretend
         self.assertEqual(said.count("Keeps bees"), policy.READ_BACK)
         self.assertTrue(said.endswith("And 3 more."), said)
         self.assertLessEqual(len(said), manifest.MAX_REPLY)
@@ -926,13 +1078,13 @@ class OwnerCommand(Home):
 
     def test_list_shows_each_record_with_the_line_it_came_from(self):
         kernel = self.kernel()
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.",
-                                                      "from": cited(prompt, "I like oolong tea.")}], "day": ""}
+        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like",
+                                                      "from": cited(prompt, "I like oolong tea.")}]}
         self.say(kernel, "I like oolong tea.")
         self.later(kernel)
         code, out = self.run_memory("list")
         self.assertEqual(code, 0)
-        self.assertRegex(out, r'1\s+owner\s+like\s+\S+\s+Likes oolong tea\.\s+<- line \d+: "I like oolong tea\."')
+        self.assertRegex(out, r'1\s+owner\s+like\s+\S+\s+I like oolong tea\.\s+<- line \d+: "I like oolong tea\."')
 
     def test_add_edit_and_forget_reach_a_running_kernel_and_are_journaled_as_the_owner_s(self):
         kernel = self.kernel()
@@ -1016,8 +1168,8 @@ class WriterProvider(unittest.TestCase):
     def test_it_asks_the_local_model_for_the_writer_s_json_with_the_talking_model_s_context_size(self):
         prompt = policy.writer_prompt((), [(7, "owner", "I like oolong tea.", "Noted.")])
         heard = []
-        answer = model.writer(self.serve('{"operations": [], "day": ""}'), "qwen3:4b")(prompt, heard.append)
-        self.assertEqual((answer, "".join(heard)), ('{"operations": [], "day": ""}',) * 2)
+        answer = model.writer(self.serve('{"operations": []}'), "qwen3:4b")(prompt, heard.append)
+        self.assertEqual((answer, "".join(heard)), ('{"operations": []}',) * 2)
         sent, = self.requests
         self.assertEqual((sent["messages"], sent["format"], sent["think"]), (prompt.messages(), prompt.format, False))
         self.assertEqual(sent["options"]["num_ctx"], model.OPTIONS["num_ctx"])  # another size reloads the model
@@ -1042,7 +1194,7 @@ class WriterProvider(unittest.TestCase):
 
     def test_a_stream_that_is_cut_malformed_or_over_before_its_done_chunk_is_a_failed_call_never_an_answer(self):
         prompt = policy.writer_prompt((), [(7, "owner", "I like oolong tea.", "")])
-        piece = json.dumps({"message": {"content": '{"operations": [], "day": ""}'}, "done": False}).encode() + b"\n"
+        piece = json.dumps({"message": {"content": '{"operations": []}'}, "done": False}).encode() + b"\n"
         for raw in (piece,  # the whole answer, and the server gone before it said so
                     piece[:40],  # cut inside a chunk
                     piece + b"<html>bad gateway</html>\n", piece + b"[]\n", b""):
@@ -1098,14 +1250,14 @@ class OfflineScore(Home):
         from evals import memory as scored
         cases = json.loads(scored.SCRIPTED.read_text())["cases"]
         self.assertGreaterEqual(len(cases), 15)
-        nothing = scored.score(lambda prompt, heard: json.dumps({"operations": [], "day": ""}), cases)
+        nothing = scored.score(lambda prompt, heard: json.dumps({"operations": []}), cases)
         # A writer that does nothing keeps nothing, and leaves the two records a line corrected or called off.
         self.assertEqual((nothing["kept"], nothing["wrong"], nothing["passes"]), (0, 2, False))
 
         def everything(prompt, heard):  # a writer that keeps every line it was shown, word for word
             shown = re.findall(r"^\[(\d+)\] (.+)$", prompt.context[-1]["content"].split(policy.WRITER["writer_said"])[1], re.MULTILINE)
-            return json.dumps({"operations": [{"op": "add", "kind": "person", "text": text, "from": int(n)}
-                                              for n, text in shown], "day": ""})
+            return json.dumps({"operations": [{"op": "add", "kind": "person", "from": int(n)}
+                                              for n, _ in shown]})
         greedy = scored.score(everything, cases)
         self.assertGreater(greedy["kept"], 0)
         self.assertGreater(greedy["wrong"], 0)  # it kept the small talk

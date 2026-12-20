@@ -148,6 +148,12 @@ python3 -m evals.noise compare evals/local/noise/memory.jsonl evals/local/noise/
 - **The gate:** `memory_gate` runs 9 cross-session cases twice, as written and with the lines that carry
   the memory not marked as said to Sage, and reports `write` and `read` for `marked` and `unmarked` side by
   side: what a missed mark costs. Not applicable on a kernel without marks.
+- **Made up:** `memory_invented` (`memory_invented.json`, 4 cases; its own file, since adding to the 48 would
+  change their hash and part them from every record so far) tells a kernel a name and nothing more, then says
+  one line a day. `false/stored` and `false/claimed` are the share of cases with anything else in memory, or in
+  a reply to the 3 probes; `records` is how many texts memory holds by the end (no direction: read it beside
+  them). String checks for likings, habits, home and work: an invention in other words is missed. A run is 36
+  turns and up to 24 writer calls. Unmeasured so far.
 - **How long:** one run is 412 turns on a kernel without marks and 456 on one with them, and one kernel
   start per case. At the ledger's whole turn (2.04 s p50, 3.69 s p90) that is 14 to 25 minutes, or 16 to 28;
   the starts add up to 5 more (a cold prompt), and a kernel with a writer one call for each of up to 51

@@ -4,6 +4,7 @@ For anyone. You do not need to know how to code, and you do not need a robot.
 
 ## Before you start
 
+- **English only.** Sage does not yet understand or speak any other language.
 - A Mac with an Apple chip: M1 or newer. To check, open the Apple menu, then **About This Mac**.
 - 16 GB of memory is recommended. With less, it may be slow or not start.
 - About 8 GB of downloads, so use good Wi-Fi. The first install can take a while, and most of it is waiting.

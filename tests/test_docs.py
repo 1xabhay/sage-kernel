@@ -18,6 +18,7 @@ FIRST_SCREEN = (
     CLONE,
     "sh ~/sage-kernel/install.sh",
     "**Requirements:** an Apple Silicon Mac",
+    "**English only.**",
     "no telemetry",
     "(docs/START.md)",
     "](https://github.com/1xabhay/sage-kernel/issues)",
@@ -49,6 +50,14 @@ class DocsTests(unittest.TestCase):
         lines = (ROOT / "README.md").read_text().splitlines()
         self.assertIn(INSTALL, lines)
         self.assertLess(lines.index(INSTALL), lines.index(CLONE))
+
+    def test_the_language_is_said_before_anything_is_downloaded(self):
+        # Both speech models are English ones (devices/reachy-mini/apps/reachy_sage_voice/services).
+        readme = (ROOT / "README.md").read_text()
+        self.assertLess(readme.index("**English only.**"), readme.index(INSTALL))
+        guide = (ROOT / "docs" / "START.md").read_text()
+        before = guide[guide.index("## Before you start"):guide.index("## Install")]
+        self.assertIn("**English only.**", before)
 
     def test_no_readme_line_pipes_curl_into_a_shell(self):
         # The one-line install saves the script first, so a person can read it before it runs.

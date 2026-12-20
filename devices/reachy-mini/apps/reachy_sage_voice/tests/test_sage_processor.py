@@ -11,7 +11,9 @@ import itertools
 import logging
 import re
 import time
+from types import SimpleNamespace
 
+import pytest
 from pipecat.frames.frames import (
     BotStartedSpeakingFrame,
     BotStoppedSpeakingFrame,
@@ -450,6 +452,114 @@ def test_a_fragment_after_a_turn_with_no_reply_yet_joins_it():
                                 heard("And then"), SleepFrame(0.05)])
     assert session.started[-1][1] == "We had soup for dinner. And then"
     assert emotes == []
+
+
+# --- pieces of speech join only in one voice ------------------------------------
+
+OWNER, GUEST = 0.8, 0.2  # voiceprint scores; None: no voiceprint enrolled
+MARK = {OWNER: "owner", GUEST: "guest", None: ""}
+OTHER_VOICES = [(OWNER, GUEST), (GUEST, OWNER), (None, OWNER), (OWNER, None)]
+
+
+def silent_turn():  # over, nothing to say
+    return {"turn": {"turn_id": TURN, "run_status": "completed"}}
+
+
+def voiced(text, similarity):
+    frame = heard(text)
+    frame.result = SimpleNamespace(confidence={"mean": 0.9}, similarity=similarity)
+    return frame
+
+
+def sent(session):
+    """Return each turn that reached the kernel: its words, and whose voice they went as."""
+    return [(text, speaker) for (_, text, _), speaker
+            in zip(session.started, session.speakers, strict=True)]
+
+
+@pytest.mark.parametrize("voice", [OWNER, GUEST, None])
+def test_pieces_in_one_voice_join_and_keep_its_mark(voice):
+    session = FakeSession()
+    run(holding(session, 0.3), [voiced("Remind me to call", voice), SleepFrame(0.05),
+                                voiced("my sister tonight.", voice), SleepFrame(0.4)])
+    assert sent(session) == [("Remind me to call my sister tonight.", MARK[voice])]  # held
+    session = FakeSession()
+    run(make(session, emotes=[]), [
+        voiced("Somewhat like getting those back for", voice), SleepFrame(0.01),
+        voiced("the whole team.", voice), SleepFrame(0.05)])
+    assert sent(session) == [  # cut off
+        ("Somewhat like getting those back for the whole team.", MARK[voice])]
+    session = FakeSession()
+    run(make(session, emotes=[]), [voiced("We had soup for dinner.", voice), SleepFrame(0.05),
+                                   voiced("And then", voice), SleepFrame(0.05)])
+    assert sent(session)[-1] == ("We had soup for dinner. And then", MARK[voice])  # no reply yet
+
+
+@pytest.mark.parametrize(("first", "then"), OTHER_VOICES)
+def test_a_held_fragment_never_leads_another_voice_and_goes_later_as_its_own(first, then):
+    session = FakeSession([silent_turn()])
+    run(holding(session, 0.3), [voiced("Sage, why was I going to say, uh", first), SleepFrame(0.05),
+                                voiced("Sage, we had soup.", then), SleepFrame(0.6)])
+    assert sent(session) == [("Sage, we had soup.", MARK[then]),
+                             ("Sage, why was I going to say, uh", MARK[first])]
+
+
+def test_a_held_fragment_does_not_cut_off_the_answer_to_another_voice():
+    session = FakeSession()  # thinking: the guest's turn never ends
+    run(holding(session, 0.1), [voiced("Sage, why was I going to say, uh", OWNER), SleepFrame(0.02),
+                                voiced("Sage, we had soup.", GUEST), SleepFrame(0.4)])
+    assert sent(session) == [("Sage, we had soup.", "guest")] and session.stops == []
+
+
+def test_a_held_fragment_still_gets_its_own_ending_after_another_voice():
+    session = FakeSession()
+    run(holding(session, 0.3), [voiced("Remind me to call", OWNER), SleepFrame(0.05),
+                                voiced("Sage, we had", GUEST), SleepFrame(0.05),  # unfinished too
+                                voiced("my sister tonight, Sage.", OWNER), SleepFrame(0.5)])
+    assert sent(session) == [("Sage, we had", "guest"),
+                             ("Remind me to call my sister tonight, Sage.", "owner")]
+
+
+@pytest.mark.parametrize(("first", "then"), OTHER_VOICES)
+def test_a_statement_cut_off_never_leads_another_voice_only_its_own(first, then):
+    session = FakeSession([silent_turn()])
+    run(make(session, emotes=[]), [
+        voiced("Somewhat like getting those back for", first), SleepFrame(0.01),
+        voiced("Sage, we had soup.", then), SleepFrame(0.05),
+        voiced("the whole team, Sage.", first), SleepFrame(0.05)])
+    assert sent(session) == [
+        ("Sage, we had soup.", MARK[then]),
+        ("Somewhat like getting those back for the whole team, Sage.", MARK[first])]
+
+
+@pytest.mark.parametrize(("first", "then"), OTHER_VOICES)
+def test_a_turn_with_no_reply_yet_is_replaced_but_not_joined_by_another_voice(first, then):
+    # The first line went to the kernel under its own mark: its journal, and so memory, keeps it.
+    session = FakeSession()
+    run(make(session), [voiced("My name is Lena.", first), SleepFrame(0.05),
+                        voiced("Sage, forget about my name.", then), SleepFrame(0.05)])
+    assert sent(session) == [("My name is Lena.", MARK[first]),
+                             ("Sage, forget about my name.", MARK[then])]
+    assert session.stops == [session.started[0][0]]
+
+
+def test_a_guest_s_line_the_gate_only_doubts_leaves_the_owner_s_turn_running():
+    for line in ("And then", "It was good."):
+        session = FakeSession()
+        run(make(session, emotes=[]), [voiced("We had soup for dinner.", OWNER), SleepFrame(0.05),
+                                       voiced(line, GUEST), SleepFrame(0.05)])
+        assert sent(session) == [("We had soup for dinner.", "owner")] and session.stops == [], line
+
+
+def test_a_greeting_not_yet_heard_gives_way_to_a_scrap_in_any_voice():
+    # The kernel's own turn holds no one's words: there is nothing to mark wrongly.
+    for voice in (OWNER, GUEST, None):
+        greeting = delta(0, "Hello") | {"turn_id": "kernel-1"}
+        session = FakeSession([{"effects": [greeting]}], idle=True)
+        run(make(session, emotes=[]), [
+            SleepFrame(0.1), voiced("And then", voice), SleepFrame(0.05)])
+        ((text, speaker),) = sent(session)
+        assert (text.strip(), speaker) == ("And then", MARK[voice])
 
 
 def test_a_short_answer_to_the_question_just_asked_goes_to_the_kernel():
@@ -1063,9 +1173,9 @@ def paced(session, emotes=None, step=4.0):
     clock = [100.0]
 
     class Paced(SageProcessor):
-        async def _submit(self, heard, hold=True):
+        async def _submit(self, heard, signals, hold=True):
             clock[0] += step
-            await super()._submit(heard, hold)
+            await super()._submit(heard, signals, hold)
 
     async def play_emote(name, sound):
         if emotes is not None:

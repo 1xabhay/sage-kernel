@@ -356,6 +356,26 @@ class Install(unittest.TestCase):
         self.assertIn("make image", mac.ran)
         self.assertFalse([line for line in mac.ran if "up-tag" in line or "make up" == line])
 
+    def test_after_an_uninstall_the_kept_memory_does_not_stop_a_new_install(self):
+        # make backup reads the journal through a running kernel, and refuses a volume without one. After make
+        # uninstall the volume is there and the container is not: no kernel is replaced, so nothing is copied.
+        # A container that is there, running or not, is still never replaced without a copy.
+        bin_ = self.root / "bin"
+        bin_.mkdir()
+        (bin_ / "docker").write_text('#!/bin/sh\nexit "$NO_CONTAINER"\n')
+        (bin_ / "make").write_text('#!/bin/sh\necho "make $*"\nexit 1\n')  # a backup that fails
+        for fake in bin_.iterdir():
+            fake.chmod(0o755)
+        for gone, code, said in (("1", 0, "no new copy"), ("0", 1, "make backup")):
+            with self.subTest(no_container=gone):
+                done = subprocess.run(install.BACKUP, env={"PATH": str(bin_), "NO_CONTAINER": gone},
+                                      executable="/bin/sh", capture_output=True, text=True, check=False)
+                self.assertEqual(done.returncode, code, done.stderr)
+                self.assertIn(said, done.stdout)
+        mac = Mac()
+        self.install(mac)
+        self.assertIn(" ".join(install.BACKUP), mac.ran)
+
     def test_make_install_with_no_robot_named_runs_the_installer_and_asks_for_none(self):
         recipe = subprocess.run(["make", "-n", "install", "ROBOT="], cwd=ROOT, capture_output=True, text=True,
                                 check=False)

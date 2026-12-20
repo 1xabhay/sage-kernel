@@ -213,7 +213,7 @@ class Kernel:
                 # A body may say its lines never go to the web (manifest.search false): a notebook's file stays.
                 web = self.search and declared.get("search", True)
                 known = tuple(record["text"] for record in state.facts)
-                query = policy.needs_search(text, data.get("input"), known) if web else ""
+                query = policy.needs_search(text, data.get("input"), known, policy.told_names(state)) if web else ""
                 threading.Thread(target=self._think, args=(source, turn_id, prompt, declared, query),
                                  daemon=True).start()
             return {"sequence": self.journal.head, **self.view(source)}

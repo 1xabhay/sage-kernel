@@ -12,6 +12,7 @@ import re
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from difflib import SequenceMatcher
+from functools import lru_cache
 from itertools import dropwhile, groupby, takewhile
 
 from sage import character, manifest, speech
@@ -45,8 +46,8 @@ NEEDS_WORDS = _PROMPT["needs_words"]
 # they are cut back to the last KEPT, in one block: the model server re-reads all that follows the first changed
 # message, so a window sliding by one re-read the whole history every turn.
 WINDOW, KEPT = 8, 5  # 8/5 beat 10/6 on the eval: 14, 14 failed checks against 16, 15; p95 first piece 2.0 s against 2.5 s
-# Memory: after a conversation the kernel keeps what the person said to Sage, word for word; no model is asked (a 4B
-# model kept its own guesses, and left out "My name is Maya.", 2026-12-20).
+# Memory: after a conversation the kernel keeps what the person said to Sage, word for word; no model is asked, so
+# none can make a memory up or leave one out, whichever answers the turns.
 # A conversation ends SESSION_IDLE_S after the last line said to Sage, or at SESSION_TURNS such lines.
 # ponytail: both are guesses. The journal of 10-21 to 11-20 (5,428 heard lines, replayed through the body's gate
 # without its confidence, face or TV signals) shows no knee in the gaps between answered lines: 183 over 3 min,
@@ -56,9 +57,11 @@ WINDOW, KEPT = 8, 5  # 8/5 beat 10/6 on the eval: 14, 14 failed checks against 1
 SESSION_IDLE_S, SESSION_TURNS = 300.0, 40
 SPEAKERS = ("owner", "guest")  # who a body may say spoke (Sage-Speaker); anything else is unknown
 MAX_FACT = 120  # characters of a record the owner types, and of a long line where it is shown cut
-# ponytail: one flat list in the checkpoint, rewritten on every commit; past it the oldest lines go (they stay in the
-# journal, out of reach). A table of their own if it is too slow: at 5,000 a prompt takes 0.1 s more.
-MAX_RECORDS = 5000
+# About two years at 30 lines a day, every one searched. ponytail: one flat list in the checkpoint, rewritten on every
+# commit; past it the oldest lines go (they stay in the journal, out of reach). On an M-series Mac 20,000 lines add
+# 60 ms to a prompt and 40 ms to a commit (5,000: 20 and 9); an SQLite FTS5 table, in both Pythons, if that is too slow.
+MAX_RECORDS = 20000
+# How much memory a prompt shows, the one setting of it: more for a model that reads more.
 RECALL_CHARS = 600  # the block at the end of the system prompt, and at most as much on the newest line (`_recalled`)
 # The block holds what was said today or up to this many days back; anything older shows only when a line asks for it,
 # so Sage asks after last night's plans and not after last week's. ponytail: a guess.
@@ -217,7 +220,7 @@ class Companion:
     exchanges: tuple[Exchange, ...] = ()
     open: tuple[Open, ...] = ()
     quiet_until: float | None = None  # asked to be quiet: no proactive turn before this, by the kernel's clock
-    facts: tuple[dict, ...] = ()  # records {id, who, kind, text, at, from, name?}, in the order learned
+    facts: tuple[dict, ...] = ()  # records {id, who, kind, text, at, from, name?, maybe?}, in the order learned
     topic: str = ""  # what the notes are about; "" when there are none
     notes: tuple[str, ...] = ()  # passages a device found, most useful first
     notes_idle: int = 0  # turns since the notes arrived or last matched
@@ -681,10 +684,10 @@ def _names(fact: str) -> set[str]:
     return {_bare(word) for word in found} - {""}
 
 
-def needs_search(line: str, input: dict | None, facts: tuple[str, ...]) -> str:  # `facts`: the records' texts
+def needs_search(line: str, input: dict | None, facts: tuple[str, ...], told: frozenset[str] = frozenset()) -> str:
     """The query to ask the web for `line`, or "" when its answer needs no web. Never for a line that may be
-    misheard: noise does not leave the Mac. Names the person told Sage (`_names`) are dropped:
-    the line alone leaves, never memory or history."""
+    misheard: noise does not leave the Mac. Names the person told Sage are dropped, by the records'
+    texts `facts` (`_names`) and those `told` as one (`told_names`): the line alone leaves, never memory or history."""
     if line.startswith("[") or misheard(line, input) or not (needs_words(line, input) or LOOK_UP.search(line)):
         return ""
     if ABOUT_SAGE.search(line) and not LOOK_UP.search(line):
@@ -692,7 +695,7 @@ def needs_search(line: str, input: dict | None, facts: tuple[str, ...]) -> str: 
     about = ((input or {}).get("media") or {}).get("about", "")
     if not (FRESH.search(line) or LOOK_UP.search(line) or WHO_IS.search(line) or about):
         return ""
-    names = {name for fact in facts for name in _names(fact)}
+    names = {name for fact in facts for name in _names(fact)} | told
     words = [w for w in line.split() if _bare(w) not in names]
     query = " ".join(words) + (f" {about}" if about else "")  # "Who's leading?" while a race is on
     return query if _terms(re.sub(_RULES["search_drop"], "", query, flags=re.IGNORECASE)) else ""
@@ -765,10 +768,11 @@ def take_notes(state: Companion, source: str, topic: str, passages, guest: bool 
 STOPWORDS = frozenset(_WORDS["stopwords"])
 
 
-def _terms(text: str) -> list[str]:
+@lru_cache(maxsize=2 * MAX_RECORDS)  # a search reads every line ever kept, and nearly all are as they were
+def _terms(text: str) -> tuple[str, ...]:
     """Words for matching. ponytail: a crude suffix strip (produced ~ producer); a real stemmer if it misses."""
-    return [re.sub(_RULES["suffix"], "", w) if len(w) > 4 else w
-            for w in re.findall(r"\w+", text.lower()) if w not in STOPWORDS]
+    return tuple(re.sub(_RULES["suffix"], "", w) if len(w) > 4 else w
+                 for w in re.findall(r"\w+", text.lower()) if w not in STOPWORDS)
 
 
 def relevant(passages: tuple[str, ...], query: str, k: int = NOTES_SHOWN) -> list[str]:
@@ -776,12 +780,13 @@ def relevant(passages: tuple[str, ...], query: str, k: int = NOTES_SHOWN) -> lis
     docs = [_terms(p) for p in passages]
     if not docs:
         return []
-    asked, n, average = set(_terms(query)), len(docs), sum(map(len, docs)) / len(docs) or 1
+    n, average = len(docs), sum(map(len, docs)) / len(docs) or 1
+    held = {term: sum(term in doc for doc in docs) for term in set(_terms(query))}  # how many passages hold each word
 
     def score(doc):
         total = 0.0
-        for term in asked & set(doc):
-            df, f = sum(term in d for d in docs), doc.count(term)
+        for term in held.keys() & set(doc):
+            df, f = held[term], doc.count(term)
             total += math.log(1 + (n - df + 0.5) / (df + 0.5)) * f * 2.2 / (f + 1.2 * (0.25 + 0.75 * len(doc) / average))
         return total
     scores = [score(doc) for doc in docs]
@@ -1129,8 +1134,7 @@ def _newest(facts) -> list[dict]:
 
 
 def _quoted(record: dict, today) -> str:
-    """A line as it was said. A "tomorrow" said on another day is told as the day it meant: the small model read last
-    night's as tomorrow's."""
+    """A line as it was said. A "tomorrow" said on another day is told as the day it meant."""
     when = ""
     if today and record["at"] > 0 and TOMORROW.search(record["text"]):
         days = (today.date() - datetime.fromtimestamp(record["at"], today.tzinfo).date()).days
@@ -1299,10 +1303,11 @@ def _head(text: str) -> tuple[str, bool]:
     return re.sub(r"['\u2019]s$", "", " ".join(w if w[0].isupper() else w.capitalize() for w in name))[:40], len(name) == len(words)
 
 
-def _told_name(text: str, before: str = "", reply: str = "", known: bool = True) -> str:
+def _told_name(text: str, before: str = "", reply: str = "", known: bool = True, sure: bool = True) -> str:
     """The person's own name, if `text` tells it, or "". Plainly ("My name is Maya."), or as it counts after the line
     `before` and Sage's `reply` to that: "No, it is Sorrel." when the line before told a name, "Maya." when Sage asked
-    for it. "Hi, I'm Maya." counts only while no name is `known`: better missed than "I'm tired" for a name."""
+    for it. "Hi, I'm Maya." counts only while no name is `known`: better missed than "I'm tired" for a name. Not `sure`: also what may be no name,
+    "No, it is sorrel." with no capital."""
     if told := [name for found in MY_NAME.finditer(text) if (name := _head(text[found.end():])[0])]:
         return told[-1]
     if not known and (met := MEETS.search(text)):
@@ -1310,7 +1315,7 @@ def _told_name(text: str, before: str = "", reply: str = "", known: bool = True)
     asked = bool(reply) and _LINES["name_unknown"].endswith(reply)  # also as `moved_on` cuts it: "What should I call you?"
     opened = (NAME_GIVEN if asked else NAME_FIXED).match(text) if asked or MY_NAME.search(before) else None
     name, whole = _head(text[opened.end():]) if opened else ("", False)
-    if not whole or name in (*DAYS, *MONTHS) or not _told(text) or not asked and name not in text:
+    if not whole or name in (*DAYS, *MONTHS) or not _told(text) or sure and not asked and name not in text:
         return ""
     return name
 
@@ -1340,6 +1345,17 @@ def _name_of(state: Companion, asking: str) -> str:
     return name or (found if asking != "guest" else "")
 
 
+def told_names(state: Companion) -> frozenset[str]:
+    """Every word of a name Sage was told, lower case, that no web query may hold: by whoever told it, in a record or in
+    the conversation still open, a bare "Maya." to Sage's question too. Better a search too poor than a name gone."""
+    names = {r.get(key, "") for r in state.facts for key in ("name", "maybe")}
+    before, reply = "", ""
+    for line, answer in [(line, "") for line in state.earlier] + [(x.user, x.reply) for x in state.exchanges if not x.overheard]:
+        names |= {_told_name(line, before, reply, False, False), *_names(_told(line))}
+        before, reply = line, answer
+    return frozenset(_bare(word) for name in names for word in name.split()) - {""}
+
+
 def written(state: Companion, end: int | None, lines):
     """Remember the conversation that closed at journal sequence `end`: `lines`, those said to Sage by no guest, as
     (sequence, who, text, Sage's reply, when it was heard), `who` by `memorable`. One with no `who` was half heard:
@@ -1355,12 +1371,14 @@ def written(state: Companion, end: int | None, lines):
             before, reply = text, answer
             continue
         known = any(_name_in(r) for r in facts if r["who"] == who)
-        name, (before, reply) = _told_name(text, before, reply, known), (text, answer)
+        name, maybe = _told_name(text, before, reply, known), _told_name(text, before, reply, False, False)
+        before, reply = text, answer
         told = _told(text)
         same = next((r for r in facts if r["text"].lower() == told.lower()), None)
         if not told or same and same["who"] == "owner" != who:
             continue
         record = {**_record(facts, who, "said", told, at, sequence), **({"name": name} if name else {}),
+                  **({"maybe": maybe} if maybe and maybe != name else {}),
                   **({"id": same["id"]} if same else {})}
         facts, kept = _kept(facts, record)
         rows += kept
@@ -1443,7 +1461,7 @@ def amend(state: Companion, op: str, now: float, id: int | None = None, text: st
         raise ValueError("it needs some text")
     if op == "forget":
         return replace(state, facts=tuple(r for r in state.facts if r is not old)), (Row("forget", "owner", None, {"id": id}),)
-    record = ({**old, "who": "owner", "kind": "person", "text": text, "at": now, "name": ""} if op == "edit"
+    record = ({**old, "who": "owner", "kind": "person", "text": text, "at": now, "name": "", "maybe": ""} if op == "edit"
               else _record(state.facts, "owner", "person", text, now, None))
     facts, rows = _kept(state.facts, record, "owner")
     return replace(state, facts=facts), rows

@@ -429,17 +429,18 @@ after a conversation, never during a turn:
   Of such a line the sentences that tell something are kept: not a question,
   an order ("turn it off"), a greeting or a remark to the kernel. This is
   pattern matching, so small talk in the form of a statement is kept too.
-- A record is `{id, who, kind, text, at, from, name}`: `who` is `owner` or
+- A record is `{id, who, kind, text, at, from, name, maybe}`: `who` is `owner` or
   `unknown` (the line's speaker), `kind` is `said`, `at` when it was heard,
   `from` its sequence, `name` the person's own name, on a line that tells
-  it. The same words said again are one record with the new time; an
+  it (`maybe`: what may be one, "No, it is sorrel."; used only to keep it
+  out of a web search). The same words said again are one record with the new time; an
   unknown voice never changes the owner's. Other kinds (`person`, `like`,
   `thread`, `promise`, `day`) are an earlier kernel's, or the owner's from
   the terminal (`person`), in their words; they load and are used as before.
   Records live in the checkpoint; each change is a `remember` or `forget`
   row whose source says who made it (`owner`, `kernel`), and each
   conversation read a `written` row. A conversation is read once, so a
-  forgotten line never comes back from the journal. Past 5,000 records the
+  forgotten line never comes back from the journal. Past 20,000 records the
   oldest line that tells no name goes, with a `forget` row (`why`: `full`).
 - Memory is read only by its owner. The prompt of a line marked
   `Sage-Speaker: guest` holds no record at all, so no wording reads one
@@ -787,7 +788,8 @@ thing ("Who is Taylor Swift?"). It never asks for a line that was only partly he
 that line leaves the Mac, never memory or history, with any name in a
 remembered fact removed: a word with a capital inside a sentence, or in any case up
 to three words after "my name is", "call me" or "I'm called" (a word that only
-follows the name may go too); nothing is left to ask, nothing is asked. The search has
+follows the name may go too), and any name the kernel itself recognised, a bare
+"Maya." to its question too, also in the conversation still open; nothing is left to ask, nothing is asked. The search has
 3 s; what comes back (at most 4 snippets, each tagged with its site) becomes
 this turn's notes, journaled like any others, and the turn is answered from
 them. Nothing found, the service down or slow: the turn is answered without

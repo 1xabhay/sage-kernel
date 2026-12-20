@@ -27,7 +27,8 @@ and every protocol change is listed under **Protocol**.
 - "Do you know my name?" is answered by the kernel: with the name, or that it does not know it yet, and it asks
   ("You're Alex, right?" to someone who never said, 2026-12-20). Also read as a name now: "Call me …", "I'm called …",
   "Hi, I'm Maya", and "No, it is Sorrel." after one. A name told in these ways never leaves in a web search, in
-  lower case too; a word close behind it may go from the search with it.
+  lower case too, nor one given as a bare answer ("Maya."), nor before the conversation is over; a word close
+  behind it may go from the search with it.
 - A name the model stars for stress is said: "You're *Maya*." came out as "You're .".
 - A line not said to Sage, such as the TV's, is told as overheard on a turn that is, and no longer as the person's own.
 - "What do you remember?" speaks to the person: "You said:", "Someone said:", or "I noted:" for a record in older
@@ -38,7 +39,7 @@ and every protocol change is listed under **Protocol**.
   `patterns.names`, `about_self`, `words.stopwords` and `proactive.greet` changed. A custom character file needs them.
 - `facts` in the checkpoint are records `{id, who, kind, text, at, from}`. A checkpoint of an earlier
   kernel loads with every fact kept (`who` owner: only the person's own lines were remembered then;
-  `kind` person). At most 5,000, was 20.
+  `kind` person). At most 20,000, was 20.
 - The system prompt ends with at most 600 characters of memory, records from an unknown voice apart and
   never greeted by name from. The greeting may ask after one thing told lately, never more.
 - "Forget about …" and "what do you remember?", said to Sage, are answered by the kernel with no

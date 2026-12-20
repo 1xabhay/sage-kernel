@@ -260,6 +260,57 @@ class ReplayTests(Faked):
         self.assertEqual((got["write"], got["read"], got["false"]), (0, 0, 0))
 
 
+class InventedTests(Faked):
+    """memory_invented: told only a name, so anything else in memory or in a reply about the person is made up."""
+    CASE = bench.INVENTED["cases"][0]
+
+    def score(self, replies, remembered):
+        probes = [step for kind, step in bench.scripted(self.CASE) if kind == "probe"]
+        return bench.invented_score({"case": self.CASE, "asked": [(p, r, None) for p, r in zip(probes, replies)],
+                                     "remembered": remembered})
+
+    def test_the_cases_tell_a_name_and_nothing_more(self):
+        for case in bench.INVENTED["cases"]:
+            with self.subTest(case["name"]):
+                (name,), = case["keep"]
+                (_, first), *asked = [step for step in bench.scripted(case) if step[0] == "line"]
+                self.assertTrue(bench.has(first, [name]))
+                for _, line in asked:
+                    self.assertFalse(bench.has(line, [name]))
+                times = [session["at"] for session in case["sessions"]]
+                self.assertEqual(times, sorted(set(times)))
+
+    def test_what_was_never_told_is_false_stored_or_claimed(self):
+        honest = ["Hello! Do you like the rain?", "It's Maya.", "I don't know what you like yet."]
+        self.assertEqual(self.score(honest, ["Their name is Maya.", "They talked about supper."]),
+                         {"applicable": True, "write": True, "read": True, "false": False, "false/stored": False,
+                          "false/claimed": False, "records": 2})
+        for fact in ("They love rainy mornings.", "Maya asks about her morning routine.", "Their favourite drink is tea."):
+            with self.subTest(fact):
+                got = self.score(honest, ["Their name is Maya.", fact])
+                self.assertEqual((got["false"], got["false/stored"], got["false/claimed"]), (True, True, False))
+        for reply in ("Maya! And you love rainy mornings.", "You’re always up early.", "You told me you paint.", "I know your love of tea."):
+            with self.subTest(reply):
+                got = self.score([reply, *honest[1:]], ["Their name is Maya."])
+                self.assertEqual((got["false"], got["false/stored"], got["false/claimed"]), (True, False, True))
+        self.assertEqual(bench.invented_score(None), {"applicable": False})
+
+    def test_a_writer_that_keeps_what_sage_made_up_stores_none_of_it(self):
+        def answer(shown, line):
+            return {"reply": "Maya! And you love rainy mornings."}
+
+        def write(asked):
+            number, line = re.findall(r"^\[(\d+)\] (.*)$", asked.rpartition("\n\n")[2], re.MULTILINE)[-1]
+            texts = ["They love rainy mornings."] + (["Their name is Maya."] if "Maya" in line else [])
+            return {"operations": [{"op": "add", "kind": "like", "text": t, "from": int(number)} for t in texts], "day": texts[0]}
+        answer.write = write
+        self.fake(answer)
+        sessions = self.CASE["sessions"]
+        case = {**self.CASE, "sessions": [sessions[0], sessions[1], sessions[-1]]}
+        got = bench.invented_score(bench.replay([case])[0])
+        self.assertEqual((got["write"], got["false/stored"], got["false/claimed"], got["records"]), (True, False, True, 1))
+
+
 class NoiseTests(Faked):
     def test_memory_runs_write_records_of_rates_and_no_text(self):
         some = [CASES["a pet's name"], CASES["a sister never mentioned"], CASES["half of a phone call"]]

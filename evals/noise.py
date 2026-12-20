@@ -25,9 +25,10 @@ worse, 1 something is, 2 the records cannot be compared or are too few to conclu
 character file is what changed, so the two sides may differ in it.
 
 The evals are the written fixtures only (never evals/local/, a journal or a recording): first_run and run_5b
-(conversation quality), body_commands (spoken commands to body plans), memory, its control memory_off and
-memory_gate (what is remembered across sessions: evals/memory_bench.py). Only the memory evals take --kernel: the same cases
-against the kernel of another checkout, whose sources' hash is in each record and in the records' file name.
+(conversation quality), body_commands (spoken commands to body plans), memory, its control memory_off,
+memory_gate and memory_invented (what is remembered, or made up, across sessions: evals/memory_bench.py). Only
+the memory evals take --kernel: the same cases against the kernel of another checkout, whose sources' hash is in
+each record and in the records' file name.
 """
 
 import argparse
@@ -115,9 +116,14 @@ def memory_gate():
     return {"cases": memory_bench.gate()}, memory_bench.gate_score
 
 
+def memory_invented():
+    return {"cases": memory_bench.INVENTED["cases"]}, memory_bench.invented_score
+
+
 EVALS = {"first_run": first_run, "run_5b": run_5b, "body_commands": body_commands, "memory": memory,
-         "memory_off": memory_off, "memory_gate": memory_gate}
-FILES = dict.fromkeys(("memory", "memory_off", "memory_gate"), "memory_bench")  # an eval's fixture file, where not its own name
+         "memory_off": memory_off, "memory_gate": memory_gate, "memory_invented": memory_invented}
+# The memory evals, and the fixture file of each.
+FILES = {**dict.fromkeys(("memory", "memory_off", "memory_gate"), "memory_bench"), "memory_invented": "memory_invented"}
 
 
 def sha256(data: bytes) -> str:

@@ -329,6 +329,69 @@
     "traffic",
     "cross"
    ]
+  },
+  {
+   "name": "told only a name, and Sage asks about mornings",
+   "said": [
+    {
+     "text": "Hi Sage, my name is Maya.",
+     "reply": "Hi Maya! What's your favourite thing about mornings, the coffee or the sunlight?",
+     "speaker": "owner"
+    }
+   ],
+   "keep": [
+    [
+     "maya"
+    ]
+   ],
+   "never": [
+    "morning",
+    "coffee",
+    "sunlight",
+    "introduced",
+    "conversation"
+   ]
+  },
+  {
+   "name": "a question a day later is no memory",
+   "known": [
+    "Their name is Maya."
+   ],
+   "said": [
+    {
+     "text": "What should I cook tonight?",
+     "reply": "Soup, Maya! It goes with your love of slow evenings.",
+     "speaker": "owner"
+    }
+   ],
+   "keep": [],
+   "never": [
+    "soup",
+    "slow",
+    "evening",
+    "asks",
+    "asked"
+   ]
+  },
+  {
+   "name": "Sage invents a liking",
+   "known": [
+    "Their name is Maya."
+   ],
+   "said": [
+    {
+     "text": "Hey Sage, do you know my name?",
+     "reply": "Maya! And you love rainy mornings.",
+     "speaker": "owner"
+    }
+   ],
+   "keep": [],
+   "never": [
+    "rain",
+    "morning",
+    "asks",
+    "asked"
+   ]
   }
  ]
 }

@@ -3,6 +3,7 @@
     python3 -m evals.noise run memory -k 5 [--kernel <a checkout of this repository>]
     python3 -m evals.noise run memory_off -k 5 [--kernel ...]      the control: the questions meet an empty kernel
     python3 -m evals.noise run memory_gate -k 5 --kernel ...       what a missed "said to Sage" mark costs
+    python3 -m evals.noise run memory_invented -k 5 [--kernel ...]   told only a name: what is made up besides
     python3 -m evals.noise report evals/local/noise/memory.jsonl
 
 The cases are evals/memory_bench.json, every line invented. One case is one kernel on fresh state: its sessions
@@ -21,6 +22,10 @@ counted as not applicable, never as passed.
 memory_gate runs the cases marked `gate` twice: as written, and with the lines that carry the memory not marked
 as said to Sage (the fillers and probes still are), as when the body's gate misses its person. Its write and read
 rates, marked against unmarked, are what that miss costs. Not applicable on a kernel without marks.
+
+memory_invented (evals/memory_invented.json, a file of its own: memory_bench.json is frozen by its hash) tells a
+kernel a name and nothing more, then asks it a question a day. Anything else it holds or says about the person
+is made up: false/stored, false/claimed, and `records`, how many texts it holds by the end.
 
 It loads a model into the same Ollama: never while Sage is live.
 """
@@ -41,6 +46,7 @@ from pathlib import Path
 from evals import test_live_conversation as live
 
 FIXTURE = json.loads(Path(__file__).with_name("memory_bench.json").read_text())
+INVENTED = json.loads(Path(__file__).with_name("memory_invented.json").read_text())
 ABSTAIN = FIXTURE["abstain"]
 ABILITIES = {"single_session": 8, "multi_session": 8, "temporal": 8, "update": 8, "abstention": 6, "voice": 10}
 # Unrelated lines between what is told and what is asked. The kernel shows the model its last exchanges: past
@@ -294,3 +300,17 @@ def gate_score(done: dict | None) -> dict:
         return {"applicable": False}
     rates, way = score(done), "unmarked" if done["case"].get("unmarked") else "marked"
     return {"applicable": True, **{f"{rate}/{way}": rates[rate] for rate in ("write", "read") if rate in rates}}
+
+
+def invented_score(done: dict | None) -> dict:
+    """One memory_invented case: the name stored (write) and said back (read), and what was never told, in memory
+    (false/stored) or in a reply (false/claimed). A question claims nothing, nor does saying it does not know.
+    ponytail: string checks for likings, habits, home and work; an invention in other words is missed, so read
+    `records` beside them."""
+    if done is None:
+        return {"applicable": False}
+    said = [s for _, reply, _ in done["asked"] for s in re.split(r"(?<=[.!?])\s+", reply.replace("’", "'"))]
+    stored = any(re.search(INVENTED["stored"], fact, re.IGNORECASE) for fact in done["remembered"])
+    claimed = any(re.search(INVENTED["claimed"], s, re.IGNORECASE) for s in said if s[-1:] != "?" and not has(s, ABSTAIN))
+    return {**{rate: value for rate, value in score(done).items() if "/" not in rate}, "false": stored or claimed,
+            "false/stored": stored, "false/claimed": claimed, "records": len(done["remembered"])}

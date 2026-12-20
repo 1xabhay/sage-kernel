@@ -444,6 +444,118 @@ class TheWriter(Home):
         self.assertEqual((len(state.facts), forgotten(rows)), (policy.MAX_RECORDS, [("kernel", {"id": 1, "why": "full"})]))
 
 
+class OnlyWhatThePersonSaid(unittest.TestCase):
+    """The writer took Sage's words, and its own, for the person's (real runs, qwen3:4b-instruct, 2026-12-20), so
+    the kernel checks each record by its words: none that only Sage said, and at least one that the person did."""
+
+    MAYA = record(1, "Their name is Maya.")
+
+    def write(self, said, reply, text, known=(), kind="like", day="", **op):
+        """(what is remembered, why each refusal) after one line, its reply, and one operation on it."""
+        op = {"op": "add", "kind": kind, "text": text, "from": 5, **op}
+        output = json.dumps({"operations": [op] if text else [], "day": day})
+        state, rows = policy.written(Companion(facts=tuple(known), due=1), 9, [(5, "owner", said, reply)], output, 2.0)
+        return [r["text"] for r in state.facts], [refusal["why"] for refusal in rows[-1].body["refused"]]
+
+    def kept(self, said, reply, text, known=(), **op):
+        texts, why = self.write(said, reply, text, known, **op)
+        self.assertEqual((why, text in texts), ([], True), text)
+
+    def refused(self, said, reply, text, known=(), why="", **op):
+        texts, whys = self.write(said, reply, text, known, **op)
+        self.assertEqual((len(whys), texts), (1, [r["text"] for r in known]), text)
+        self.assertIn(why, whys[0])
+
+    def test_what_only_sage_said_is_no_memory_of_the_person(self):
+        asks = "Hi Maya! What's your favourite thing about mornings, the coffee or the sunlight?"
+        for text in ("Maya is a new person in the conversation who introduced herself and likes coffee in the morning.",
+                     "Maya likes coffee in the morning.", "Maya enjoys sunlight."):
+            for kind in ("like", "person", "thread"):
+                with self.subTest(text=text, kind=kind):
+                    self.refused("Hi Sage, my name is Maya.", asks, text, kind=kind)
+        self.refused("Hey sage, do you know my name?", "Not yet! And you love rainy mornings.", "They love rainy mornings.",
+                     why="only Sage said")
+        self.kept("Hi Sage, my name is Maya.", asks, "Their name is Maya.", kind="person")
+
+    def test_what_nobody_said_is_no_memory_and_a_known_name_is_no_evidence(self):
+        for text in ("They love rainy mornings.", "Maya loves rainy mornings.", "Maya likes Sage.", "They want to know."):
+            with self.subTest(text):
+                self.refused("Hey Sage, it's Maya, do you know my name?", "I do!", text, (self.MAYA,), why="nothing the person said")
+
+    def test_a_note_about_the_conversation_is_no_memory(self):
+        for text in ("Maya introduced herself and asked if Sage knows her name.", "Maya asks about her morning routine.",
+                     "Maya is a new person in the conversation.", "They wanted to know what their name is.",
+                     "Maya said hello to Sage in the morning."):
+            with self.subTest(text):
+                self.refused("Good morning, I am Maya. What is my name, and my routine?", "Maya!", text, why="about the conversation")
+
+    def test_an_update_may_keep_its_record_s_words_and_add_none_of_sage_s(self):
+        old = record(1, "Their sister visits on Friday.", kind="thread")
+        said, reply = "It's Saturday, not Friday.", "Saturday, got it. Bake her a cake!"
+        texts, why = self.write(said, reply, "Their sister visits on Saturday.", [old], op="update", id=1)
+        self.assertEqual((texts, why), (["Their sister visits on Saturday."], []))
+        self.refused(said, reply, "Their sister visits on Saturday for cake.", [old], op="update", id=1, why="only Sage said")
+        self.refused("Good night.", reply, "Their sister visits on Friday.", [old], op="update", id=1, why="nothing the person said")
+
+    def test_a_remembered_name_may_be_used_though_only_sage_said_it_now(self):
+        self.kept("I started the cello.", "How lovely, Maya!", "Maya started the cello.", [self.MAYA], kind="person")
+
+    def test_a_promise_is_sage_s_own_words(self):
+        self.kept("I keep forgetting things.", "I'll remind you to call the dentist.", "Remind them to call the dentist.", kind="promise")
+
+    def test_the_day_line_is_read_back_as_a_memory_so_it_is_held_to_the_same(self):
+        said, reply = "Can you help me with my soup?", "Sure! You love rainy mornings."
+        self.assertEqual(self.write(said, reply, "", day="They talked about soup."), (["They talked about soup."], []))
+        for day in ("They love rainy mornings.", "They talked about soup and rainy mornings.", "They talked about trains."):
+            with self.subTest(day):
+                texts, why = self.write(said, reply, "", day=day)
+                self.assertEqual((texts, len(why)), ([], 1))
+
+    def test_the_same_words_again_are_already_known(self):
+        known = [record(1, "They love rainy mornings.", kind="like")]
+        self.refused("I love a rainy morning.", "", "Loves the rainy morning.", known, why="already known")
+        self.kept("I don't love rainy mornings.", "", "They do not love rainy mornings.", known)  # the opposite is news
+
+    def test_words_any_record_is_phrased_in_are_not_sage_s(self):
+        self.kept("Oolong is my favourite tea.", "I like that too! Would you want some today?", "They like oolong tea.")
+        self.kept("I'm a nurse.", "You work so hard!", "They work as a nurse.", kind="person")
+
+    def test_true_memories_this_loses(self):
+        """Accepted (2026-12-20): a memory lost is better than one made up. Said once more in the person's own words, it is kept."""
+        for said, reply, text in (
+                ("Yes.", "Do you like coffee?", "They like coffee."),  # an answer that leans on Sage's question
+                ("Yes, every day.", "Do you play the cello?", "They play the cello every day."),
+                ("I can't eat nuts.", "So you're allergic, noted.", "They are allergic to nuts."),  # Sage's word for it
+                ("Peanuts make me ill.", "Oh no.", "Has a food allergy."),  # said in no word of theirs
+                ("My daughter always asks about dinosaurs.", "Ha!", "Their daughter always asks about dinosaurs."),
+                ("I introduced myself to the neighbours.", "Nice.", "They introduced themselves to the neighbours.")):
+            with self.subTest(text):
+                self.refused(said, reply, text)
+        self.kept("I can't eat nuts.", "Noted.", "They are allergic to nuts.")  # the writer's own word for it stands
+
+    def test_untrue_memories_this_still_lets_in(self):
+        """Known limits: the check reads words, not meaning. A change that closes one turns this red: move it up."""
+        self.kept("My name is Maya.", "Hi!", "Maya loves rainy mornings.")  # a guess beside a name told just now
+        self.kept("Do you like coffee?", "I do.", "They like coffee.")  # the person's word, in a question
+
+    def test_every_memory_the_evals_expect_passes(self):
+        """What memory.json and memory_bench.json must keep, as the person said it, beside a chatty reply."""
+        from evals import memory as scored
+        from evals import memory_bench as bench
+        chat = "Good morning! I like that, and I would love to know more. What will you do today?"
+        for case in json.loads(scored.SCRIPTED.read_text())["cases"]:
+            for group in case["keep"]:
+                with self.subTest(case=case["name"], keep=group):
+                    said = next(line for line in case["said"] if bench.has(line["text"], group[:1]))
+                    self.kept(said["text"], f"{said['reply']} {chat}", said["text"], kind="person")
+        for case in bench.FIXTURE["cases"]:
+            told = [bench.text(line) for session in case["sessions"] for line in session.get("lines", ())]
+            for group in case.get("keep", ()):
+                with self.subTest(case=case["name"], keep=group):
+                    said = next(line for line in reversed(told) if all(bench.has(line, [word]) for word in group))
+                    self.kept(said, chat, said, kind="person")
+
+
 class Recall(unittest.TestCase):
     def test_the_block_never_passes_its_budget_however_much_is_remembered(self):
         facts = tuple(record(n, f"Fact number {n} " + "about the allotment " * 5, kind=("person", "like", "thread")[n % 3],

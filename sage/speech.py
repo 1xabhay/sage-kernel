@@ -13,6 +13,8 @@ from sage import character
 START = re.compile(r'\s*\{\s*"reply"\s*:\s*"')
 ESCAPES = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
 STAGE = re.compile(r"\*[^*]*\*")
+# A name or number starred inside a sentence is stressed, not acted: "You're *Maya*." was said as "You're ."
+STRESSED = re.compile(r"(?<=[\w,] )\*+([A-Z0-9][^*]*)\*+")
 # The kernel's own notes to the model, should it ever copy one: never spoken. The character file lists a phrase of each.
 ANNOTATION = re.compile(r"[(\[][^()\[\]]*\b(" + "|".join(map(re.escape, character.CHARACTER["never_said"])) + r")\b"
                         r"[^()\[\]]*[)\]]", re.IGNORECASE)
@@ -123,7 +125,7 @@ def speakable(text: str, labels, closed: bool, tools=()) -> str:
         opened = max(text.rfind("("), text.rfind("["))
         if opened >= 0 and not re.search(r"[)\]]", text[opened:]):
             text = text[:opened]
-    text = ANNOTATION.sub(" ", STAGE.sub(" ", "".join(char for char in text if not _emoji(char))))
+    text = ANNOTATION.sub(" ", STAGE.sub(" ", STRESSED.sub(r"\1", "".join(char for char in text if not _emoji(char)))))
     text = _unspoken(text, closed)
     if tools:
         names = "|".join(map(re.escape, tools))

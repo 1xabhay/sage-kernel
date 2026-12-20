@@ -5,7 +5,6 @@ a row whose status is `not-built` or `bug` is a strict expected failure. Every s
 
 import itertools
 import json
-import re
 import tempfile
 import time
 import unittest

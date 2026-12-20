@@ -8,7 +8,6 @@ Standard library only. The answer is the model's raw JSON; the kernel decodes an
 import http.client
 import json
 import queue
-import socket
 import sys
 import threading
 import time
@@ -106,63 +105,6 @@ def provider(url: str, model: str, num_predict: int | None = None):
         done.timing = timing(final)
         return done
     return decide
-
-
-# The memory writer: always this machine's model (owner, 2026-11-21: memory is written locally), with the
-# talking model's own sampling and context size: another num_ctx would reload the model under the conversation.
-# ponytail: 500 tokens for five picks, far more than they need, unmeasured; `python3 evals/memory.py writer` counts
-# answers cut short.
-WRITER_PREDICT = 500
-
-
-def writer(url: str, model: str):
-    """A `write(prompt, heard) -> answer` for the kernel's memory writer, on the Ollama at `url`, never streamed
-    to anyone. OSError for a call that did not end with the model's own done chunk: the kernel keeps the
-    conversation and asks again later, where half an answer would have been its last word. `write.hang_up()`, from any thread, ends a call in flight at once, even one still waiting for
-    its first piece: the model server stops when its client is gone, so a turn never queues behind the writer.
-    (`provider` cannot: urllib keeps its socket to itself.)"""
-    if not model or _bad(url):
-        raise ValueError("The memory writer needs SAGE_MODEL_URL and a model name (SAGE_WRITER_MODEL, or SAGE_MODEL)")
-    parsed, calls = urlparse(url), []
-    options = {**OPTIONS, **next((o for family, o in FAMILY.items() if model.startswith(family)), {}),
-               "num_predict": WRITER_PREDICT}
-
-    def write(prompt: CompiledPrompt, heard) -> str:
-        secure = parsed.scheme == "https"
-        call = (http.client.HTTPSConnection if secure else http.client.HTTPConnection)(
-            parsed.hostname, parsed.port, timeout=TIMEOUT_S)
-        call.connect()
-        # The socket, not the connection: http.client lets go of its own once a response has no length.
-        calls.append(sock := call.sock)
-        try:
-            call.request("POST", "/api/chat", json.dumps({
-                "model": model, "messages": prompt.messages(), "format": prompt.format, "stream": True, "think": False,
-                "keep_alive": KEEP_ALIVE, "options": options}), {"Content-Type": "application/json"})
-            response = call.getresponse()
-            if response.status != 200:
-                raise OSError(f"Ollama: HTTP {response.status}")
-            answer = []
-            for piece, _ in _chunks(response):  # cut, malformed or over before its done chunk: OSError, no answer
-                if piece:
-                    answer.append(piece)
-                    if sum(map(len, answer)) > MAX_ANSWER:
-                        raise OSError("The writer's answer is too long")
-                    heard(piece)
-            return "".join(answer)
-        except http.client.HTTPException as error:  # hung up mid-answer, or a server that is not Ollama
-            raise OSError(f"Ollama: {type(error).__name__}") from None
-        finally:
-            calls.remove(sock)
-            call.close()
-
-    def hang_up() -> None:
-        for sock in calls.copy():  # the calling thread removes its own
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass  # already gone
-    write.hang_up = hang_up
-    return write
 
 
 # The hosted brain ---------------------------------------------------------------------------

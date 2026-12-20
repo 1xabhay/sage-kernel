@@ -40,7 +40,7 @@ What the kernel assumes, and what a report against it looks like:
 - **Local models.** The kernel talks to Ollama at `SAGE_MODEL_URL`; nothing
   is sent to a cloud service by default.
 - **Memory.** Written only from lines a device marked as said to Sage, never
-  a guest's, by a local model, whatever `SAGE_HOSTED` is. The owner reads and
+  a guest's, and by the kernel itself: no model writes or chooses any of it. The owner reads and
   deletes it with `python -m sage memory` (docs/PROTOCOL.md §3, Memory). The
   journal still holds every line the kernel was sent.
 - **A hosted model, only if switched on.** With `SAGE_HOSTED=anthropic` and a

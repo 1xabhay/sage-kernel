@@ -11,39 +11,40 @@ and every protocol change is listed under **Protocol**.
 
 ### Changed
 
-- Memory is written after the conversation, not by the model mid-turn (owner, 2026-11-21: only what
+- Memory is kept after the conversation, not by the model mid-turn (owner, 2026-11-21: only what
   is said to Sage; a guest for one conversation; overheard speech never). `remember` and `forget`
   are gone from the answer's schema, the prompt and the examples. A conversation ends 5 minutes
   after the last line said to Sage (`SAGE_SESSION_IDLE_S`) or at 40 such lines; its context is then
-  emptied, where it used to run on for hundreds of lines. Between conversations a local model
-  (`SAGE_WRITER_MODEL`, default the talking one; `off` for none) reads only the lines said to Sage,
-  not by a guest and clearly heard, and proposes at most 5 changes; the
-  kernel refuses any that cites no such line. The call is dropped the moment a turn starts.
+  emptied, where it used to run on for hundreds of lines.
+- No model writes memory (real runs, 2026-12-20: told only a name, the model stored "likes coffee in the morning",
+  which Sage had asked about; asked to pick lines, it left out "My name is Maya."). The kernel keeps the person's
+  statements word for word, so nothing can be made up: not a question, an order or a greeting. Small talk is kept
+  too. No promise of Sage's and no line about the day is kept any more. Those an earlier kernel stored load and are
+  used as before; any that were made up stay until the owner forgets them (`python -m sage memory list`).
+- The prompt starts from the name and what was said today or in the two days before, newest first, with when:
+  `They said last night: "I have to buy lemons."`. A "tomorrow" said last night is told as today. Older lines are
+  shown only when the newest line matches them, whole, with what was said right after and what may correct them.
+- "Do you know my name?" is answered by the kernel: with the name, or that it does not know it yet, and it asks
+  ("You're Alex, right?" to someone who never said, 2026-12-20). Also read as a name now: "Call me …", "I'm called …",
+  "Hi, I'm Maya", and "No, it is Sorrel." after one. A name told in these ways never leaves in a web search, in
+  lower case too; a word close behind it may go from the search with it.
+- A name the model stars for stress is said: "You're *Maya*." came out as "You're .".
+- A line not said to Sage, such as the TV's, is told as overheard on a turn that is, and no longer as the person's own.
+- "What do you remember?" speaks to the person: "You said:", "Someone said:", or "I noted:" for a record in older
+  words, where it said "Their name is …".
+- Character keys added: `prompt.memory_no_name`, `memory_name`, `recall_quote`, `recall_tomorrow`, `last_night`,
+  `lines.name_unknown`, `remembers_said`, `remembers_other`, `remembers_note`, `templates.name_known`, `patterns.my_name`,
+  `name_fixed`, `name_given`, `meets`, `asks_name`, `openers`, `tells`, `nothing_told`, `tomorrow`, `timely`, `words.akin`;
+  `patterns.names`, `about_self`, `words.stopwords` and `proactive.greet` changed. A custom character file needs them.
 - `facts` in the checkpoint are records `{id, who, kind, text, at, from}`. A checkpoint of an earlier
   kernel loads with every fact kept (`who` owner: only the person's own lines were remembered then;
-  `kind` person). At most 200, was 20.
-- The system prompt ends with at most 600 characters of memory (who they are, what is
-  open), records from an unknown voice apart and never greeted by name from; up to 2 records it has
-  no room for ride on the newest line when they match it. A `day` or `thread` record older than 14
-  days is left out of every prompt and read-back at once, and dropped at the next writer commit. The greeting may ask after one open thing, never more.
+  `kind` person). At most 5,000, was 20.
+- The system prompt ends with at most 600 characters of memory, records from an unknown voice apart and
+  never greeted by name from. The greeting may ask after one thing told lately, never more.
 - "Forget about …" and "what do you remember?", said to Sage, are answered by the kernel with no
-  model call. A forget also keeps everything said so far in that conversation from the writer. A
+  model call. A forget also keeps everything said so far in that conversation from being remembered. A
   forget from a guest, an unclear line or a line not said to Sage changes nothing, and the kernel
   says that nothing was forgotten and why; the model is not asked.
-- Memory is kept in the person's own words (real runs, 2026-12-20: told only a name, the writer stored "likes
-  coffee in the morning", which Sage had asked about). The writer no longer writes any text: it picks a line
-  and its kind, and the kernel stores the line as it was said, up to 120 characters, or for a promise Sage's
-  own reply. It can still pick a poor line, such as a question; it cannot make a fact up. The prompt shows a
-  record as `They said 3 days ago: "I like oolong tea."` (`You said …` for a promise), so "I" is never Sage.
-  The line about the day is gone: the model wrote it too. "What do you remember?" now speaks to the person:
-  "You said:", "I said:", "Someone said:", or "I noted:" for a record in older words, where it said "Their name
-  is …". Records gain `quote`; those already stored load and are used as before, and any that were made up
-  stay until the owner forgets them (`python -m sage memory list`). "Call me …" and "I'm called …" now count
-  as a name, first in the block. A name told that way never leaves in a web search, in lower case
-  too; a word close behind it may go from the search with it. Lost: an answer that leans on Sage's question ("Yes."), and what an `update`
-  by a line that says too little alone ("No, Saturday.") was about. Character keys added: `prompt.recall_quotes`,
-  `lines.remembers_said`, `remembers_promise`, `remembers_other`, `remembers_note`. A
-  custom character file needs the new keys, and the new `prompt.writer`.
 - The example "I love rainy mornings." is gone from the prompt, spoken and typed: the model took it for the
   person's own liking (8 of 20 replies, v0.4.0). In its place a question, with the same answer about the rain.
 - Memory is the owner's to read (owner, 2026-11-23). The prompt of a line marked `Sage-Speaker: guest`
@@ -55,34 +56,27 @@ and every protocol change is listed under **Protocol**.
   not a line of the person's own. With no speaker marks nothing changes. Exchanges in the checkpoint gain `guest`.
 - A guest's prompt holds notes only when the kernel looked them up for a guest's line, and of the body's
   own acts only what it saw; the rest is there again on the owner's next turn. The checkpoint gains `notes_guest`.
-- A memory writer stream that is cut, malformed or ends before its `done` chunk is a failed write: the
-  conversation stays unread and is asked for again, where half an answer used to be taken as the whole and
-  the conversation passed over for good. Failed writes in a row wait 1 minute, then double, to at most an
-  hour (was every minute). Hanging up for a turn also ends a call whose response had no length.
-- The person's name is first in the memory block, then the rest of who they are, then likes. A record
+- A record
   from an unknown voice that rides on the newest line sits under the never-greet-by-name note.
-- A record the kernel drops for its age or for room leaves a `forget` row (`why`: `old`, `full`).
+- A record the kernel drops for room leaves a `forget` row (`why`: `full`).
 - What is said in a long conversation stays in reach after it leaves the 5 to 8 exchange window (memory
   benchmark, 2026-12: asked nine lines later, 0 of 8 answered). A line that leaves the window is kept as it
-  was said, if the writer could be shown it (said to Sage, clearly heard, not a guest's), and up to 2 that
-  match the newest line ride on that line, quoted, never on a guest's turn. No model call is added: the
-  writer still runs once, after the conversation. The lines go when the conversation ends or with a forget;
+  was said, if it may be remembered (said to Sage, clearly heard, not a guest's), and up to 2 that
+  match the newest line ride on that line, quoted, never on a guest's turn. No model call is added. The lines go when the conversation ends or with a forget;
   the newest 40 are kept. The checkpoint gains `earlier`, and its exchanges `who`. Character key added:
   `prompt.earlier`.
 - How long ago something was said is worked out by the kernel, not the model (memory benchmark, 2026-12: time
   questions answered right 44% of the time with the memory stored 94%). Each record in the memory block and on
   the newest line ends with `(said today)`, `yesterday`, `N days ago` (2 to 6), `a week ago` (7 to 13),
   `N weeks ago` (14 to 59 days), `N months ago` (60 to 364) or `over a year ago`: whole calendar days in
-  `SAGE_TZ`, so two minutes across midnight is yesterday. A record's `at` is now when its cited line was heard,
-  where it was when the writer ran, which could be the next day. Records that ride on the newest line are
-  listed newest first. The block keeps its 600 characters: with the phrases the oldest open thread is the
-  first left out. It changes at midnight, one re-read of the history a day. Character keys added:
+  `SAGE_TZ`, so two minutes across midnight is yesterday. A record's `at` is when its line was heard.
+  The block keeps its 600 characters, and changes when the day does. Character keys added:
   `calendar.ago` (seven texts), `templates.said`.
 - A hosted answer that ends with no text is answered by the local model. A local stream that is cut,
   malformed or ends before its `done` chunk fails the turn as an `OSError`, never as half an answer.
 - Character keys added: `prompt.memory_withheld`, `lines.remembers_guest`, `patterns.names`.
-- Character keys added: `prompt.memory_none`, `memory_unplaced`, `recalled`, `recall_kinds`, `writer`,
-  `writer_known`, `writer_said`, `writer_answered`, `lines.forgot_none`, `kept_aside`, `kept_guest`,
+- Character keys added: `prompt.memory_none`, `memory_unplaced`, `recalled`, `recall_kinds`,
+  `lines.forgot_none`, `kept_aside`, `kept_guest`,
   `kept_unclear`, `remembers_none`,
   `templates.forgot`, `remembers_more`, `patterns.forgets`, `asks_memory`, `words.forget_that`;
   `prompt.memory` and `proactive.greet` reworded. A custom character file needs the new keys.
@@ -128,8 +122,8 @@ and every protocol change is listed under **Protocol**.
   beside `Sage-Addressed: 1`; both marks are journaled on the line's row. A line with no
   `Sage-Addressed` mark that was not typed is never part of a conversation or of memory.
   `sage_device` sends the speaker when told one, and the Reachy voice sends the voiceprint's verdict.
-- `evals/memory.py`: `sessions <journal>` counts conversations under the rule and the writer's share
-  of lines (no model); `writer --model <name>` scores the writer on scripted conversations.
+- `evals/memory.py`: `sessions <journal>` counts conversations under the rule and the share of
+  lines remembered (no model).
 - A hosted model for addressed turns, off by default. `SAGE_HOSTED=anthropic` with `ANTHROPIC_API_KEY`
   sends the prompt of a line its device marked as addressed to `SAGE_HOSTED_MODEL` (default
   `claude-haiku-5-5`); every other line stays on the local model. No first piece within

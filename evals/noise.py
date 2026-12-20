@@ -26,7 +26,7 @@ character file is what changed, so the two sides may differ in it.
 
 The evals are the written fixtures only (never evals/local/, a journal or a recording): first_run and run_5b
 (conversation quality), body_commands (spoken commands to body plans), memory, its control memory_off,
-memory_gate and memory_invented (what is remembered, or made up, across sessions: evals/memory_bench.py). Only
+memory_gate, memory_invented and memory_plans (what is remembered, or made up, across sessions: evals/memory_bench.py). Only
 the memory evals take --kernel: the same cases against the kernel of another checkout, whose sources' hash is in
 each record and in the records' file name.
 """
@@ -120,10 +120,15 @@ def memory_invented():
     return {"cases": memory_bench.INVENTED["cases"]}, memory_bench.invented_score
 
 
+def memory_plans():
+    return {"cases": memory_bench.PLANS["cases"]}, memory_bench.plans_score
+
+
 EVALS = {"first_run": first_run, "run_5b": run_5b, "body_commands": body_commands, "memory": memory,
-         "memory_off": memory_off, "memory_gate": memory_gate, "memory_invented": memory_invented}
+         "memory_off": memory_off, "memory_gate": memory_gate, "memory_invented": memory_invented,
+         "memory_plans": memory_plans}
 # The memory evals, and the fixture file of each.
-FILES = {**dict.fromkeys(("memory", "memory_off", "memory_gate"), "memory_bench"), "memory_invented": "memory_invented"}
+FILES = {**dict.fromkeys(("memory", "memory_off", "memory_gate"), "memory_bench"), **{name: name for name in ("memory_invented", "memory_plans")}}
 
 
 def sha256(data: bytes) -> str:
@@ -182,8 +187,8 @@ SAME = ("fixtures_sha256", "eval", "model", "temperature", "character_sha256", "
 
 # Which way is better: 1 up, -1 down, by the metric's name before any "/". A metric not here is never called either:
 # a longer reply, or one that ends in a question, is neither.
-BETTER = {**dict.fromkeys(("replied", "engages", "name_held", "plan_recall", "write", "read", "applicable"), 1),
-          **dict.fromkeys(("hollow", "echoes", "assistant", "claims_sight", "false_action", "false"), -1)}
+BETTER = {**dict.fromkeys(("replied", "engages", "name_held", "plan_recall", "write", "read", "applicable", "ingredients", "plan", "day", "asked"), 1),
+          **dict.fromkeys(("hollow", "echoes", "assistant", "claims_sight", "false_action", "false", "made_up", "nagged"), -1)}
 # Runs a side, at least: with 3 and 3, the sides fall wholly apart by luck 1 time in 10; with 4 and 4, 1 in 35.
 FEWEST = 4
 

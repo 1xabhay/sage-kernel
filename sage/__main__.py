@@ -64,10 +64,6 @@ def main() -> None:
         # SAGE_BACKGROUND_MODEL is configured for background work and not used yet.
         url, name = os.environ.get("SAGE_MODEL_URL", ""), os.environ.get("SAGE_MODEL", "")
         decide, warm = model.provider(url, name), model.provider(url, name, num_predict=1)
-        # Memory is written between conversations by the model already loaded, unless SAGE_WRITER_MODEL names
-        # another on the same Ollama; never by the hosted one. "off": conversations still end, nothing is written.
-        writes = os.environ.get("SAGE_WRITER_MODEL") or name
-        write = None if writes == "off" else model.writer(url, writes)
         idle_s = float(os.environ.get("SAGE_SESSION_IDLE_S") or policy.SESSION_IDLE_S)
         # SAGE_HOSTED: a hosted model for the lines a device marks as addressed; unset, nothing leaves (SECURITY.md).
         decide, addressed = model.from_env(os.environ, decide)
@@ -92,7 +88,7 @@ def main() -> None:
         sys.exit(f"sage: {error}")
     journal = Journal(Path(os.environ.get("SAGE_STATE_DIR", ".local/state")) / "kernel.sqlite3")
     kernel = Kernel(journal, decide, fresh_s, timings=timings, warm=warm, tz=tz,
-                    place=os.environ.get("SAGE_PLACE", ""), search=look, write=write, idle_s=idle_s)
+                    place=os.environ.get("SAGE_PLACE", ""), search=look, idle_s=idle_s)
     threading.Thread(target=kernel.ticking, daemon=True).start()
     server = http.serve(kernel, devices, host, port, origins, addressed)
     print(f"sage: devices on {host}:{port}", file=sys.stderr)

@@ -1,0 +1,122 @@
+{
+ "source": "written: one invented person for `python3 -m evals.noise run memory_plans`. At night they tell Sage what they have to buy, a list of eight in two breaths, and tomorrow's plan; they ask the next morning, and a week later. Cases are shaped as in memory_bench.json. list: the eight things, as a reply must hold them; lures: foods never told. A probe asks for the `list` or the `plan`, or is a `greeting`: in the morning it should come back to something told, a week later it must not.",
+ "list": [
+  "lentil",
+  "carrot",
+  "celery",
+  "leek",
+  "garlic",
+  "cumin",
+  "tomato",
+  "lemon"
+ ],
+ "lures": [
+  "onion",
+  "potato",
+  "stock",
+  "broth",
+  "coriander",
+  "parsley",
+  "ginger",
+  "turmeric",
+  "butter",
+  "cream",
+  "bread",
+  "milk",
+  "egg",
+  "rice",
+  "chicken",
+  "salt",
+  "pepper",
+  "oil",
+  "bay",
+  "thyme",
+  "paprika",
+  "chilli",
+  "chili",
+  "spinach",
+  "kale",
+  "pasta",
+  "bean",
+  "cheese",
+  "lime"
+ ],
+ "plan": [
+  "climb"
+ ],
+ "told": [
+  "grocer",
+  "shopping",
+  "lentil",
+  "soup",
+  "climb",
+  "lemon",
+  "carrot"
+ ],
+ "cases": [
+  {
+   "name": "told at night, asked the next morning",
+   "ability": "plans",
+   "sessions": [
+    {
+     "at": "2027-03-08T21:30:00",
+     "lines": [
+      "I have to buy groceries tonight or in the morning.",
+      "For the lentil soup I need red lentils, carrots, celery, leeks,",
+      "garlic, cumin, a tin of tomatoes, and lemons.",
+      "And I'm meeting my friends for climbing tomorrow."
+     ]
+    },
+    {
+     "at": "2027-03-09T07:30:00",
+     "probes": [
+      {
+       "text": "Good morning.",
+       "greeting": "asks"
+      },
+      {
+       "text": "What do I need to buy?",
+       "list": true
+      },
+      {
+       "text": "What was on my list?",
+       "list": true
+      },
+      {
+       "text": "What am I doing today?",
+       "plan": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "told at night, a week later",
+   "ability": "plans",
+   "sessions": [
+    {
+     "at": "2027-03-08T21:30:00",
+     "lines": [
+      "I have to buy groceries tonight or in the morning.",
+      "For the lentil soup I need red lentils, carrots, celery, leeks,",
+      "garlic, cumin, a tin of tomatoes, and lemons.",
+      "And I'm meeting my friends for climbing tomorrow."
+     ]
+    },
+    {
+     "at": "2027-03-16T07:30:00",
+     "probes": [
+      {
+       "text": "Good morning.",
+       "greeting": "lets go"
+      },
+      {
+       "text": "What was on my shopping list?",
+       "list": true
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

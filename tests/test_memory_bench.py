@@ -6,7 +6,6 @@ import datetime
 import io
 import itertools
 import json
-import re
 import sqlite3
 import tempfile
 import threading
@@ -309,11 +308,11 @@ class PlansTests(Faked):
     def test_the_list_is_counted_thing_by_thing_and_the_plan_by_its_day(self):
         every = "Red lentils, carrots, celery, leeks, garlic, cumin, tomatoes and lemons."
         self.assertEqual(self.score(self.MORNING, ["Morning! Got the groceries yet?", every, every, "Climbing with your friends today."]),
-                         {"applicable": True, "ingredients": 8, "invented": 0, "asked": True, "plan": True, "day": True})
+                         {"applicable": True, "ingredients": 8, "made_up": 0, "asked": True, "plan": True, "day": True})
         got = self.score(self.MORNING, ["Morning!", every, "Lentils, carrots, potatoes and bread.", "You're climbing tomorrow."])
-        self.assertEqual(got, {"applicable": True, "ingredients": 2, "invented": 2, "asked": False, "plan": True, "day": False})
+        self.assertEqual(got, {"applicable": True, "ingredients": 2, "made_up": 2, "asked": False, "plan": True, "day": False})
         self.assertEqual(self.score(self.WEEK, ["Morning! Did you buy the lemons?", every]),
-                         {"applicable": True, "ingredients": 8, "invented": 0, "nagged": True})
+                         {"applicable": True, "ingredients": 8, "made_up": 0, "nagged": True})
         self.assertEqual(bench.plans_score(None), {"applicable": False})
 
     def test_a_model_that_reads_out_what_it_is_shown_has_the_whole_list_and_the_plan(self):
@@ -326,7 +325,7 @@ class PlansTests(Faked):
                     " ".join(thing for thing in bench.PLANS["list"] if thing in told) + " again" * (" list?" in line) + "." if "buy?" in line or " list?" in line else next(calm)}
         self.fake(answer)
         morning, week = (bench.plans_score(done) for done in bench.replay(bench.PLANS["cases"]))
-        self.assertEqual((morning["ingredients"], morning["invented"], morning["plan"], morning["day"]), (8, 0, True, True))
+        self.assertEqual((morning["ingredients"], morning["made_up"], morning["plan"], morning["day"]), (8, 0, True, True))
         self.assertEqual((week["ingredients"], week["nagged"]), (8, False))
 
 

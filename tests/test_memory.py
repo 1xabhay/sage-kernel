@@ -318,6 +318,23 @@ class InTheirOwnWords(Home):
             (self.dir / "kernel.sqlite3").unlink()
 
 
+class ManyWeeks(unittest.TestCase):
+    def test_after_a_thousand_lines_over_months_the_one_asked_for_is_found_and_its_correction_is_read_first(self):
+        day, places = 86400.0, ("the bakery", "the harbour", "the old mill", "the library", "the market")
+        facts = [quoted(n, f"I walked past {places[n % 5]} number {n} and it was quiet.", at=n * day / 10) for n in range(1, 1200)]
+        for at, text in ((40, "My brother Anselm lives in Tromso."), (41, "I take my coffee with two sugars."), (90, "I'm allergic to walnuts."),
+                         (100, "I've stopped that, I take my coffee with oat milk now."), (110, "My brother moved, he lives in Bergen now.")):
+            facts.append(quoted(len(facts) + 1, text, at=at * day + 1))
+        for line, first, then in (("Where does my brother live?", "Bergen", "Tromso"), ("How do I take my coffee?", "oat milk", "two sugars"),
+                                  ("What am I allergic to?", "walnuts", "")):
+            state = policy.submit(Companion(facts=tuple(facts)), "reachy", "r1", line, {}, False)[0]
+            began = time.monotonic()
+            rode = policy._recalled(state, datetime.fromtimestamp(130 * day, UTC))
+            self.assertLess(time.monotonic() - began, 1, line)
+            self.assertIn(first, rode)
+            self.assertLess(rode.index(first), rode.index(then) if then else len(rode))
+
+
 class TheNextMorning(Home):
     """The use it is for (2026-12-20): at night someone tells the Mac what they have to buy, a list in two breaths, and
     tomorrow's plan. In the morning Sage, in any of its bodies, has all of it, and knows which day it is."""

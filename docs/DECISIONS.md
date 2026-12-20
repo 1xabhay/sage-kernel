@@ -29,8 +29,10 @@ than adding a new one; record the date when its status changes.
 | Offline line | "I can't reach my memory right now.", at most once a minute | Lead |
 | Model call | non-streaming, ≤ 256 output tokens, 30 s timeout | Lead (inherited) |
 | Context window | last 5 to 8 exchanges, cut back in blocks so the prompt cache holds | Lead (inherited); slice 6 adds memory tiers |
-| Within a conversation, past the window | a line that left the window rides on a newer line that matches it by its words (up to 2, the newest 40 kept, the writer's rules for which lines); no model call. Not chosen: the writer mid-conversation, which shares the one model with the reply, is dropped by every new line, and changes the system prompt the cache starts from | Lead (2026-12-13); the memory benchmark's `single_session` checks it |
-| What memory holds | the person's lines word for word, picked by the writer; it writes no text. Not chosen: the writer's own sentence checked against word lists (PR #115), which still passes a guess beside a true word | Lead (2026-12-20), not measured yet; `memory_invented` and `memory` decide it |
+| Within a conversation, past the window | a line that left the window rides on a newer line that matches it by its words (up to 2, the newest 40 kept, memory's rules for which lines); no model call. Not chosen: remembering mid-conversation, which changes the system prompt the cache starts from | Lead (2026-12-13); the memory benchmark's `single_session` checks it |
+| What memory holds | the person's statements word for word, kept by the kernel; no model in the path. Not chosen: the model's own sentence checked against word lists (PR #115), and the model picking lines (PR #120 at first): in real runs the 4B model left out "My name is Maya." | Lead (2026-12-20), not measured yet; `memory_invented`, `memory` and `memory_plans` decide it |
+| Where memory is kept | records in the checkpoint, the newest 5,000. Not chosen: reading the journal each time with a list of what was forgotten, which is one missed entry away from bringing a forgotten line back, and holds guests and the TV too | Lead (2026-12-20) |
+| What Sage brings up by itself | the name, and what was said today or in the two days before; older lines only when the newest line matches them | Lead (2026-12-20), a guess |
 | Mic deaf after speaking | 1.0 s (`REACHY_PET_TAIL_GATE`); barge-in off | Lead |
 | Robot address | a fixed LAN IP in `REACHY_MINI_HOST` | Lead; router reservation is an owner action |
 

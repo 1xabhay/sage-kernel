@@ -1,7 +1,7 @@
 #!/bin/sh
 # Sage's installer, for macOS on Apple Silicon. Read it first: it is short.
 # It installs the tools that are missing with Homebrew, clones the repository to ~/sage-kernel
-# (a clone that is there is fetched and kept), and runs `make install` there.
+# (a release's copy moves a clone that is there to its release), and runs `make install` there.
 # No sudo. It sends nothing anywhere: it only downloads, from Homebrew and GitHub.
 #   ROBOT=reachy-mini.local sh install.sh    # ROBOT: your Reachy Mini's host name, passed to make install
 set -eu
@@ -11,6 +11,20 @@ REF=${SAGE_REF:-main} # main here; the copy in a release names its own tag (make
 
 run() { echo "+ $*" && "$@"; }
 stop() { echo "install.sh: $*" >&2 && exit 1; }
+
+# Nothing is forced: what git does not keep elsewhere stops it, and files git ignores (.env, .backups) stay.
+move_to_release() {
+    changes=$(git -C "$DIR" status --porcelain --untracked-files=no)
+    [ -z "$changes" ] || stop "$DIR has local changes, so it was not updated. Commit or undo them, then run this again."
+    loose=$(git -C "$DIR" rev-list -1 HEAD --not --branches --tags --remotes)
+    [ -z "$loose" ] || stop "$DIR has commits that are on no branch, so it was not updated. Put them on a branch, then run this again."
+    run git -C "$DIR" fetch origin tag "$REF" || stop "$REF could not be fetched, so $DIR was not updated. See git's reason above."
+    # An older kernel cannot open the journal a newer one has written to.
+    [ "$(git -C "$DIR" rev-list -1 "refs/tags/$REF")" = "$(git -C "$DIR" rev-parse HEAD)" ] || ! git -C "$DIR" merge-base --is-ancestor "refs/tags/$REF" HEAD ||
+        stop "$DIR is newer than $REF, so it was left as it is. To install what is there: make -C $DIR install"
+    run git -C "$DIR" checkout --detach --no-overwrite-ignore "refs/tags/$REF" ||
+        stop "git could not switch to $REF, so $DIR was not updated. See git's reason above."
+}
 
 main() {
     [ "$(uname -s) $(uname -m)" = "Darwin arm64" ] || stop "Sage needs macOS on Apple Silicon."
@@ -31,9 +45,10 @@ main() {
         run git clone --branch "$REF" "$REPO" "$DIR"
     else
         case "$(git -C "$DIR" remote get-url origin 2> /dev/null || true)" in
-        *1xabhay/sage-kernel | *1xabhay/sage-kernel.git) run git -C "$DIR" fetch origin ;;
+        *1xabhay/sage-kernel | *1xabhay/sage-kernel.git) ;;
         *) stop "$DIR is there and is not a clone of $REPO. Move it away and run this again." ;;
         esac
+        if [ "$REF" = main ]; then run git -C "$DIR" fetch origin; else move_to_release; fi
     fi
     run make -C "$DIR" install ${ROBOT:+"ROBOT=$ROBOT"}
 }

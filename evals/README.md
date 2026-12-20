@@ -68,6 +68,41 @@ if it is larger than any change worth having, run more (it shrinks with the squa
 trust that metric. An MDE of 0 means the metric did not move in these K runs, not that it never will. With
 few runs (under about 10) the interval is narrower than the truth.
 
+## Compare: is a change better, worse, or neither
+
+```sh
+python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl      # no model: any time
+```
+
+Two files of records of one eval: the version a change starts from, and the change. Per metric it prints both
+means, the difference with a bootstrap 95% interval (seeded), the MDE of these runs, and a verdict:
+
+- **better** or **worse**: the interval misses 0, the difference is at least the MDE, and the metric has a
+  direction (`BETTER` in `noise.py`: `read` and `write` up, `false` and `echoes` down, and so on).
+- **differs, no direction**: the same, for a metric where neither way is better (`reply_chars`, `question`,
+  and the gate's `unmarked` rates).
+- **no difference shown**: not a pass. A true difference under the MDE would usually look the same.
+- **too few runs**: a side has fewer than 4, and nothing is concluded. Run 10 where the time allows.
+
+Exit status: 0 when nothing is worse, 1 when something is, 2 when the records cannot be compared or are too few.
+It refuses records that differ in fixtures, model or temperature, a run that is in both files, and two kernels or
+two character files in one file; the two sides' kernels are expected to differ. If the change is to the character
+file, say so with `--character`: without it, sides that differ in that file are refused. Only
+cases scored in every run of both sides count (`44 of 48` says some did not).
+
+**Record each side apart.** For the memory evals, give `--kernel` for both sides: each kernel gets its own file.
+The other evals measure the checkout they run from and do not record its kernel: run each side in its own
+checkout, and write down the two commits. The file name covers the kernel's code, not its character file: if only
+that changed, both sides write to the same file, so move the base's records away before running the change.
+
+**What it cannot tell:**
+
+- Which metric matters. With 20 metrics and no true change, something came out worse by luck in about 1
+  comparison in 4 at 4 or 5 runs a side, and 1 in 8 at 10 (simulated, independent metrics). So name the metric
+  and the pass line before the run, and take any other verdict as a reason to run again, not a finding.
+- Which part of a change did it: with the code and the character file both changed, the verdict is on the two together.
+- Anything the eval does not score: a verdict holds for these cases, this model and these string checks.
+
 ## Memory: what is still known after the window has moved on
 
 `memory_bench.json` is 48 scripted cases, every person and line invented. A case is one throwaway kernel on
@@ -77,11 +112,12 @@ from memory), and the probes at the end are scored by code. It runs through `noi
 the report are the ones above:
 
 ```sh
-python3 -m evals.noise run memory -k 3                      # this checkout's kernel
+python3 -m evals.noise run memory -k 4                      # this checkout's kernel
 python3 -m evals.noise run memory_off -k 2                  # the control: the probes meet an empty kernel
-python3 -m evals.noise run memory -k 3 --kernel ../other    # the same cases, another checkout's kernel
-python3 -m evals.noise run memory_gate -k 3 --kernel ../other
+python3 -m evals.noise run memory -k 4 --kernel ../other    # the same cases, another checkout's kernel
+python3 -m evals.noise run memory_gate -k 4 --kernel ../other
 python3 -m evals.noise report evals/local/noise/memory.jsonl
+python3 -m evals.noise compare evals/local/noise/memory.jsonl evals/local/noise/memory-<hash>.jsonl   # 4 runs a side or more
 ```
 
 - **Only with Sage stopped** (`make sage-down` first), as every eval here.

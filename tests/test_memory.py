@@ -839,6 +839,58 @@ class Spoken(Home):
         self.assertIn("My name is Ada, I'm visiting.", context[0]["content"])
         self.assertEqual(json.loads(context[1]["content"])["reply"], "Reply 2.")
 
+    def told(self) -> str:
+        """All the model was shown on the last turn."""
+        return self.asked[-1].system + "".join(m["content"] for m in self.asked[-1].context)
+
+    def test_a_guest_s_turn_holds_no_lookup_but_a_guest_s_and_the_owner_s_is_there_when_they_speak_next(self):
+        pages = {"Mira": ["Mira Vale: a singer from Lisbon."], "Odo": ["Odo Kest: a baker from Porto."]}
+        kernel = self.kernel(search=lambda query: next(page for name, page in pages.items() if name in query))
+        for asker in ("owner", "unknown"):  # a lookup for a voice nobody placed may be the owner's
+            self.say(kernel, "Who is Mira Vale?", speaker=asker)
+            self.assertIn("Lisbon", self.told())
+            for line in ("What did Mira Vale record?", "When was that?"):  # it names the topic; it would keep the card
+                self.say(kernel, line, speaker="guest")
+                self.assertNotIn("Lisbon", self.told(), line)
+                self.assertNotIn("[Notes on", self.told(), line)
+            self.say(kernel, "What did Mira Vale record?", speaker=asker)
+            self.assertIn("Lisbon", self.told())
+        self.say(kernel, "Who is Odo Kest?", speaker="guest")
+        self.assertIn("Porto", self.told())
+        kernel = self.kernel()  # and across a restart
+        self.say(kernel, "What does Odo Kest bake?", speaker="guest")
+        self.assertIn("Porto", self.told())
+
+    def test_notes_a_body_sent_are_not_shown_to_a_guest_since_it_does_not_say_who_asked(self):
+        kernel = self.kernel()
+        self.say(kernel, "Hello Sage.", speaker="guest")  # the last voice heard is no sign of who asked for the song
+        kernel.event("reachy", {"kind": "notes", "topic": "Pulse", "passages": ["Pulse: recorded in Lisbon."]})
+        self.say(kernel, "Where was Pulse recorded?", speaker="guest")
+        self.assertNotIn("Lisbon", self.told())
+        self.say(kernel, "Where was Pulse recorded?")
+        self.assertIn("Lisbon", self.told())
+
+    def test_notes_of_a_checkpoint_that_does_not_say_whose_they_are_open_and_are_not_a_guest_s(self):
+        old = policy.encode(policy.take_notes(Companion(), "reachy", "Pulse", ("Pulse: recorded in Lisbon.",))[0])
+        old.pop("notes_guest", None)
+        for speaker, shown in (("guest", False), ("owner", True), ("unknown", True)):
+            state = policy.submit(policy.decode(json.loads(json.dumps(old))), "reachy", "r1", "Where was Pulse recorded?",
+                                  {}, False, speaker=speaker)[0]
+            self.assertEqual("Lisbon" in policy.compile_prompt(state, "reachy", BODY).context[-1]["content"], shown, speaker)
+
+    def test_a_guest_s_turn_holds_what_the_body_saw_and_not_what_it_said_or_did_on_its_own(self):
+        """An aside names the song looked up ("That's Pulse by Mira Vale.") or calls the owner by name."""
+        kernel = self.kernel()
+        self.say(kernel, "Hello Sage.")
+        for act in ({"what": "aside", "said": "That's Pulse by Mira Vale."}, {"what": "saw", "input": "A red mug."}):
+            kernel.event("reachy", {"kind": "acted", "act_id": act["what"], "origin": "reflex", "status": "done", **act})
+        for line in ("What do you see?", "What did you just say?"):  # the second reads the acts from the first's exchange
+            self.say(kernel, line, speaker="guest")
+            self.assertNotIn("Pulse", self.told(), line)
+            self.assertIn("A red mug.", self.told(), line)
+        self.say(kernel, "What was that song?")
+        self.assertIn("That's Pulse by Mira Vale.", self.told())
+
     def test_what_a_guest_said_reaches_the_owner_s_turn_as_a_guest_s_and_never_as_their_own_line(self):
         kernel = self.remembered("Their name is Wren.")
         self.say(kernel, "Hello Sage.")

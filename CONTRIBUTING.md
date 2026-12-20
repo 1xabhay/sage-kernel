@@ -79,6 +79,20 @@ make -C devices/reachy-mini/apps/reachy_sim test          # if you touched the s
 `make test-all` will fan out to every project (coming: plan C1). Small PRs; say what
 changed, why, and how you tested it.
 
+## A change to how Sage talks or remembers
+
+The tests cannot say whether Sage talks or remembers better, so the PR carries the evidence:
+
+1. Before any run, write the pass line in the PR or its issue: which eval, which metric, how far it must move,
+   and what must not get worse.
+2. Run the eval on the base and on the change, at least 4 times each, with Sage stopped. Change no fixture.
+3. Attach both record files (counts only, no lines), name the two commits, and paste the output of
+   `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`, with `--character` if the change is to the
+   character file. "No difference shown" is not a pass.
+
+A maintainer runs both sides again before merging. CI runs no model, so a green CI says nothing about this.
+How to record and read it: [evals/README.md](evals/README.md#compare-is-a-change-better-worse-or-neither).
+
 ## CI
 
 - `.github/workflows/ci.yml`: the source-tree checks, then `make hygiene`, on every PR and on `main`.

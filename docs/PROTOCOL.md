@@ -452,7 +452,11 @@ after a conversation, never during a turn:
   The same holds for the conversation so far: a guest's prompt holds only
   the earlier exchanges a guest spoke, since any other was answered with
   memory in reach and may say it (a read-back, a reply that used a record).
-  On any other turn a guest's exchange is one narrated line (`(a guest)
+  It holds notes (§10) only when the kernel looked them up for a guest's
+  line, never those of another lookup or those a device sent, and of the
+  device's acts only what it saw. All of it is withheld, not dropped: it is
+  there on the owner's next turn.
+  On a turn not a guest's, a guest's exchange is one narrated line (`(a guest)
   they said "…"; you said "…"`), never the person's own line. With no
   speaker marks every exchange is in every prompt, as before.
   A fact from a checkpoint before records loads as an `owner` `person`

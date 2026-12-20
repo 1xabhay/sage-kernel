@@ -37,6 +37,8 @@ and every protocol change is listed under **Protocol**.
   were answered with memory in the prompt, so a read-back or a reply that used a record could be asked for
   again. On a turn that is not a guest's, a guest's exchange is one narrated line (`(a guest) they said …`),
   not a line of the person's own. With no speaker marks nothing changes. Exchanges in the checkpoint gain `guest`.
+- A guest's prompt holds notes only when the kernel looked them up for a guest's line, and of the body's
+  own acts only what it saw; the rest is there again on the owner's next turn. The checkpoint gains `notes_guest`.
 - A memory writer stream that is cut, malformed or ends before its `done` chunk is a failed write: the
   conversation stays unread and is asked for again, where half an answer used to be taken as the whole and
   the conversation passed over for good. Failed writes in a row wait 1 minute, then double, to at most an
@@ -102,6 +104,8 @@ and every protocol change is listed under **Protocol**.
 
 ### Added
 
+- `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`: per metric, whether a change made an eval better, worse
+  or showed no difference, from two sets of records. A PR that changes talking or memory carries its output.
 - `python -m sage memory list | forget ID | edit ID "text" | add "text"`: what Sage remembers, each
   record with the line it came from, for its owner to see and fix while the kernel runs.
 - **Protocol** (v1.6, additive): a `submitted` request may carry `Sage-Speaker: owner` or `guest`
@@ -126,6 +130,11 @@ and every protocol change is listed under **Protocol**.
   `confidence` only an unfinished or repeating line is; an exact repeat where no words are needed
   is delivered as its tool effects alone, with no reply; a turn with no reply is not kept in the
   model's context; `SAGE_NUDGE_GAP_S` defaults to 1200 and doubles per unanswered nudge.
+
+### Fixed
+
+- A release's `install.sh` moves an install that is there to that release; it left it on the old version. Local
+  changes, commits on no branch, or a clone newer than the release stop it before it changes anything.
 
 ## [0.4.0] - 2026-12-20
 

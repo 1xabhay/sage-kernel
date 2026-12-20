@@ -3,6 +3,7 @@
     python3 -m evals.noise run <eval> -k 10 [--url http://127.0.0.1:11434] [--model qwen3:4b-instruct]
     python3 -m evals.noise run memory -k 5 --kernel <a checkout>      its records: memory-<kernel hash>.jsonl
     python3 -m evals.noise report evals/local/noise/<eval>.jsonl [--seed 0]
+    python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl [--character]    is the change better, worse, or neither?
 
 Replays one eval's written lines K times through a throwaway kernel against the model at --url, and appends one
 JSON record per run to evals/local/noise/<eval>.jsonl (gitignored). A record holds counts and metric values per
@@ -16,6 +17,12 @@ far apart two versions must truly be, each run K (or 2K) times on these cases, f
 times in 10 at the 5% level. A measured difference smaller than the MDE is luck until more runs say otherwise.
 The same records and seed print the same report. Records whose fixtures differ by hash are refused, with the
 hashes: a fixture, once measured, is frozen. So are records of another model, temperature or character file.
+
+compare needs no model either. Per metric: both means, the difference with its bootstrap 95% interval, and a
+verdict. A difference is shown when the interval misses 0 and the difference is at least the MDE; whether that is
+better or worse is the metric's direction (BETTER). "No difference shown" is not a pass. Exit status: 0 nothing is
+worse, 1 something is, 2 the records cannot be compared or are too few to conclude anything. --character: the
+character file is what changed, so the two sides may differ in it.
 
 The evals are the written fixtures only (never evals/local/, a journal or a recording): first_run and run_5b
 (conversation quality), body_commands (spoken commands to body plans), memory, its control memory_off and
@@ -167,34 +174,109 @@ Z = statistics.NormalDist().inv_cdf(0.975) + statistics.NormalDist().inv_cdf(0.8
 SAME = ("fixtures_sha256", "eval", "model", "temperature", "character_sha256", "kernel_sha256")
 
 
-def report(records: list[dict], seed: int = 0, n_boot: int = 2000) -> list[dict]:
-    """Per metric over the runs: mean, spread (sd) across runs, the percentile bootstrap 95% interval of the mean
-    (runs resampled; the cases are fixed), and the minimum detectable paired difference at K and at 2K runs."""
-    for key in SAME:
+# Which way is better: 1 up, -1 down, by the metric's name before any "/". A metric not here is never called either:
+# a longer reply, or one that ends in a question, is neither.
+BETTER = {**dict.fromkeys(("replied", "engages", "name_held", "plan_recall", "write", "read", "applicable"), 1),
+          **dict.fromkeys(("hollow", "echoes", "assistant", "claims_sight", "false_action", "false"), -1)}
+# Runs a side, at least: with 3 and 3, the sides fall wholly apart by luck 1 time in 10; with 4 and 4, 1 in 35.
+FEWEST = 4
+
+
+def same(records: list[dict], keys=SAME) -> None:
+    """Refuse records that were not measured alike, or too few for a spread."""
+    for key in keys:
         seen = sorted({str(record.get(key)) for record in records})  # kernel_sha256: None for this checkout's
         if len(seen) > 1:
             raise ValueError(f"These records differ in {key} and are never mixed in one report: {', '.join(seen)}")
     if len(records) < 2:
         raise ValueError("A spread needs at least 2 runs")
+
+
+def interval(draw, n_boot: int) -> tuple[float, float]:
+    """The percentile bootstrap 95% interval of what `draw` resamples."""
+    low, *_, high = statistics.quantiles([draw() for _ in range(n_boot)], n=40, method="inclusive")
+    return low, high  # the 2.5th and 97.5th percentiles
+
+
+def report(records: list[dict], seed: int = 0, n_boot: int = 2000) -> list[dict]:
+    """Per metric over the runs: mean, spread (sd) across runs, the percentile bootstrap 95% interval of the mean
+    (runs resampled; the cases are fixed), and the minimum detectable paired difference at K and at 2K runs."""
+    same(records)
     k, rows = len(records), []
     for metric in records[0]["metrics"]:
         values = [record["metrics"][metric]["value"] for record in records]
         sd, rng = statistics.stdev(values), random.Random(seed)
-        means = [statistics.fmean(rng.choices(values, k=k)) for _ in range(n_boot)]
-        low, *_, high = statistics.quantiles(means, n=40, method="inclusive")  # the 2.5th and 97.5th percentiles
+        ci = interval(lambda values=values, rng=rng: statistics.fmean(rng.choices(values, k=k)), n_boot)
         rows.append({"metric": metric, "runs": k,
                      "cases": sum(v is not None for v in records[0]["metrics"][metric]["cases"]),
-                     "mean": statistics.fmean(values), "sd": sd, "ci": (low, high),
+                     "mean": statistics.fmean(values), "sd": sd, "ci": ci,
                      "mde_k": Z * sd * math.sqrt(2 / k), "mde_2k": Z * sd * math.sqrt(1 / k)})
     return rows
 
 
+def compare(base: list[dict], change: list[dict], seed: int = 0, n_boot: int = 2000, character: bool = False) -> list[dict]:
+    """Per metric: both means, the difference (change - base) with its bootstrap 95% interval (each side's runs
+    resampled), the MDE of these runs, and a verdict. Only the cases scored in every run of both sides count, so a
+    change that is asked fewer of the hard ones gains nothing by it. `character`: the sides may differ in that file."""
+    both, rows = base + change, []
+    if any(record in base for record in change):
+        raise ValueError("The same run is in both files: each side needs its own")
+    same(base)
+    same(change)
+    old, new = (side[0].get("character_sha256") for side in (base, change))
+    if old != new and not character:
+        raise ValueError(f"The two sides differ in character_sha256, {old} -> {new}: if the change is to the character "
+                         "file, say so with --character")
+    same(both, [key for key in SAME if key not in ("kernel_sha256", "character_sha256")])  # two kernels are compared
+    names = [set(record["metrics"]) for record in both]
+    if odd := set().union(*names) - set.intersection(*names):
+        raise ValueError(f"Not every run has these metrics: {', '.join(sorted(odd))}")
+    for metric in both[0]["metrics"]:
+        cases = list(zip(*(record["metrics"][metric]["cases"] for record in both), strict=True))
+        shared = [case for case in cases if None not in case]
+        if not shared:
+            raise ValueError(f"No case of {metric} was scored in every run of both sides")
+        values = [statistics.fmean(run) for run in zip(*shared, strict=True)]
+        old, new, rng = values[:len(base)], values[len(base):], random.Random(seed)
+        low, high = interval(lambda old=old, new=new, rng=rng: statistics.fmean(rng.choices(new, k=len(new)))
+                             - statistics.fmean(rng.choices(old, k=len(old))), n_boot)
+        diff = statistics.fmean(new) - statistics.fmean(old)
+        # report's MDE at K, with each side's own spread and number of runs.
+        mde = Z * math.sqrt(statistics.variance(old) / len(old) + statistics.variance(new) / len(new))
+        # write/unmarked, read/unmarked: keeping a line nobody marked as said to Sage is no plain gain.
+        way = 0 if metric.endswith("/unmarked") else BETTER.get(metric.split("/")[0], 0)
+        if min(len(base), len(change)) < FEWEST:
+            verdict = "too few runs"
+        elif low <= 0 <= high or abs(diff) < mde:
+            verdict = "no difference shown"
+        else:
+            verdict = "differs, no direction" if not way else "better" if way * diff > 0 else "worse"
+        rows.append({"metric": metric, "cases": len(shared), "scored": sum(set(case) != {None} for case in cases),
+                     "base": statistics.fmean(old), "change": statistics.fmean(new), "diff": diff, "ci": (low, high), "mde": mde,
+                     "verdict": verdict})
+    return rows
+
+
+def compared(rows: list[dict]) -> str:
+    return columns([["metric", "cases", "base", "change", "difference", "95% CI", "MDE", "verdict"]] + [
+        [r["metric"], str(r["cases"]) + (f" of {r['scored']}" if r["cases"] < r["scored"] else ""), f"{r['base']:.3f}",
+         f"{r['change']:.3f}", f"{r['diff']:+.3f}", f"[{r['ci'][0]:+.3f}, {r['ci'][1]:+.3f}]", f"{r['mde']:.3f}",
+         r["verdict"]] for r in rows])
+
+
 def table(rows: list[dict]) -> str:
-    cells = [["metric", "cases", "mean", "sd", "95% CI", "MDE at K", "MDE at 2K"]] + [
+    return columns([["metric", "cases", "mean", "sd", "95% CI", "MDE at K", "MDE at 2K"]] + [
         [r["metric"], str(r["cases"]), f"{r['mean']:.3f}", f"{r['sd']:.3f}", f"[{r['ci'][0]:.3f}, {r['ci'][1]:.3f}]",
-         f"{r['mde_k']:.3f}", f"{r['mde_2k']:.3f}"] for r in rows]
+         f"{r['mde_k']:.3f}", f"{r['mde_2k']:.3f}"] for r in rows])
+
+
+def columns(cells: list[list[str]]) -> str:
     widths = [max(len(row[i]) for row in cells) for i in range(len(cells[0]))]
     return "\n".join("  ".join(c.ljust(w) for c, w in zip(row, widths, strict=True)).rstrip() for row in cells)
+
+
+def read_records(path: str) -> list[dict]:
+    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
 
 
 def main(argv=None) -> None:
@@ -209,13 +291,38 @@ def main(argv=None) -> None:
     read = commands.add_parser("report")
     read.add_argument("records", help="what run wrote: evals/local/noise/<eval>.jsonl")
     read.add_argument("--seed", type=int, default=0, help="of the bootstrap")
+    two = commands.add_parser("compare")
+    two.add_argument("base", help="the records of the version the change starts from")
+    two.add_argument("change", help="the records of the change: same eval, fixtures, model and temperature")
+    two.add_argument("--character", action="store_true", help="the character file changed: compare across it")
+    two.add_argument("--seed", type=int, default=0, help="of the bootstrap")
     args = parser.parse_args(argv)
     if args.command == "run":
         if args.kernel and args.eval not in FILES:
             parser.error("--kernel is for the memory evals")
         file = args.eval + (f"-{sources(args.kernel)[:12]}" if args.kernel else "")
         return run(args.eval, args.k, args.url, args.model, HERE / "local" / "noise" / f"{file}.jsonl", args.kernel)
-    records = [json.loads(line) for line in Path(args.records).read_text().splitlines() if line.strip()]
+    if args.command == "compare":
+        try:
+            base, change = read_records(args.base), read_records(args.change)
+            rows = compare(base, change, args.seed, character=args.character)
+        except (OSError, ValueError, LookupError, TypeError, AttributeError) as refused:  # never status 1: that is "worse"
+            parser.exit(2, f"Cannot be compared: {type(refused).__name__}: {refused}\n")
+        first, few = base[0], min(len(base), len(change)) < FEWEST
+        kernels = [side[0].get("kernel_sha256", "not recorded")[:12] for side in (base, change)]
+        old, new = (side[0]["character_sha256"] for side in (base, change))
+        print(f"{first['eval']}: {len(base)} base runs, {len(change)} change runs, model {first['model']} at temperature "
+              f"{first['temperature']}, seed {args.seed}\nfixtures {first['fixtures_sha256'][:12]} character "
+              f"{old[:12]}{f' -> {new[:12]}' if old != new else ''} kernel {kernels[0]} -> {kernels[1]}\n"
+              + ("The character file changed between the two sides.\n" if old != new else "") + f"{compared(rows)}\n")
+        if few:
+            print(f"Too few runs to conclude anything: each side needs {FEWEST} or more, and about 10 to trust the interval.")
+            sys.exit(2)
+        for verdict in ("worse", "better"):
+            print(f"{verdict.capitalize()}: {', '.join(r['metric'] for r in rows if r['verdict'] == verdict) or 'nothing'}")
+        print("No difference shown is not a pass: a true difference under the MDE would usually look the same.")
+        sys.exit(any(r["verdict"] == "worse" for r in rows))
+    records = read_records(args.records)
     first = records[0]
     try:
         rows = report(records, args.seed)

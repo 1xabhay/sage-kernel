@@ -19,6 +19,9 @@ move_to_release() {
     loose=$(git -C "$DIR" rev-list -1 HEAD --not --branches --tags --remotes)
     [ -z "$loose" ] || stop "$DIR has commits that are on no branch, so it was not updated. Put them on a branch, then run this again."
     run git -C "$DIR" fetch origin tag "$REF" || stop "$REF could not be fetched, so $DIR was not updated. See git's reason above."
+    # An older kernel cannot open the journal a newer one has written to.
+    [ "$(git -C "$DIR" rev-list -1 "refs/tags/$REF")" = "$(git -C "$DIR" rev-parse HEAD)" ] || ! git -C "$DIR" merge-base --is-ancestor "refs/tags/$REF" HEAD ||
+        stop "$DIR is newer than $REF, so it was left as it is. To install what is there: make -C $DIR install"
     run git -C "$DIR" checkout --detach --no-overwrite-ignore "refs/tags/$REF" ||
         stop "git could not switch to $REF, so $DIR was not updated. See git's reason above."
 }

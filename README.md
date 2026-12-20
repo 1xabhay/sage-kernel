@@ -9,7 +9,7 @@ curl -fsSLO https://github.com/1xabhay/sage-kernel/releases/latest/download/inst
 ```
 
 No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
-`ROBOT=reachy-mini.local` before `sh`. To read [install.sh](install.sh) first (40 lines), run the two halves
+`ROBOT=reachy-mini.local` before `sh`. To read [install.sh](install.sh) first (about 55 lines), run the two halves
 one at a time. Or clone it yourself:
 
 ```sh

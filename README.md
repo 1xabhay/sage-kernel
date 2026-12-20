@@ -3,14 +3,14 @@
 [![CI](https://github.com/1xabhay/sage-kernel/actions/workflows/ci.yml/badge.svg)](https://github.com/1xabhay/sage-kernel/actions/workflows/ci.yml)
 
 Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say leaves the machine.
+**English only.** It does not understand or speak any other language yet.
 
 ```sh
 curl -fsSLO https://github.com/1xabhay/sage-kernel/releases/latest/download/install.sh && sh install.sh
 ```
 
 No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
-`ROBOT=reachy-mini.local` before `sh`. To read [install.sh](install.sh) first (about 55 lines), run the two halves
-one at a time. Or clone it yourself:
+`ROBOT=reachy-mini.local` before `sh`. To read [install.sh](install.sh) first, run the two halves apart. Or clone it:
 
 ```sh
 git clone https://github.com/1xabhay/sage-kernel ~/sage-kernel

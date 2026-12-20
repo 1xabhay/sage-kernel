@@ -8,13 +8,18 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "make" / "docs.py"
+INSTALL = ("curl -fsSLO https://github.com/1xabhay/sage-kernel/releases/latest/download/install.sh "
+           "&& sh install.sh")
+CLONE = "git clone https://github.com/1xabhay/sage-kernel ~/sage-kernel"
 FIRST_SCREEN = (
     ("Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say "
      "leaves the machine."),
-    "git clone https://github.com/1xabhay/sage-kernel ~/sage-kernel",
+    INSTALL,
+    CLONE,
     "sh ~/sage-kernel/install.sh",
     "**Requirements:** an Apple Silicon Mac",
     "no telemetry",
+    "](https://github.com/1xabhay/sage-kernel/issues)",
 )
 
 
@@ -39,11 +44,25 @@ class DocsTests(unittest.TestCase):
             with self.subTest(piece):
                 self.assertIn(piece, first)
 
-    def test_no_readme_line_pipes_curl_into_a_shell_while_there_is_no_release(self):
-        # Until a release carries install.sh, such a line would fetch nothing (404). When one does, allow
-        # the release's own URL here, and only that.
+    def test_the_one_line_install_is_a_line_of_its_own_before_the_clone_instructions(self):
+        lines = (ROOT / "README.md").read_text().splitlines()
+        self.assertIn(INSTALL, lines)
+        self.assertLess(lines.index(INSTALL), lines.index(CLONE))
+
+    def test_no_readme_line_pipes_curl_into_a_shell(self):
+        # The one-line install saves the script first, so a person can read it before it runs.
         for line in (ROOT / "README.md").read_text().splitlines():
             self.assertIsNone(re.search(r"\bcurl\b.*\|\s*(sudo\s+)?(ba|z)?sh\b", line), line)
+
+    def test_the_first_day_guide_covers_talking_restarting_the_mac_and_removing(self):
+        # With no robot make sage-up refuses (the voice's job was never installed), so the guide must not send
+        # a newcomer there.
+        guide = (ROOT / "docs" / "START.md").read_text()
+        for piece in ("make -C ~/sage-kernel/devices/reachy-mini/apps/reachy_sage_voice talk", "colima start",
+                      "make -C ~/sage-kernel uninstall", "/issues/104"):
+            with self.subTest(piece):
+                self.assertIn(piece, guide)
+        self.assertNotIn("sage-up", guide)
 
 
 if __name__ == "__main__":

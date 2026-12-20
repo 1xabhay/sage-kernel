@@ -5,18 +5,24 @@
 Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say leaves the machine.
 
 ```sh
+curl -fsSLO https://github.com/1xabhay/sage-kernel/releases/latest/download/install.sh && sh install.sh
+```
+
+No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
+`ROBOT=reachy-mini.local` before `sh`. To read [install.sh](install.sh) first (40 lines), run the two halves
+one at a time. Or clone it yourself:
+
+```sh
 git clone https://github.com/1xabhay/sage-kernel ~/sage-kernel
 sh ~/sage-kernel/install.sh
 ```
 
-No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
-`ROBOT=reachy-mini.local` before `sh`. [install.sh](install.sh) is about 50 lines; read it before you run it.
-`make -C ~/sage-kernel uninstall` removes Sage's jobs and containers, keeps its memory, backups and settings,
-and prints where they are and how to delete them.
-
-**Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh). 16 GB of memory is recommended: the
-installer starts a VM with 8 GB, and less is not yet measured. About 8 GB of downloads (an estimate, not yet
-measured). No account, no cloud, no telemetry.
+- **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh) and the Xcode command line tools; the
+  installer stops without them. 16 GB of memory is recommended, not checked: it starts a VM with 8 GB, and less
+  is not yet measured. About 8 GB of downloads (an estimate). No account, no cloud, no telemetry.
+- **If it stops,** fix what its last lines name and run it again: what is done is kept.
+- **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
+- **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
 
 **Status:** on 2026-12-19 the install ran end to end on the author's Mac, with a robot and with none, over an
 existing install, and Sage answered on both. Not yet proven: a Mac that has never had Sage.
@@ -77,8 +83,6 @@ make install ROBOT=reachy-mini.local
 No robot? `make install` alone sets Sage up for the Mac itself, and
 `make -C devices/reachy-mini/apps/reachy_sage_voice talk` then talks with it on the Mac's microphone and
 speaker (headphones for the first try).
-
-It is tested with a fake Mac; a run on a Mac that has never had Sage is not yet on record.
 
 For the kernel alone, you need Docker with Compose v2, `make`, and [Ollama](https://ollama.com) on the
 same machine. No GPU is needed for the tests.

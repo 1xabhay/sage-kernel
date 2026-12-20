@@ -2,6 +2,8 @@
 
 Every doc in the repository, by what it is for.
 
+**New here?** [START.md](START.md): install Sage, talk to it, fix what goes wrong, remove it. No code needed.
+
 ## Process
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md): layout, naming, setup, branches, lanes, red/green, before a PR, CI, the nevers.

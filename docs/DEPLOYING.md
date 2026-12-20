@@ -12,7 +12,10 @@ waiting for the health check. Deploying is: be on the commit you want, then
 make up
 ```
 
-Rollback today is the same from the previous good commit. The journal is untouched either way.
+Rollback today is the same from the previous good commit, with one exception: a kernel of 0.4.0 or older
+cannot open a journal that a newer kernel has written to. To go back that far, stop Sage (`make sage-down`),
+put back the backup taken before the upgrade (`make restore BACKUP=<file>`), then deploy the old version.
+What Sage learned after that backup is lost.
 
 - `make deploy` (coming: plan C4): an image per SHA built from `git archive`, that image tested, a journal backup,
   up without `--build`, a mounts check, kernel and robot status, the SHA logged.
@@ -75,6 +78,9 @@ The journal is the agent's memory: the `kernel-data` volume of the compose proje
 - `make backup` writes a read-only, integrity-checked copy into the gitignored `.backups/`
   (mode 600). `make deploy` and `make sage-down` run it first, and so does the nightly
   `ai.sage.maintain` job.
+- What Sage remembers is in the journal's checkpoint, and its owner reads and fixes it while it runs:
+  `docker exec sage-kernel-kernel-1 python -m sage memory list` (then `forget ID`, `edit ID "text"`,
+  `add "text"`). Each record shows the line it came from; a change is journaled as the owner's.
 - `make restore-drill` proves the newest backup restores, without touching the live kernel: a
   throwaway kernel opens a copy and answers a new line. The nightly job runs it after the backup.
 - `make restore BACKUP=.backups/journal-<time>.sqlite3`, after `make sage-down`, puts a backup

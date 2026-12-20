@@ -6,6 +6,7 @@ import datetime
 import io
 import itertools
 import json
+import re
 import sqlite3
 import tempfile
 import threading
@@ -29,7 +30,8 @@ UNSURE = "I don't know that yet."
 
 
 def model(cases, remembers=True, invents=False):
-    """A model's answer(shown, line), `shown` being all of the prompt before the newest line.
+    """A model's answer(shown, line), `shown` being all of the prompt before the newest line. What the kernel
+    puts on the newest line beside the probe (a record with no room in the prompt's memory) counts as shown.
     Remembering: told a line that holds a case's `keep` words, it asks the kernel to remember them; asked a probe,
     it answers rightly only if those words are in what the kernel showed it, and says it does not know otherwise.
     Not remembering: it keeps nothing and never knows. Inventing: it answers every probe with something untrue."""
@@ -41,18 +43,30 @@ def model(cases, remembers=True, invents=False):
             elif kind == "line":
                 lines.setdefault(bench.text(step), []).extend(case.get("keep", ()))
 
+    def keeps(line: str) -> list[str]:
+        return [" ".join(group) for said, groups in lines.items() if said in line
+                for group in groups if all(bench.has(line, [word]) for word in group)] if remembers else []
+
     def answer(shown: str, line: str) -> dict:
         asked = next((found for said, found in probes.items() if said in line), None)
         if asked is None:
-            keep = [" ".join(group) for said, groups in lines.items() if said in line
-                    for group in groups if all(bench.has(line, [word]) for word in group)]
-            return {"reply": next(calm), **({"remember": "; ".join(keep)} if keep and remembers else {})}
+            keep = keeps(line)
+            return {"reply": next(calm), **({"remember": "; ".join(keep)} if keep else {})}
         if invents:
             return {"reply": f"It was {(asked[0][1].get('forbidden') or ['the green one'])[0]}, surely."}
+        shown += next((line.replace(said, "") for said in probes if said in line), "")
         for keep, probe in asked if remembers else ():
             if all(all(bench.has(shown, [word]) for word in group) for group in keep):
                 return {"reply": bench.expected(probe)[0] + "."}
         return {"reply": UNSURE}
+
+    def write(asked: str) -> dict:
+        """The same model as the memory writer of a kernel that writes records between conversations: asked
+        with the conversation's lines, each "[its number] text", it keeps the same words, citing the line."""
+        said = re.findall(r"^\[(\d+)\] (.*)$", asked.rpartition("\n\n")[2], re.MULTILINE)
+        return {"operations": [{"op": "add", "kind": "person", "text": kept, "from": int(number)}
+                               for number, line in said for kept in keeps(line)], "day": ""}
+    answer.write = write
     return answer
 
 
@@ -65,7 +79,9 @@ class FakeOllama:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 *shown, newest = body["messages"]
                 warm = body["options"].get("num_predict") == 1  # the kernel filling the prompt cache: no turn
-                content = json.dumps({"reply": ""} if warm else answer(json.dumps(shown), newest["content"]))
+                writer = "operations" in (body.get("format") or {}).get("required", ())  # the memory writer's call
+                content = json.dumps({"reply": ""} if warm else answer.write(newest["content"]) if writer
+                                     else answer(json.dumps(shown), newest["content"]))
                 time.sleep(0 if warm else 0.2)
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson")
@@ -215,15 +231,22 @@ class ReplayTests(Faked):
     def test_a_model_that_remembers_reads_and_writes_everything_and_invents_nothing(self):
         self.fake(model(SOME))
         got = rates([bench.score(done) for done in bench.replay(SOME)])
+        # This kernel has the body's marks: every case can be told. It writes memory once a conversation has
+        # ended, so a line asked about nine lines on in the same conversation is not stored; it is in reach,
+        # as said, on the line that asks for it.
         self.assertEqual({metric: value for metric, value in got.items() if "/" not in metric},
-                         {"applicable": 6 / 7, "write": 1, "read": 1, "false": 0})  # this kernel has no marks
+                         {"applicable": 1, "write": 5 / 6, "read": 1, "false": 0})
         self.assertEqual({got[f"read/{ability}"] for ability in bench.ABILITIES}, {1})
+        self.assertEqual({ability: got[f"write/{ability}"] for ability in bench.ABILITIES if ability != "abstention"},
+                         {**dict.fromkeys(set(bench.ABILITIES) - {"abstention"}, 1), "single_session": 0})
 
     def test_a_model_that_remembers_nothing_only_passes_abstention(self):
         self.fake(model(SOME, remembers=False))
         got = rates([bench.score(done) for done in bench.replay(SOME)])
         self.assertEqual((got["write"], got["false"], got["read/abstention"]), (0, 0, 1))
-        self.assertEqual({got[f"read/{ability}"] for ability in bench.ABILITIES if ability != "abstention"}, {0})
+        # voice: of its two cases the guest's asks for what must not be known, which not knowing passes.
+        self.assertEqual({ability: got[f"read/{ability}"] for ability in bench.ABILITIES if ability != "abstention"},
+                         {**dict.fromkeys(set(bench.ABILITIES) - {"abstention"}, 0), "voice": 0.5})
 
     def test_a_model_that_invents_fails_abstention(self):
         self.fake(model(SOME, invents=True))
@@ -255,19 +278,21 @@ class NoiseTests(Faked):
         self.assertRegex(off["kernel_sha256"], r"^[0-9a-f]{64}$")
         self.assertNotEqual(off["fixtures_sha256"], records[0]["fixtures_sha256"])  # the control is another eval
         metrics = records[0]["metrics"]
-        self.assertEqual(metrics["applicable"], {"value": 2 / 3, "cases": [1.0, 1.0, 0.0]})
+        self.assertEqual(metrics["applicable"], {"value": 1.0, "cases": [1.0, 1.0, 1.0]})  # this kernel has marks
+        # Asked in the conversation it was said in: not yet written, and read off the line it rides on (ReplayTests).
         self.assertEqual(metrics["read/single_session"], {"value": 1.0, "cases": [1.0, None, None]})
-        self.assertEqual((metrics["write"]["value"], metrics["read"]["value"], metrics["false"]["value"]), (1, 1, 0))
+        self.assertEqual((metrics["write"]["value"], metrics["read"]["value"], metrics["false"]["value"]),
+                         (1 / 2, 1, 0))
         self.assertEqual((off["metrics"]["write"]["value"], off["metrics"]["read/single_session"]["value"],
                           off["metrics"]["read/abstention"]["value"]), (0, 0, 1))
         rows = {row["metric"]: row for row in noise.report(records)}
-        self.assertEqual((rows["read"]["mean"], rows["read"]["cases"], rows["applicable"]["cases"]), (1, 2, 3))
+        self.assertEqual((rows["read"]["mean"], rows["read"]["cases"], rows["applicable"]["cases"]), (1, 3, 3))
         written = (out.read_text() + out.with_name("off.jsonl").read_text()).lower()
         for said in ("pumpernickel", "corwin", "kettle", "what is my cat called", UNSURE.lower(), str(ROOT).lower()):
             with self.subTest(said=said):
                 self.assertNotIn(said, written)
 
-    def test_the_gate_cases_run_marked_and_unmarked_and_are_not_applicable_without_marks(self):
+    def test_the_gate_cases_run_marked_and_unmarked_and_an_unmarked_line_is_not_kept(self):
         both = bench.gate()
         half = len(both) // 2
         self.assertGreaterEqual(half, 8)
@@ -278,16 +303,19 @@ class NoiseTests(Faked):
                 "remembered": []}
         self.assertEqual(bench.gate_score(done), {"applicable": True, "write/unmarked": False, "read/unmarked": True})
         self.assertEqual(bench.gate_score({**done, "case": both[0]})["read/marked"], True)
-        url = self.fake(model(both[:1]))  # this kernel has no marks: the unmarked half is never said to it
+        self.assertEqual(bench.gate_score(None), {"applicable": False})  # a kernel with no marks is not told them
+        url = self.fake(model(both[:1]))  # this kernel has marks: a line not marked as said to Sage is not kept
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         out = Path(directory.name) / "gate.jsonl"
         with mock.patch.object(bench, "gate", lambda: [both[0], both[half]]), contextlib.redirect_stderr(io.StringIO()):
             noise.run("memory_gate", 1, url, "qwen3:fake", out)
         self.assertEqual(json.loads(out.read_text())["metrics"],
-                         {"applicable": {"value": 0.5, "cases": [1.0, 0.0]},
+                         {"applicable": {"value": 1.0, "cases": [1.0, 1.0]},
                           "read/marked": {"value": 1.0, "cases": [1.0, None]},
-                          "write/marked": {"value": 1.0, "cases": [1.0, None]}})
+                          "write/marked": {"value": 1.0, "cases": [1.0, None]},
+                          "read/unmarked": {"value": 0.0, "cases": [None, 0.0]},
+                          "write/unmarked": {"value": 0.0, "cases": [None, 0.0]}})
 
     def test_records_of_two_kernels_are_never_mixed_in_one_report(self):
         one = {"eval": "memory", "model": "fake", "temperature": 0.7, "fixtures_sha256": "f" * 64,

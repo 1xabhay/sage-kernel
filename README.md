@@ -24,9 +24,10 @@ existing install, and Sage answered on both. Not yet proven: a Mac that has neve
 - **Fully local.** Speech to text, the model and the voice run on your Mac. Web search and song research use
   the internet; both are off until you set them.
 - **No wake word.** Sage is always on: you talk, and it answers.
-- **Remembers across days.** On the 48-case memory benchmark here (`python3 -m evals.noise run memory`), the
-  released version used 39% of what it was told, and the next version, not yet released, 82%. Both are
-  self-measured (2026-12-18), and the runs are not yet in [bench/LEDGER.md](bench/LEDGER.md).
+- **Remembers across days.** On the 48-case memory benchmark here (`python3 -m evals.noise run memory`),
+  version 0.4.0 used 39% of what it was told. The next version, not yet released, used 71% in a new install,
+  and 77% to 85% when it recognised its owner's voice. All are self-measured, two runs each (2026-12-18 and
+  2026-12-20), and the runs are not yet in [bench/LEDGER.md](bench/LEDGER.md).
 
 ## This repository
 

@@ -20,6 +20,12 @@ except ValueError as error:
 USAGE = 'usage: python -m sage memory list | forget ID | edit ID "text" | add "text"'
 
 
+def remembers(env) -> bool:
+    """Whether what is said is remembered: unless SAGE_MEMORY is off (or any word but "on": it fails closed), or
+    SAGE_WRITER_MODEL is, which turned memory off while a model wrote it."""
+    return env.get("SAGE_MEMORY", "").strip().lower() in ("", "on") and env.get("SAGE_WRITER_MODEL", "").strip().lower() != "off"
+
+
 def memory(args: list[str], state_dir: str, out=print) -> int:
     """The owner's view of memory, on the journal in `state_dir` (SAGE_STATE_DIR), while the kernel runs or
     not: each record with the line it came from; forget, edit and add are journaled as the owner's. Never
@@ -88,7 +94,8 @@ def main() -> None:
         sys.exit(f"sage: {error}")
     journal = Journal(Path(os.environ.get("SAGE_STATE_DIR", ".local/state")) / "kernel.sqlite3")
     kernel = Kernel(journal, decide, fresh_s, timings=timings, warm=warm, tz=tz,
-                    place=os.environ.get("SAGE_PLACE", ""), search=look, idle_s=idle_s)
+                    place=os.environ.get("SAGE_PLACE", ""), search=look, idle_s=idle_s,
+                    remembers=remembers(os.environ))
     threading.Thread(target=kernel.ticking, daemon=True).start()
     server = http.serve(kernel, devices, host, port, origins, addressed)
     print(f"sage: devices on {host}:{port}", file=sys.stderr)

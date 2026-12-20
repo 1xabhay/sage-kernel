@@ -49,12 +49,13 @@ class Kernel:
     def __init__(self, journal: Journal, decide: Decide, fresh_s: float = 10.0, clock=time.time,
                  timings: disposition.Timings = disposition.DEFAULT, warm: Decide | None = None,
                  tz: tzinfo | None = None, place: str = "",
-                 search: Callable[[str], list[str]] | None = None, idle_s: float = policy.SESSION_IDLE_S):
+                 search: Callable[[str], list[str]] | None = None, idle_s: float = policy.SESSION_IDLE_S,
+                 remembers: bool = True):
         self.journal, self.decide, self.fresh_s, self.clock = journal, decide, fresh_s, clock
         self.tz, self.place = tz, place  # the person's zone (None: this machine's) and where they are, if said
         self.warm = warm  # a one-token call that fills the model server's prompt cache; None: never warm
         self.search = search  # query -> passages, bounded by its own timeout; None: the web is never asked
-        self.idle_s = idle_s
+        self.idle_s, self.remembers = idle_s, remembers
         # Presence is not kept across restarts, so the first seen after one is an arrival; quiet is kept.
         self.timings = timings
         self.disposition = disposition.Disposition(quiet_until=journal.state.quiet_until)
@@ -83,6 +84,8 @@ class Kernel:
 
     def _commit(self, state, rows) -> None:
         if rows:
+            if not self.remembers:  # memory is off: each commit reads past all said so far, so it is never read later
+                state = replace(state, due=0, cursor=self.journal.head + len(rows))
             self.journal.append(rows, state, self.clock())
             self.changed.notify_all()
         self.written = {device: said for device, said in self.written.items()

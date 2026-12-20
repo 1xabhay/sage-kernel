@@ -21,6 +21,8 @@ and every protocol change is listed under **Protocol**.
   statements word for word, so nothing can be made up: not a question, an order or a greeting. Small talk is kept
   too. No promise of Sage's and no line about the day is kept any more. Those an earlier kernel stored load and are
   used as before; any that were made up stay until the owner forgets them (`python -m sage memory list`).
+- `SAGE_MEMORY=off` turns memory off: nothing said meanwhile is remembered, nor picked up when it is on again.
+  `SAGE_WRITER_MODEL=off` still means the same; any other value of it is no longer used.
 - The prompt starts from the name and what was said today or in the two days before, newest first, with when:
   `They said last night: "I have to buy lemons."`. A "tomorrow" said last night is told as today. Older lines are
   shown only when the newest line matches them, whole, with what was said right after and what may correct them.

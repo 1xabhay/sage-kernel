@@ -747,6 +747,7 @@ now); the protocol carries nothing new for it.
 | `SAGE_CHARACTER` | unset | A file with the pet's name, persona, lines and language rules, in place of `sage/character.json`; read once, at start, and a file missing a key stops the start |
 | `SAGE_SEARCH_URL` | empty | The research service for web search (§10); empty: never |
 | `SAGE_SESSION_IDLE_S` | 300 | Seconds after the last line said to the kernel before the conversation ends and is remembered (§3, Memory) |
+| `SAGE_MEMORY` | on | `off` (or any other word but `on`): nothing said is remembered, and nothing said meanwhile is picked up when it is on again. What was kept before stays until it is forgotten. `SAGE_WRITER_MODEL=off`, the setting before it, means the same |
 
 All are read from the environment, so the suite can run them in seconds; it
 turns greetings off with a high absence and `SAGE_GREET_ON_START=0`.

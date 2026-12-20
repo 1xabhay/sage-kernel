@@ -195,10 +195,49 @@ python3 -m evals.halumem ~/bench-data/HaluMem-Medium.jsonl               # all o
   cannot be put beside the table's.
 
 **The rules.** The first complete run is the result, and is published whatever it says. `--limit` is for finding
-crashes, never for tuning: HaluMem has no separate practice set. Report the correct, made-up and left-out rates
+crashes, never for tuning: what is tried is tried on the practice set below, never on HaluMem. Report the correct, made-up and left-out rates
 together: a system that always says "I don't know" makes nothing up.
 
 **The same ruler for a rival.** A rival runs through the same questions if it can be given the dataset's replies, a
 moved clock, and a copy of its state for each question. One that talks to Ollama can be given the same stand-in.
 Use its own released app and default settings, the same model where it allows, and the same judge. Say
 what could not be made equal.
+
+## Practice: where a change to memory is tried, so that HaluMem stays an exam
+
+`practice.py` asks questions of a throwaway kernel after replaying a person's chats, as `halumem.py` does, with the
+same stand-in model server. The kernel takes the lines as fast as they come; nothing else of it is changed.
+
+```sh
+python3 -m evals.practice retrieval --set own                       # no model at all: about a second a question
+python3 -m evals.practice retrieval --data ~/bench-data/longmemeval_s_cleaned.json
+python3 -m evals.practice run --data ... -k 4 --model qwen3:4b-instruct   # answers: needs Ollama, Sage stopped
+python3 -m evals.practice score --data ... evals/local/practice/practice-*/*
+python3 -m evals.practice table evals/local/practice/*.jsonl         # kernels and models side by side, with spread
+```
+
+- **The headline needs no model.** `retrieval` says, for each question, whether the line that answers it was **kept**
+  in memory, and whether it was **found**: in the prompt Sage would send, at its own size and at 150, 600 and 2,000
+  tokens of memory. Word for word: a line counts if a quarter of its runs of five words is there. It judges the memory,
+  whatever model reads it. A kernel whose writer is a model gets a stand-in writer that is none: `first` keeps each
+  conversation's first five lines, `--best` keeps the answering lines first, a ceiling no writer beats. Neither is the model writer itself: in
+  LongMemEval the answering line mostly opens its chat (139 of 250 in the practice set), so `first` flatters there.
+- **The answering model is a setting.** `run --model` answers with any model; the memory is written by `--writer`, the
+  same for every answering model. `table` puts them side by side. A change that helps only a small model is a setting
+  of that model, not of the core.
+- **Two question sets, each with a locked twin.** [LongMemEval](https://github.com/xiaowu0162/LongMemEval)-S cleaned
+  (MIT, 500 questions; the data stays outside this repository): `practice` and `locked`, 150 each, drawn by a fixed
+  seed in `practice_sets.json` before any run, the same share of each question type, 15 unanswerable each, and no
+  evidence chat or question in both. And our own (`own`, `own-locked`, 150 each, written by template from ten
+  invented people): 50 told, 50 never told, 50 near misses (told of a sister, asked of a brother). LongMemEval has 30
+  unanswerable questions in all, too few to show a change in what is made up; these show it. A locked set shows totals
+  only, and every use of it is logged in `evals/local/practice/locked.log`.
+- **Score: right, made up, said it did not know, always together**, with the spread over at least 4 runs.
+  Our own questions are scored by code alone. LongMemEval's by code where its answer allows (a number, a name in the
+  reply, "I don't know"), else they stay **undecided** unless `--judge` names a model. A local 4B judge errs on about
+  15% of answers and passes 14% of wrong ones (arXiv 2605.12227), more than most gains here. So no judge is the
+  default; one is believed only after `sheet` (100 answers, which system wrote them hidden) is marked by hand and
+  `agree` shows its agreement and kappa.
+- **How long.** With no model: about a second a question of our own and 20 seconds for LongMemEval's (about 250
+  lines each); the 150 in about 15 minutes on 4 workers. With a model answering, add the question: about 5 to 10
+  seconds. A kernel whose writer is a model adds that writer's time per conversation, about 48 a question.

@@ -147,13 +147,13 @@ class Session:
             return 0, None
 
     @classmethod
-    def turn(cls, turn_id, line, since, interrupt=False, input=None, marks=None):
+    def turn(cls, turn_id, line, since, interrupt=False, input=None, marks=None, wait_s=30):
         """`input`: the body's `input` for the line; `marks`: the headers the body marks it with (PROTOCOL.md)."""
         start, first, offset, reply, emote, streamed, calls = time.monotonic(), None, 0, None, None, "", {}
         cls.call("POST", "/v1/events", {"kind": "submitted", "turn_id": turn_id, "text": line,
                                         **({"input": input} if input else {})}, marks)
-        while reply is None and time.monotonic() - start < 30:
-            body = cls.call("GET", f"/v1/effects?since={since}&wait=5&offset={offset}")[1]
+        while reply is None and time.monotonic() - start < wait_s:
+            body = cls.call("GET", f"/v1/effects?since={since}&wait={min(5, wait_s)}&offset={offset}")[1]
             for effect in body["effects"]:
                 if effect["kind"] == "reply_delta":
                     first = first or round(time.monotonic() - start, 3)
@@ -174,6 +174,9 @@ class Session:
                         emote = effect["input"].get("name") if effect["kind"] == "emote" else emote
             if not any(effect["kind"] == "reply_delta" for effect in body["effects"]):
                 since = body["sequence"]
+            done = body.get("turn", {})  # ended with nothing to say (a repeat it refused): no reply is coming
+            if reply is None and done.get("turn_id") == turn_id and done.get("run_status") in ("completed", "failed"):
+                break
         reply = reply or ""
         # What the robot says: the pieces as they stream, then whatever of the final reply they did not hold.
         diverged = not reply.startswith(streamed.rstrip())

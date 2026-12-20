@@ -5,6 +5,7 @@ import io
 import json
 import re
 import tempfile
+import time
 import unittest
 import urllib.request
 from pathlib import Path
@@ -120,6 +121,15 @@ class HaluMemTests(unittest.TestCase):
             self.run_it()
         self.assertEqual(write.call_count, 3)  # one per conversation
         self.assertNotIn("sister", " ".join(call.args[1] for call in write.call_args_list))
+
+    def test_a_reply_the_kernel_will_not_say_twice_ends_the_line_at_once(self):
+        """The dataset sometimes repeats a reply word for word; the kernel says nothing rather than repeat itself."""
+        twice = {**BRAM, "sessions": [session("Jun 01, 2025, 09:00:00", [("It rained.", "Rain again."),
+                                                                          ("It rained more.", "Rain again.")])]}
+        self.data, started = self.write("twice.jsonl", [twice]), time.monotonic()
+        self.run_it()
+        self.assertLess(time.monotonic() - started, 20)  # not the 30 s a reply is waited for
+        self.assertEqual((self.meta()["counts"]["lines"], self.meta()["counts"]["unanswered"]), (2, 1))
 
     def test_a_stopped_run_goes_on_after_the_last_whole_person(self):
         real, seen = halumem.person, []

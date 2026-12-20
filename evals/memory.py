@@ -20,6 +20,7 @@ import json
 import math
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +36,7 @@ SCRIPTED = Path(__file__).with_name("memory.json")
 def heard(path: Path, hours: float | None = None) -> list[tuple[float, dict]]:
     """The journal's heard lines, oldest first: (when, the submitted row's body with `replied`: when its reply
     was delivered and its text, or None, for the gate's replay). Opened read-only."""
-    with sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True) as journal:
+    with closing(sqlite3.connect(f"file:{path}?mode=ro&immutable=1", uri=True)) as journal:
         newest = journal.execute("SELECT max(at) FROM journal").fetchone()[0] or 0
         rows = journal.execute("SELECT kind, turn_id, body, at FROM journal WHERE at >= ? AND kind IN "
                                "('submitted', 'reply') ORDER BY sequence", (newest - hours * 3600 if hours else 0,)).fetchall()

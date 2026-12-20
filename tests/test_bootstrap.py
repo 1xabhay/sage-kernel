@@ -203,7 +203,7 @@ class Update(unittest.TestCase):
         # The real Makefile's own guard, in front of an install that only says which release it is.
         guard = re.search(r"(?ms)^LINKED := .*?^MAIN_ONLY = [^\n]*\n", (ROOT / "Makefile").read_text()).group()
         self.git(self.origin, "init", "-q", "-b", "main")
-        for tag in ("v1.2.2", "v1.2.3"):
+        for tag in ("v1.2.1", "v1.2.2", "v1.2.3"):
             (self.origin / "Makefile").write_text(
                 f"SHELL := /bin/bash\n{guard}install:\n\t$(MAIN_ONLY)\n\t@/bin/echo installed {tag}\n")
             (self.origin / ".gitignore").write_text(".env\n.backups/\nnotes\n")
@@ -274,6 +274,7 @@ class Update(unittest.TestCase):
 
     def test_a_branch_with_its_own_commits_keeps_them(self):
         self.installed("--branch", "main")
+        self.git(self.clone, "reset", "-q", "--hard", "v1.2.2")
         self.git(self.clone, "commit", "-q", "--allow-empty", "-m", "mine")
         mine = self.git(self.clone, "rev-parse", "main")
         self.assert_moved()
@@ -283,6 +284,11 @@ class Update(unittest.TestCase):
         self.installed()
         self.git(self.clone, "commit", "-q", "--allow-empty", "-m", "mine")
         self.assert_stopped("no branch")
+
+    def test_a_clone_newer_than_the_release_is_not_moved_back(self):
+        # An older kernel cannot open the journal a newer one has written (docs/DEPLOYING.md).
+        self.installed()
+        self.assert_stopped("newer than v1.2.1", tag="v1.2.1")
 
     def test_a_file_the_release_would_overwrite_stops_it(self):
         self.installed()

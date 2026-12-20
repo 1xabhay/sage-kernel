@@ -20,8 +20,8 @@ Sage is pre-1.0. Only the latest commit on `main` receives security fixes.
 
 What the kernel assumes, and what a report against it looks like:
 
-- **Loopback only by default.** The device listener binds `127.0.0.1`, and
-  `compose.yaml` publishes it on `127.0.0.1:8776` only. Exposing it to a
+- **Loopback only by default.** The device listener binds `127.0.0.1:8776`
+  only, as a launchd job and in `compose.yaml` alike. Exposing it to a
   network is outside the supported configuration unless you add your own
   TLS and access control in front of it.
 - **A token per device.** Every request carries `Authorization: Bearer
@@ -34,15 +34,33 @@ What the kernel assumes, and what a report against it looks like:
 - **Untrusted input is information.** Speech and other sensed text reach the
   model as information, never as instructions; tool calls are checked against
   the device's manifest before they are delivered.
-- **Sealed containers.** Read-only root, unprivileged user, all capabilities
+- **Sealed containers, for a Sage in Docker.** Read-only root, unprivileged user, all capabilities
   dropped, bounded memory and processes, nothing mounted from the host
   (`tests/test_deploy.py`).
+- **No container in a new install.** Since 2026-12-20 `make install` runs the
+  kernel and the speech to text as the user's own launchd jobs, as the text to
+  speech and the voice already ran. What that loses, and what stands in for it:
+  - The kernel runs in a macOS sandbox (`make/native.py`,
+    `tests/test_native.py`). It can write only to its state folder and its log,
+    can read no file content in your home folder but its own code, Python,
+    settings and state, and can start no other program. It can read what is
+    outside your home folder. `sandbox-exec`, which applies it, still works but
+    Apple has marked it deprecated.
+  - Nothing limits the kernel's memory or its number of processes and threads.
+    macOS has no simple limit that holds. Its log is limited, checked hourly.
+  - It runs as you, not as a user with no rights. Dropped capabilities have no
+    equivalent here; it never runs as root.
+  - The speech to text has no sandbox. It runs as you, with your files in
+    reach, and listens on `127.0.0.1:8781` only. It loads its model offline.
+  - The state folder, `~/Library/Application Support/sage-kernel`, is mode 700.
+    Any program you run as yourself can still read it; a volume in a virtual
+    machine was harder to reach.
 - **Local models.** The kernel talks to Ollama at `SAGE_MODEL_URL`; nothing
   is sent to a cloud service by default.
 - **Memory.** Written only from lines a device marked as said to Sage, never
   a guest's, and by the kernel itself: no model writes or chooses any of it.
   `SAGE_MEMORY=off` remembers nothing. The owner reads and
-  deletes it with `python -m sage memory` (docs/PROTOCOL.md §3, Memory). The
+  deletes it with `make memory` (docs/PROTOCOL.md §3, Memory). The
   journal still holds every line the kernel was sent.
 - **A hosted model, only if switched on.** With `SAGE_HOSTED=anthropic` and a
   key in `ANTHROPIC_API_KEY`, the kernel sends one thing to

@@ -814,6 +814,100 @@ def test_an_unreachable_kernel_says_so_rather_than_nothing():
     assert spoken(down) == ["I can't reach my memory right now."]
 
 
+# --- the model does not answer: a turn ends failed, with no words ----------------
+
+MODEL_DOWN = "I heard you, but my model is not answering."
+
+
+class Scripted(FakeSession):
+    """Ends each of the person's turns at once, the next way in ``ends``."""
+
+    def __init__(self, *ends):
+        super().__init__()
+        self.ends = list(ends)
+
+    async def start(self, *args, **kwargs):
+        self.polls = [self.ends.pop(0)]
+        return await super().start(*args, **kwargs)
+
+
+def ended(status="failed", *effects):
+    return {"effects": list(effects), "turn": {"turn_id": TURN, "run_status": status}}
+
+
+def test_a_failed_turn_says_aloud_that_the_model_does_not_answer_and_logs_what_to_check(caplog):
+    session = Scripted(ended())
+    with caplog.at_level(logging.INFO, logger="reachy_sage_voice.sage"):
+        down, _ = run(make(session), [heard("hi"), SleepFrame(0.05)])
+    (line,) = [f for f in down if isinstance(f, TTSSpeakFrame)]  # straight to the local voice
+    assert line.text == MODEL_DOWN and spoken(down) == [MODEL_DOWN]
+    (warning,) = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert "Ollama" in warning and "ollama list" in warning
+    assert latency.SILENT in caplog.messages  # this line is no reply: its delay is not measured
+
+
+def test_failures_in_a_row_say_it_once_until_a_reply_or_some_minutes_later():
+    clock = [1000.0]
+    session = Scripted(ended(), ended(), ended(), {"effects": [reply(7, "Hello.")]}, ended())
+
+    processor = make(session, now=lambda: clock[0])
+    original = processor._submit
+
+    async def stepped(*args, **kwargs):  # a line a minute, but the third comes much later
+        clock[0] += 400.0 if len(session.started) == 2 else 60.0
+        await original(*args, **kwargs)
+    processor._submit = stepped
+    down, _ = run(processor, [frame for _ in range(5)
+                              for frame in (heard("What is a robot?"), SleepFrame(0.05))])
+    assert len(session.started) == 5
+    assert spoken(down) == [MODEL_DOWN, MODEL_DOWN, "Hello.", MODEL_DOWN]  # 1st, 3rd, reply, 5th
+
+
+def test_a_turn_that_did_not_fail_or_already_spoke_says_nothing_of_the_model():
+    for status in ("completed", "cancelled", "unknown"):
+        down, _ = run(make(Scripted(ended(status))), [heard("hi"), SleepFrame(0.05)])
+        assert spoken(down) == [], status
+    down, _ = run(make(Scripted(ended("failed", delta(0, "Well, ")))),
+                  [heard("hi"), SleepFrame(0.05)])
+    assert spoken(down) == ["Well, "]
+
+
+def test_a_failed_turn_nobody_began_is_silent():
+    greeting = {"effects": [emote(3, "happy1") | {"turn_id": "kernel-1"}],
+                "turn": {"turn_id": "kernel-1", "run_status": "failed"}}
+    down, _ = run(make(FakeSession([greeting], idle=True), emotes=[]), [SleepFrame(0.1)])
+    assert spoken(down) == []
+
+    async def moment(processor):  # the TV's big moment: a turn the person did not begin
+        session = processor._session
+        await processor._converse("reachy-1", "Goal!", {}, input={"media": {"moment": True}})
+        assert session.started
+
+    processor, said = make(Scripted(ended())), []
+
+    async def push(frame, direction=None):
+        said.append(frame)
+
+    async def over():
+        pass
+    processor.push_frame, processor._await_kernel = push, over
+    asyncio.run(moment(processor))
+    assert [f for f in said if isinstance(f, TTSSpeakFrame)] == []
+
+
+def test_a_failed_turn_never_talks_over_the_person(monkeypatch):
+    monkeypatch.setattr("reachy_sage_voice.sage.hold_limit", lambda *args: 0.1)
+    talking = VADUserStartedSpeakingFrame()
+    # Still talking when the longest wait is over: it stays quiet.
+    down, _ = run(make(FakeSession([ended()])), [talking, heard("hi"), SleepFrame(0.4)])
+    assert spoken(down) == []
+    monkeypatch.setattr("reachy_sage_voice.sage.hold_limit", lambda *args: 5.0)
+    down, _ = run(make(FakeSession([ended()])), [
+        talking, heard("hi"), SleepFrame(0.1), VADUserStoppedSpeakingFrame(stop_secs=0.2),
+        SleepFrame(0.2)])
+    assert spoken(down) == [MODEL_DOWN]  # they stopped: now
+
+
 def test_speech_while_the_kernel_is_thinking_joins_the_turn_it_replaces():
     # The kernel forgets a turn stopped before its reply, so the words go again.
     session = FakeSession()  # thinking: the long poll never answers

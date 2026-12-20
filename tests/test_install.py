@@ -34,7 +34,7 @@ URLS = {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:8776", "SAGE_VOICE_STT_URL": 
 
 
 class Mac:
-    """A Mac as the installer sees it: the tools it has, what fails, and everything that was run."""
+    """A Mac with Sage in Docker, as the installer sees it (a new one: tests/test_native.py): the tools it has, what fails, and everything that was run."""
 
     def __init__(self, tools=TOOLS, fails=()):
         self.tools, self.fails, self.ran = set(tools), fails, []
@@ -61,7 +61,8 @@ class Install(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root, self.settings = Path(folder.name) / "sage-kernel", Path(folder.name) / "home" / "sage_voice" / ".env"
         self.docker, self.plugins = Path(folder.name) / "home" / ".docker" / "config.json", Path(folder.name) / "plugins"
-        for name, value in (("DOCKER_CONFIG", self.docker), ("PLUGINS", self.plugins)):  # never the real home's
+        for name, value in (("DOCKER_CONFIG", self.docker), ("PLUGINS", self.plugins),
+                            ("STATE", Path(folder.name) / "state")):  # never the real home's
             patch = mock.patch.object(install, name, value, create=True)
             patch.start()
             self.addCleanup(patch.stop)
@@ -148,7 +149,7 @@ class Install(unittest.TestCase):
             self.install(mac)
         self.assertIn("brew install docker-compose", str(stop.exception))
         self.assertIn("cliPluginsExtraDirs", str(stop.exception))  # Homebrew's caveat: Docker does not find it otherwise
-        self.assertEqual(len(mac.ran), 2, mac.ran)  # the robot's status and this check: no VM, no pull
+        self.assertEqual(len(mac.ran), 3, mac.ran)  # the robot's status, the volume and this check: no VM, no pull
         self.assertFalse((self.root / ".env").exists())
         self.assertFalse(self.settings.exists())
 

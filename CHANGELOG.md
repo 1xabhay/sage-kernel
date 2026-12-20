@@ -11,6 +11,12 @@ and every protocol change is listed under **Protocol**.
 
 ### Changed
 
+- A new install uses no Docker, no Colima and no virtual machine (2026-12-20). The kernel and the speech to text
+  run as launchd jobs on an export of one commit, the kernel in a macOS sandbox, its state in
+  `~/Library/Application Support/sage-kernel`. An install in Docker stays in Docker, and nothing moves its journal.
+  `make backup`, `restore`, `sage-up`, `sage-down`, `prune` and `uninstall` work for both. New: `make native-on`
+  (deploy and rollback without Docker) and `make memory` (both). Not in the new install: song research, web search
+  and the voiceprint (`enroll`). What the container protected and the sandbox does not is in SECURITY.md.
 - Memory is kept after the conversation, not by the model mid-turn (owner, 2026-11-21: only what
   is said to Sage; a guest for one conversation; overheard speech never). `remember` and `forget`
   are gone from the answer's schema, the prompt and the examples. A conversation ends 5 minutes
@@ -146,6 +152,11 @@ and every protocol change is listed under **Protocol**.
 
 ### Fixed
 
+- The voice says "I heard you, but my model is not answering." when a turn the person began fails with no words,
+  and logs the Ollama command to check; it used to say nothing. Not for a turn nobody began, not over
+  someone speaking, and for failures in a row again only after 5 minutes.
+- On a Mac, `talk` with a microphone that gives nothing ends with one line naming the Mac's microphone setting, not a
+  traceback about the robot's mic. It prints the same line, and goes on, after 10 seconds of exactly zero audio.
 - A release's `install.sh` moves an install that is there to that release; it left it on the old version. Local
   changes, commits on no branch, or a clone newer than the release stop it before it changes anything.
 

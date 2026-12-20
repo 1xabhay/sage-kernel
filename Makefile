@@ -28,11 +28,17 @@ LIVE := sage-kernel-kernel-1
 SAGE_DOCKER ?= $(or $(shell sed -n 's/^SAGE_DOCKER=//p' .env 2>/dev/null),docker --context colima)
 export SAGE_DOCKER
 DEPLOY_LOG ?= $(HOME)/Library/Logs/reachy-sage/DEPLOYS.log
+# An install without Docker (make/native.py) keeps its state in this folder, and is one because the folder is there.
+STATE := $(HOME)/Library/Application Support/sage-kernel
+NATIVE := $(shell [ ! -d "$(STATE)" ] || echo yes)
+KERNEL_LABEL := ai.sage.kernel
+DOCKER_ONLY = @[ -z "$(NATIVE)" ] || { echo "make $@: this Sage runs without Docker, and $@ is for the one in Docker. \
+  Its deploy and rollback: make native-on SHA=<commit>; off: make sage-down" >&2; exit 1; }
 # Every project in the monorepo.
 PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
 .PHONY: conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
   conformance eval source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
-  prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill uninstall
+  prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill uninstall native-on memory
 
 help:
 	@echo "make test        unit + conformance inside the commit's image (dirty tree: dev-<lane> image)"
@@ -44,6 +50,8 @@ help:
 	@echo "make restore     BACKUP=<file>, after make sage-down: into the live volume; the old journal is moved aside"
 	@echo "make deploy      main checkout only: image, test, backup, up that image, check mounts + hello, log it"
 	@echo "                 (make up is make deploy)"
+	@echo "make native-on   without Docker: the kernel of SHA (HEAD) as a launchd job; also the rollback"
+	@echo "make memory      what Sage remembers; ARGS='forget 3' | 'edit 3 \"text\"' | 'add \"text\"'"
 	@echo "make sage-up     the whole of Sage: VM, kernel, services, TTS, voice; back by itself after a reboot"
 	@echo "make sage-down   backs up the journal, stops everything, removes nothing; stays down across a reboot"
 	@echo "make uninstall   undoes make install: jobs and containers removed; memory, backups and settings kept"
@@ -81,6 +89,7 @@ CHECK_LIVE = @docker inspect -f '{{range .Mounts}}{{.Name}}->{{.Destination}} {{
 # The kernel on 127.0.0.1:8776 (the old kernel keeps 8765/8766). Needs SAGE_DEVICES in the environment or .env.
 deploy:
 	$(MAIN_ONLY)
+	$(DOCKER_ONLY)
 	@mkdir -p .deploy && set -o pipefail && $(MAKE) image test backup 2>&1 | tee .deploy/$(SHA).log
 	SAGE_TAG=$(SHA) docker compose up -d --wait kernel
 	$(CHECK_LIVE)
@@ -92,6 +101,7 @@ up: deploy
 # Rollback, or any image make image built before: SAGE_TAG=<sha> make up-tag. No build, no tests.
 up-tag:
 	$(MAIN_ONLY)
+	$(DOCKER_ONLY)
 	@[ -n "$(SAGE_TAG)" ] || { echo "usage: SAGE_TAG=<sha> make up-tag (images: docker images sage-kernel)" >&2; exit 1; }
 	docker image inspect sage-kernel:$(SAGE_TAG) > /dev/null
 	SAGE_TAG=$(SAGE_TAG) docker compose up -d --wait kernel
@@ -101,22 +111,37 @@ up-tag:
 # Stops the kernel; the journal stays in its volume. The tag is not needed to stop it.
 down:
 	$(MAIN_ONLY)
+	$(DOCKER_ONLY)
 	SAGE_TAG=none docker compose down
 
 # A consistent, read-only copy of the live journal (sqlite's serialize over a mode=ro connection, inside the
-# running container), mode 600, integrity-checked. Safe at any time: it never writes to the container.
-# A first install has no journal volume yet: there is nothing to back up, and make up goes on. A volume with
+# running container, or here without Docker), mode 600, integrity-checked. Safe at any time: it never writes to
+# the journal. A first install has none yet: there is nothing to back up, and make up goes on. A volume with
 # no running kernel to read it is still a failure.
+HAS_JOURNAL = $(if $(NATIVE),[ -f "$(JOURNAL)" ],volumes=$$($(SAGE_DOCKER) volume ls -q) \
+	  || { echo "make $@: Docker does not answer" >&2; exit 1; }; echo "$$volumes" | grep -qx sage-kernel_kernel-data)
+READ_JOURNAL = $(if $(NATIVE),$(PYTHON),$(SAGE_DOCKER) exec $(LIVE) python3)
+JOURNAL = $(if $(NATIVE),$(STATE),/data)/kernel.sqlite3
 backup:
-	@volumes=$$($(SAGE_DOCKER) volume ls -q) || { echo "make $@: Docker does not answer" >&2; exit 1; }; \
-	  echo "$$volumes" | grep -qx sage-kernel_kernel-data \
-	  || { echo "make $@: no journal volume yet (a first install): nothing to back up"; exit 0; }; \
+	@$(HAS_JOURNAL) \
+	  || { echo "make $@: no journal yet (a first install): nothing to back up"; exit 0; }; \
 	  umask 077 && mkdir -p .backups && f=.backups/journal-$$(date -u +%Y%m%dT%H%M%SZ).sqlite3 \
-	  && $(SAGE_DOCKER) exec $(LIVE) python3 -c "import sqlite3, sys; sys.stdout.buffer.write(sqlite3.connect(\
-	  'file:/data/kernel.sqlite3?mode=ro', uri=True).serialize())" > $$f && [ -s $$f ] \
+	  && $(READ_JOURNAL) -c "import sqlite3, sys; sys.stdout.buffer.write(sqlite3.connect(\
+	  'file:' + sys.argv[1] + '?mode=ro', uri=True).serialize())" "$(JOURNAL)" > $$f && [ -s $$f ] \
 	  && [ "$$($(PYTHON) -c "import sqlite3, sys; print(sqlite3.connect(f'file:{sys.argv[1]}?immutable=1', \
 	  uri=True).execute('pragma integrity_check').fetchone()[0])" $$f)" = ok ] && echo "backup: $$f" \
 	  || { echo "make $@: no good copy of the live journal" >&2; rm -f $$f; exit 1; }
+
+# Without Docker: the kernel of one commit as a launchd job (make/native.py). make install runs it; by hand it is
+# the deploy and the rollback (SHA=<commit>). It refuses on an install in Docker: its memory would be left behind.
+native-on:
+	$(MAIN_ONLY)
+	$(PYTHON) make/native.py on "$(SHA)"
+
+# The owner's view of memory, by the kernel that runs: make memory, or ARGS='forget 3'.
+memory:
+	@$(if $(NATIVE),cd "$$(plutil -extract WorkingDirectory raw "$(HOME)/Library/LaunchAgents/$(KERNEL_LABEL).plist")" \
+	  && SAGE_STATE_DIR="$(STATE)" .venv/bin/python,$(SAGE_DOCKER) exec $(LIVE) python) -m sage memory $(or $(ARGS),list)
 
 # The main checkout, whichever worktree runs this: the live journal's backups and the voice's exports.
 MAIN_ROOT := $(shell cd "$$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)
@@ -193,12 +218,16 @@ UP_PLIST ?= $(HOME)/Library/LaunchAgents/$(UP_LABEL).plist
 UP_LOG ?= $(HOME)/Library/Logs/reachy-sage/up.log
 sage-up:
 	$(MAIN_ONLY)
+ifdef NATIVE
+	$(PYTHON) make/updown.py up
+else
 	@mkdir -p "$(dir $(UP_PLIST))" "$(dir $(UP_LOG))"
 	@sed -e "s|@LABEL@|$(UP_LABEL)|g" -e "s|@ROOT@|$(MAIN_ROOT)|g" -e "s|@PATH@|$(LAUNCH_PATH)|g" \
 	  -e "s|@LOG@|$(UP_LOG)|g" make/up.plist.in > "$(UP_PLIST)"
 	plutil -lint -s "$(UP_PLIST)"
 	$(PYTHON) make/updown.py up
 	$(CHECK_LIVE)
+endif
 
 sage-down:
 	$(MAIN_ONLY)
@@ -256,7 +285,7 @@ eval: test-image
 # Source-tree checks on the host (sealed containers, ignore files, hooks, no machine names, the core's
 # imports); they need the checkout, so they skip inside the image.
 source:
-	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_uninstall tests.test_bootstrap tests.test_incidents $(if $(wildcard tests/test_docs.py),tests.test_docs)
+	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_uninstall tests.test_bootstrap tests.test_native tests.test_incidents $(if $(wildcard tests/test_docs.py),tests.test_docs)
 	$(MAKE) conformance-device
 
 # A body against this kernel: the text body, or SAGE_DEVICE_CMD="<command>" for another (conformance/test_device.py).
@@ -275,6 +304,7 @@ docs:
 # SINCE=30 make latency keeps the last 30 minutes. ponytail: docker cp of a live WAL database can tear if the
 # kernel checkpoints mid-copy; rerun, or snapshot with sqlite3's backup API if it ever matters.
 latency:
+	$(DOCKER_ONLY)
 	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT \
 	  && docker cp -q sage-kernel-kernel-1:/data/kernel.sqlite3 "$$dir/" \
 	  && for end in -wal -shm; do docker cp -q sage-kernel-kernel-1:/data/kernel.sqlite3$$end "$$dir/" 2>/dev/null || true; done \

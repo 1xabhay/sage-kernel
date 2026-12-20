@@ -2,10 +2,12 @@
 
 Host-only (make source): the image ships without install.sh. The script is never run for real: HOME is a
 temporary folder and PATH holds only fakes of uname, brew, git, make and the rest. A fake answers the
-questions the script asks (which system, which Python, whose clone) and logs every other call.
+questions the script asks (which system, which Python, whose clone) and logs every other call. Update is
+the one class with the real git and make, on throwaway repositories in that folder.
 """
 
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -106,7 +108,9 @@ class Bootstrap(unittest.TestCase):
                 self.log.unlink(missing_ok=True)
                 code, said, ran = self.sh(FAKE_ORIGIN=origin)
                 self.assertEqual(code, 0, said)
-                self.assertEqual(ran, [f"git -C {self.clone} fetch origin", f"make -C {self.clone} install"])
+                self.assertTrue([step for step in ran if step.startswith(f"git -C {self.clone} fetch origin")], ran)
+                self.assertEqual([step for step in ran if " clone " in step], [])
+                self.assertEqual(ran[-1], f"make -C {self.clone} install")
 
     def test_a_folder_that_is_not_this_repository_stops_it(self):
         self.clone.mkdir()
@@ -125,7 +129,7 @@ class Bootstrap(unittest.TestCase):
 
     def test_it_is_short_strict_and_says_what_it_does_not_do(self):
         text = self.script()
-        self.assertLessEqual(len(text.splitlines()), 45)
+        self.assertLessEqual(len(text.splitlines()), 55)
         self.assertRegex(text, r"(?m)^set -eu$")
         self.assertNotRegex(text, r"(?m)^[^#\n]*\bsudo\b")
         header = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))
@@ -173,6 +177,127 @@ class Stamped(Bootstrap):
             if "uses:" in line:
                 self.assertRegex(line, r"@[0-9a-f]{40} # v")
         self.assertIn("gh release create", text)
+
+
+@unittest.skipUnless((ROOT / "Makefile").exists() and shutil.which("git") and shutil.which("make"),
+                     "checks the source tree, with git and make")
+class Update(unittest.TestCase):
+    """A release's install.sh over an install that is there: it moves to that release, and loses nothing."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        top = Path(folder.name).resolve()
+        self.home, self.bin, self.origin = top / "home", top / "bin", top / "1xabhay" / "sage-kernel"
+        self.clone, self.file = self.home / "sage-kernel", top / "install.sh"
+        for path in (self.home, self.bin, self.origin):
+            path.mkdir(parents=True)
+        for tool in EVERY:
+            real = f'#!/bin/sh\nexec {shutil.which(tool)} "$@"\n' if tool in ("git", "make") else FAKE
+            (self.bin / tool).write_text(real)
+            (self.bin / tool).chmod(0o755)
+        self.env = {"HOME": str(self.home), "PATH": str(self.bin), "FAKE_LOG": str(top / "log"), "FAKE_OS": "Darwin",
+                    "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+                    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
+        # The real Makefile's own guard, in front of an install that only says which release it is.
+        guard = re.search(r"(?ms)^LINKED := .*?^MAIN_ONLY = [^\n]*\n", (ROOT / "Makefile").read_text()).group()
+        self.git(self.origin, "init", "-q", "-b", "main")
+        for tag in ("v1.2.1", "v1.2.2", "v1.2.3"):
+            (self.origin / "Makefile").write_text(
+                f"SHELL := /bin/bash\n{guard}install:\n\t$(MAIN_ONLY)\n\t@/bin/echo installed {tag}\n")
+            (self.origin / ".gitignore").write_text(".env\n.backups/\nnotes\n")
+            if tag == "v1.2.3":
+                (self.origin / "notes").write_text("the release's")
+            self.git(self.origin, "add", "-A", "-f")
+            self.git(self.origin, "commit", "-q", "-m", tag)
+            self.git(self.origin, "tag", "-a", tag, "-m", tag)
+
+    def git(self, where, *args):
+        return subprocess.run([shutil.which("git"), "-C", str(where), *args], env=self.env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def installed(self, *how):
+        """The install that is there: a clone of the older release, or as `how` says."""
+        self.git(self.home, "clone", "-q", *(how or ("--branch", "v1.2.2")), f"file://{self.origin}", str(self.clone))
+
+    def update(self, tag="v1.2.3"):
+        stamped = subprocess.run([sys.executable, str(STAMP), tag], capture_output=True, text=True, check=True)
+        self.file.write_text(stamped.stdout)
+        done = subprocess.run(["/bin/sh", str(self.file)], env=self.env, cwd=self.home, check=False,
+                              capture_output=True, text=True)
+        return done.returncode, done.stdout + done.stderr
+
+    def assert_moved(self):
+        code, said = self.update()
+        self.assertEqual(code, 0, said)
+        self.assertIn("\ninstalled v1.2.3\n", said)
+        self.assertEqual(self.git(self.clone, "rev-parse", "HEAD"), self.git(self.origin, "rev-parse", "v1.2.3^{commit}"))
+
+    def assert_stopped(self, *words, tag="v1.2.3"):
+        def state():
+            return (self.git(self.clone, "rev-parse", "HEAD"), self.git(self.clone, "status", "--porcelain", "--branch"),
+                    {f: f.read_bytes() for f in self.clone.iterdir() if f.is_file()})
+        before = state()
+        code, said = self.update(tag)
+        self.assertNotEqual(code, 0, said)
+        self.assertNotIn("\ninstalled", said)
+        self.assertIn("install.sh: ", said)
+        for word in (str(self.clone), *words):
+            self.assertIn(word, said)
+        self.assertEqual(state(), before)
+
+    def test_an_older_release_moves_to_this_one_and_a_second_run_stays_there(self):
+        self.installed()
+        self.assert_moved()
+        self.assert_moved()
+
+    def test_a_shallow_clone_moves_too(self):
+        self.installed("--depth", "1", "--branch", "v1.2.2")
+        self.assert_moved()
+
+    def test_settings_backups_and_stray_files_survive(self):
+        self.installed()
+        kept = [self.clone / name for name in (".env", ".backups/journal", ".DS_Store")]
+        for file in kept:
+            file.parent.mkdir(exist_ok=True)
+            file.write_text("mine")
+        self.assert_moved()
+        self.assertEqual([file.read_text() for file in kept], ["mine"] * 3)
+
+    def test_local_changes_stop_it(self):
+        self.installed()
+        (self.clone / ".gitignore").write_text(".env\n")
+        self.assert_stopped("local changes")
+        self.git(self.clone, "add", "-A")
+        self.assert_stopped("local changes")
+
+    def test_a_branch_with_its_own_commits_keeps_them(self):
+        self.installed("--branch", "main")
+        self.git(self.clone, "reset", "-q", "--hard", "v1.2.2")
+        self.git(self.clone, "commit", "-q", "--allow-empty", "-m", "mine")
+        mine = self.git(self.clone, "rev-parse", "main")
+        self.assert_moved()
+        self.assertEqual(self.git(self.clone, "rev-parse", "main"), mine)
+
+    def test_commits_on_no_branch_stop_it(self):
+        self.installed()
+        self.git(self.clone, "commit", "-q", "--allow-empty", "-m", "mine")
+        self.assert_stopped("no branch")
+
+    def test_a_clone_newer_than_the_release_is_not_moved_back(self):
+        # An older kernel cannot open the journal a newer one has written (docs/DEPLOYING.md).
+        self.installed()
+        self.assert_stopped("newer than v1.2.1", tag="v1.2.1")
+
+    def test_a_file_the_release_would_overwrite_stops_it(self):
+        self.installed()
+        (self.clone / "notes").write_text("mine")  # ignored here, tracked in the release
+        self.assert_stopped("v1.2.3")
+
+    def test_a_release_that_cannot_be_fetched_stops_it(self):
+        self.installed()
+        self.assert_stopped("v9.9.9", tag="v9.9.9")
 
 
 if __name__ == "__main__":

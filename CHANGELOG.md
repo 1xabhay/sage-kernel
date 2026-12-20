@@ -124,6 +124,11 @@ and every protocol change is listed under **Protocol**.
   is delivered as its tool effects alone, with no reply; a turn with no reply is not kept in the
   model's context; `SAGE_NUDGE_GAP_S` defaults to 1200 and doubles per unanswered nudge.
 
+### Fixed
+
+- A release's `install.sh` moves an install that is there to that release; it left it on the old version. Local
+  changes, commits on no branch, or a clone newer than the release stop it before it changes anything.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

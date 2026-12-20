@@ -18,14 +18,15 @@ sh ~/sage-kernel/install.sh
 ```
 
 - **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh) and the Xcode command line tools; the
-  installer stops without them. 16 GB of memory is recommended, not checked: it starts a VM with 8 GB, and less
-  is not yet measured. About 8 GB of downloads (an estimate). No account, no cloud, no telemetry.
+  installer stops without them. No Docker and no virtual machine. 16 GB of memory is recommended, not checked:
+  less is not yet measured. Several GB of downloads, most of it models. No account, no cloud, no telemetry.
 - **If it stops,** fix what its last lines name and run it again: what is done is kept.
 - **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
 - **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
 
 **Status:** on 2026-12-19 the install ran end to end on the author's Mac, with a robot and with none, over an
-existing install, and Sage answered on both. Not yet proven: a Mac that has never had Sage.
+existing install in Docker, and Sage answered on both. The install without Docker is newer: it is tested on
+GitHub's Macs, and nobody has talked to it yet.
 
 - **Fully local.** Speech to text, the model and the voice run on your Mac. Web search and song research use
   the internet; both are off until you set them.
@@ -73,7 +74,7 @@ identity, memory, the journal and authorization, and never gets a shell of its o
 ### Quick start
 
 With a Reachy Mini on your network and a Mac, one command takes a fresh clone to a talking robot
-(`brew install colima docker docker-compose uv ollama` first). It checks the tools, the robot and Docker, writes
+(`brew install uv ollama` first). It checks the tools and the robot, writes
 both settings files with one new token, and deploys every part in order:
 
 ```sh
@@ -84,7 +85,7 @@ No robot? `make install` alone sets Sage up for the Mac itself, and
 `make -C devices/reachy-mini/apps/reachy_sage_voice talk` then talks with it on the Mac's microphone and
 speaker (headphones for the first try).
 
-For the kernel alone, you need Docker with Compose v2, `make`, and [Ollama](https://ollama.com) on the
+For the kernel alone, in a sealed container, you need Docker with Compose v2, `make`, and [Ollama](https://ollama.com) on the
 same machine. No GPU is needed for the tests.
 
 ```sh

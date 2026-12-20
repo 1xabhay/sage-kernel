@@ -6,7 +6,7 @@ For anyone. You do not need to know how to code, and you do not need a robot.
 
 - A Mac with an Apple chip: M1 or newer. To check, open the Apple menu, then **About This Mac**.
 - 16 GB of memory is recommended. With less, it may be slow or not start.
-- About 8 GB of downloads, so use good Wi-Fi. The first install can take a while, and most of it is waiting.
+- Several GB of downloads, so use good Wi-Fi. The first install can take a while, and most of it is waiting.
 - [Homebrew](https://brew.sh), a free tool that installs other tools. Its page has one line to paste.
 
 **What is Terminal?** An app already on your Mac where you paste a line and press Return. Press Command and
@@ -43,12 +43,17 @@ You can talk over it and it stops. It answers anything clear that it hears, the 
 
 ## After you restart your Mac
 
+Sage comes back by itself when you log in. Wait a minute, then use the talk line above.
+
+To give your Mac its memory back when you are not using Sage, turn it off. What Sage remembers is kept.
+
 ```sh
-colima start
+make -C ~/sage-kernel sage-down
 ```
 
-Wait for it to finish, then use the talk line above. To give your Mac its memory back when you are not using Sage,
-use `colima stop`. What Sage remembers is kept.
+To turn it on again, use the same line with `sage-up` at the end.
+
+(Did you install Sage before 2026-12-20? Then it runs in Docker and stays there: after a restart, run `colima start`.)
 
 ## If something is wrong
 
@@ -57,7 +62,7 @@ use `colima stop`. What Sage remembers is kept.
 | It never answers | System Settings, Privacy & Security, Microphone: turn Terminal on. Then stop Sage and start it again. |
 | It hears the wrong microphone | System Settings, Sound, Input: choose the one you want. Then stop Sage and start it again. |
 | It answers itself | Use headphones. |
-| It says a service does not answer | `colima start`, wait a minute, and start it again. |
+| It says a service does not answer | `make -C ~/sage-kernel sage-up`, then start it again. |
 | It is very slow | Close big apps. The first answer is the slowest. |
 | Anything else | [Tell us here](https://github.com/1xabhay/sage-kernel/issues/104), with the last lines you see. Remove anything private first. |
 
@@ -65,7 +70,7 @@ use `colima stop`. What Sage remembers is kept.
 
 What you say is turned into text, answered and spoken on your Mac. There is no account, and nothing is sent to us.
 Web search is off unless you turn it on. Sage keeps what it remembers in a file on your Mac, so anyone who can use
-your Mac could read it. It is always listening while it runs, so tell the people around you.
+your Mac could read it. To see it: `make -C ~/sage-kernel memory`. It is always listening while it runs, so tell the people around you.
 
 Sage is a computer program. It can mishear you, and it can be wrong. Do not use it for medical or other
 urgent help.

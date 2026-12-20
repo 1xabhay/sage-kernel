@@ -146,6 +146,8 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["enroll"]:
         for name, score in enroll(Path(sys.argv[2]), Path(sys.argv[3])):
             print(f"{score:.2f}  {name}")  # a low one may be someone else: delete it and enroll again
+    elif sys.argv[1:] == ["fetch"]:  # make stt-on: the weights into the cache, as the image's build does
+        load(), load_speaker()
     else:
         import uvicorn
 

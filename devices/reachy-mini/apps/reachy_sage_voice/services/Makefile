@@ -1,4 +1,4 @@
-.PHONY: test test-models test-research test-align lint imports vuln secrets up down hygiene deploy up-tag
+.PHONY: stt-on test test-models test-research test-align lint imports vuln secrets up down hygiene deploy up-tag
 
 # Native runs share one Hugging Face cache under the main checkout's .deploy, whichever worktree or
 # export runs (docs/DEPLOYING.md, "Voice services: the native TTS"). Until that folder exists, and in a
@@ -13,6 +13,10 @@ SAGE_SERVICES_TAG := $(or $(shell docker inspect -f '{{.Config.Image}}' reachy-s
   | sed 's/.*://'),dev)
 endif
 export SAGE_SERVICES_TAG
+
+# An install without Docker (the root's make/native.py) has the STT as a launchd job, and no song research.
+DOCKER_ONLY = @[ ! -d "$(HOME)/Library/Application Support/sage-kernel" ] || { echo "make $@: this Sage runs without\
+  Docker, and $@ works only in Docker so far. The speech to text's own deploy is make stt-on." >&2; exit 1; }
 
 # What the commit gate and CI run of this folder: the tests that load no model.
 test: test-research test-align
@@ -68,6 +72,7 @@ HEALTH = for port in 8781 8783; do curl -sf -m 5 http://127.0.0.1:$$port/health 
   || { echo "make $@: nothing ready on 127.0.0.1:$$port" >&2; exit 1; }; done
 
 deploy:
+	$(DOCKER_ONLY)
 	@sha=$$(git rev-parse --short=12 "$(SHA)^{commit}") && prev=$(SAGE_SERVICES_TAG) || exit 1; \
 	top=$$(git rev-parse --show-toplevel) && here=$$(git rev-parse --show-prefix) || exit 1; \
 	for s in $(SERVICES); do git -C "$$top" archive "$$sha:$$here$$s" | docker build -q -t reachy-sage-$$s:$$sha - > /dev/null \
@@ -111,6 +116,7 @@ hygiene: lint imports vuln secrets test
 RECORDINGS ?= profiles/recordings
 VOICEPRINT := docker compose run -T --rm --no-deps -v reachy-sage-voice-profiles:/out stt
 enroll:
+	$(DOCKER_ONLY)
 	@test -n "$$(ls "$(RECORDINGS)"/*.wav 2>/dev/null)" || { echo "no WAVs in $(RECORDINGS): make enroll RECORDINGS=<folder>"; exit 1; }
 	(cd "$(RECORDINGS)" && COPYFILE_DISABLE=1 tar -c *.wav) | $(VOICEPRINT) sh -c \
 	  'mkdir /tmp/recordings && tar -x -C /tmp/recordings && python app.py enroll /tmp/recordings /out/owner.npy'
@@ -118,6 +124,7 @@ enroll:
 
 # The voiceprint deleted, the STT restarted: it hears everyone again.
 unenroll:
+	$(DOCKER_ONLY)
 	$(VOICEPRINT) rm -f /out/owner.npy
 	docker compose restart stt
 
@@ -147,6 +154,8 @@ native-tts:
 # never loaded twice. If they fail, or the new agent does not answer, the agent that ran before is loaded
 # again. Rollback: make pocket-on SHA=<previous> (the last three exports stay; grep tts DEPLOY_LOG).
 COLIMA ?= docker --context colima
+# Which service pocket-on runs: the TTS, or for stt-on the speech to text.
+POCKET_SERVICE ?= tts
 POCKET_PORT ?= 8782
 POCKET_PID := .local/pocket-$(POCKET_PORT).pid
 POCKET_LOG ?= $(HOME)/Library/Logs/reachy-sage/tts-pocket.log
@@ -158,14 +167,21 @@ POCKET_SERVICES ?= $(CURDIR)
 # ponytail: how long pocket-on waits for the new agent to answer, a guess never measured natively: set
 # it from the first real run's log.
 POCKET_WAIT_S ?= 120
-export SHA DEPLOY_ROOT DEPLOY_LOG COLIMA POCKET_PORT POCKET_PID POCKET_LOG POCKET_LABEL POCKET_PLIST POCKET_WAIT_S
+export SHA DEPLOY_ROOT DEPLOY_LOG COLIMA POCKET_SERVICE POCKET_PORT POCKET_PID POCKET_LOG POCKET_LABEL POCKET_PLIST POCKET_WAIT_S
 pocket-plist:
 	mkdir -p "$$(dirname "$(POCKET_PLIST)")" "$$(dirname "$(POCKET_LOG)")"
-	sed -e "s|@LABEL@|$(POCKET_LABEL)|g" -e "s|@SERVICES@|$(POCKET_SERVICES)|g" -e "s|@PORT@|$(POCKET_PORT)|g" \
+	sed -e "s|@LABEL@|$(POCKET_LABEL)|g" -e "s|@SERVICES@/tts|@SERVICES@/$(POCKET_SERVICE)|g" -e "s|@SERVICES@|$(POCKET_SERVICES)|g" -e "s|@PORT@|$(POCKET_PORT)|g" \
 	  -e "s|@LOG@|$(POCKET_LOG)|g" -e "s|@HF@|$(HF_HOME)|g" pocket.plist.in > "$(POCKET_PLIST)"
 
 pocket-on:
 	@sh pocket.sh
+
+# The speech to text without Docker (make install on a new Mac): the same script, its own agent. Rollback:
+# make stt-on SHA=<previous>. It refuses while the STT in Docker holds the port, and never stops that one.
+STT_LABEL := ai.sage.reachy-stt
+stt-on:
+	@$(MAKE) -s pocket-on POCKET_SERVICE=stt POCKET_LABEL=$(STT_LABEL) POCKET_PORT=8781 \
+	  POCKET_LOG="$(HOME)/Library/Logs/reachy-sage/stt.log" POCKET_PLIST="$(HOME)/Library/LaunchAgents/$(STT_LABEL).plist"
 
 # The plist goes too, or the next login starts azelma again. Nothing else is started: this Mac has
 # no Docker TTS container any more (make up builds one from the working tree).

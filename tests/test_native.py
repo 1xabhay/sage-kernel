@@ -261,9 +261,10 @@ class Native(unittest.TestCase):
         self.assertEqual(stat.S_IMODE((self.state / "kernel.sqlite3").stat().st_mode), 0o600)
         # The same sandbox around what a kernel must never do.
         python = job["ProgramArguments"].index(str(app / ".venv" / "bin" / "python"))
-        tries = ("open('%s/made', 'w')" % self.home, "open('%s/diary').read()" % self.home,
-                 "open('%s/make/native.py', 'a')" % app, "__import__('os').execv('/bin/sh', ['sh', '-c', 'true'])")
-        for code in (*tries, "open('%s/fine', 'w')" % self.state):
+        tries = (f"open({str(self.home / 'made')!r}, 'w')", f"open({str(self.home / 'diary')!r}).read()",
+                 f"open({str(app / 'make' / 'native.py')!r}, 'a')",
+                 "__import__('os').execv('/bin/sh', ['sh', '-c', 'true'])")
+        for code in (*tries, f"open({str(self.state / 'fine')!r}, 'w')"):
             done = subprocess.run([*job["ProgramArguments"][:python + 1], "-c", code], cwd=app, env=env,
                                   capture_output=True, text=True, check=False)
             with self.subTest(code=code):
@@ -318,6 +319,7 @@ class Native(unittest.TestCase):
         self.assertNotRegex(said + "\n".join(mac.ran), "(?i)docker|colima")
         with self.assertRaisesRegex(SystemExit, "nothing was removed"):
             self.uninstall(Mac(loaded=JOBS, fails=("make backup",)))
+        self.uninstall(Mac(fails=("make backup",)))  # after make sage-down, as the message says
 
     def test_restore_moves_the_journal_aside_and_is_refused_while_the_kernel_runs(self):
         journal, backup = self.journal(), self.home / "copy.sqlite3"
@@ -355,6 +357,15 @@ class Native(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(copy.stat().st_mode), 0o600)
         self.assertEqual(restore.check(copy), (1, 7))
         self.assertFalse((self.home / "asked").exists())
+
+    def test_native_on_never_turns_an_install_in_docker_into_an_empty_native_one(self):
+        (self.root / "make").mkdir()
+        for name in ("native.py", "updown.py"):
+            shutil.copy(ROOT / "make" / name, self.root / "make")
+        done = self.make("native-on", "SHA=HEAD")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("make install", done.stderr)
+        self.assertFalse(self.state.exists())
 
     def test_the_docker_only_targets_refuse_on_a_native_install_and_say_what_to_run(self):
         self.state.mkdir(parents=True)

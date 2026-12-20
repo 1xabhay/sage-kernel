@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from updown import STATE
+
 IMAGE = re.compile(r"^(sage-kernel|reachy-sage-[a-z0-9-]+)$")
 EXPORT = re.compile(r"^[0-9a-f]{7,40}$")
 SESSION = re.compile(r"^session-(\d{8})-\d{6}$")
@@ -41,7 +43,9 @@ def docker(*args: str) -> str:
 
 
 def images() -> list:
-    """The image tags to delete, per repository; a tag any container (even stopped) uses stays."""
+    """The image tags to delete, per repository; a tag any container (even stopped) uses stays. Without Docker: none."""
+    if STATE.exists():
+        return []
     using = set(docker("ps", "-a", "--format", "{{.Image}}").split())
     repos: dict = {}
     for line in docker("images", "--format", "{{.Repository}}\t{{.Tag}}\t{{.CreatedAt}}").splitlines():

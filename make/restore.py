@@ -3,9 +3,10 @@
 The drill never touches the live kernel: it copies a backup into a temp folder, starts a throwaway
 kernel on it (a free port, the conformance suite's fake model) and has it answer one new line.
 The restore puts a backup into the live volume while the kernel is stopped. The journal it
-replaces is moved aside inside the volume, never deleted.
+replaces is moved aside inside the volume, never deleted. Without Docker, the same in the kernel's state folder.
 """
 
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -15,13 +16,13 @@ import time
 import uuid
 from pathlib import Path
 
-from updown import DOCKER  # one command for the live journal: SAGE_DOCKER, by default the colima context
+from updown import DOCKER, KERNEL_JOB, STATE  # DOCKER: SAGE_DOCKER, by default the colima context
 
 ROOT = Path(__file__).resolve().parents[1]
 KERNEL, VOLUME = "sage-kernel-kernel-1", "sage-kernel_kernel-data"
 
-# Runs inside the kernel's image, as its user, on the volume: argv is the data folder and a stamp, stdin the
-# backup. The old journal and its sqlite side files are renamed, the new one is written beside and renamed in.
+# Runs inside the kernel's image, as its user, on the volume (without Docker: here, on STATE): argv is the data
+# folder and a stamp, stdin the backup. The old journal and its sqlite side files are renamed, the new one is written beside and renamed in.
 INSIDE = """
 import os, sqlite3, sys
 data, stamp = sys.argv[1], sys.argv[2]
@@ -96,20 +97,30 @@ def drill(backup: Path) -> str:
             "answered a new line.")
 
 
-def restore(run, backup: Path, stamp: str) -> str:
-    """Put `backup` into the live volume, the kernel stopped; the journal it replaces is moved aside."""
+def restore(run, backup: Path, stamp: str, state: Path | None = None) -> str:
+    """Put `backup` in place of the live journal, the kernel stopped; the one it replaces is moved aside.
+    `state`: the folder of an install without Docker; None: the volume."""
     rows, last = check(backup)
-    if run([*DOCKER, "inspect", "-f", "{{.State.Running}}", KERNEL], check=False).stdout.strip() == "true":
+    if state:
+        running = not run(["launchctl", "print", f"gui/{os.getuid()}/{KERNEL_JOB}"], check=False).returncode
+    else:
+        running = run([*DOCKER, "inspect", "-f", "{{.State.Running}}", KERNEL], check=False).stdout.strip() == "true"
+    if running:
         sys.exit("restore: the kernel is running. Run make sage-down first: it also backs up the journal as it is now.")
-    image = run([*DOCKER, "inspect", "-f", "{{.Config.Image}}", KERNEL]).stdout.strip()
-    done = run([*DOCKER, "run", "--rm", "-i", "--network", "none", "-v", f"{VOLUME}:/data", "--entrypoint", "python3",
-                image, "-c", INSIDE, "/data", stamp], stdin=backup)
-    aside = f"/data/kernel.sqlite3.before-restore-{stamp}"
+    if state:
+        done = run([sys.executable, "-c", INSIDE, str(state), stamp], stdin=backup)
+        aside = f"{state}/kernel.sqlite3.before-restore-{stamp}"
+        (state / "kernel.sqlite3").chmod(0o600)
+    else:
+        image = run([*DOCKER, "inspect", "-f", "{{.Config.Image}}", KERNEL]).stdout.strip()
+        done = run([*DOCKER, "run", "--rm", "-i", "--network", "none", "-v", f"{VOLUME}:/data", "--entrypoint", "python3",
+                    image, "-c", INSIDE, "/data", stamp], stdin=backup)
+        aside = f"/data/kernel.sqlite3.before-restore-{stamp}"
     if done.stdout.strip() != f"{rows} rows to sequence {last}":
-        sys.exit(f"restore: the volume reads back as {done.stdout.strip()!r}, not the backup's {rows} rows to "
-                 f"sequence {last}. The journal from before is in the volume as {aside}.")
+        sys.exit(f"restore: the journal reads back as {done.stdout.strip()!r}, not the backup's {rows} rows to "
+                 f"sequence {last}. The journal from before is {aside}.")
     return (f"restore: {backup.name} is the live journal now ({rows} rows to sequence {last}). The journal from "
-            f"before is kept in the volume as {aside}. make sage-up starts Sage on it.")
+            f"before is kept as {aside}. make sage-up starts Sage on it.")
 
 
 def _run(command: list[str], check: bool = True, stdin: Path | None = None) -> subprocess.CompletedProcess:
@@ -125,6 +136,7 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["drill"] and len(sys.argv) <= 3:
         print(drill(Path(sys.argv[2]) if sys.argv[2:] else newest(Path(".backups"))))
     elif sys.argv[1:2] == ["restore"] and len(sys.argv) == 3:
-        print(restore(_run, Path(sys.argv[2]), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())))
+        print(restore(_run, Path(sys.argv[2]), time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+                      STATE if STATE.exists() else None))
     else:
         sys.exit("usage: restore.py drill [backup] | restore <backup>")

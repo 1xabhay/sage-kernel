@@ -35,7 +35,7 @@ main() {
 
     need=
     python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null || need=" python"
-    for tool in git colima docker docker-compose uv ollama; do
+    for tool in git uv ollama; do
         command -v "$tool" > /dev/null || need="$need $tool"
     done
     # shellcheck disable=SC2086 # one formula per word

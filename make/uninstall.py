@@ -1,9 +1,9 @@
 """make uninstall: undo make install, and keep what the person told Sage.
 
 It copies the journal if the kernel is running, and stops if that fails. Then it unloads Sage's launchd jobs and
-removes their plists, and stops and removes Sage's containers. Nothing else is deleted: the memory's volume, the
-backups and the settings stay, so make install brings the same Sage back. It ends with what was kept, where, and
-the command that removes each. Safe to run twice.
+removes their plists, and stops and removes Sage's containers, if it is in Docker. Nothing else is deleted: the
+memory, the backups and the settings stay, so make install brings the same Sage back. It ends with what was kept,
+where, and the command that removes each. Safe to run twice.
 """
 
 from __future__ import annotations
@@ -17,34 +17,46 @@ from pathlib import Path
 
 import updown
 from install import VOICE_SETTINGS, settings
-from updown import DOCKER, KERNEL
+from updown import DOCKER, KERNEL, KERNEL_JOB, STATE, STT_JOB
 
 # What starts Sage again goes first, and the voice before the TTS it speaks through. make install loads up, voice
 # and pocket; maintain and nightly are there only after make maintain-on and nightly-on, and need the rest.
-JOBS = (updown.LOGIN, "ai.sage.nightly", "ai.sage.maintain", *reversed(updown.JOBS))
+JOBS = (updown.LOGIN, "ai.sage.nightly", "ai.sage.maintain", *reversed(updown.JOBS), STT_JOB, KERNEL_JOB)
 # The Docker TTS is made only by the services' own make up, never by make install.
 CONTAINERS = (*updown.SERVICES, "reachy-sage-voice-tts-1", KERNEL)
 VOLUME = "sage-kernel_kernel-data"  # the journal, named outright in compose.yaml
 VOICEPRINT = "reachy-sage-voice-profiles"
 
 
-def uninstall(run, root: Path, agents: Path, voice_settings: Path, uid: str, wait=time.sleep) -> None:
-    """Copy the journal, unload the jobs, remove the containers, then say what was kept."""
-    state = run([*DOCKER, "inspect", "-f", "{{.State.Running}}", KERNEL], check=False)
-    if not state.returncode and state.stdout.strip() == "true" and run(["make", "backup"], check=False).returncode:
+def uninstall(run, root: Path, agents: Path, voice_settings: Path, uid: str, wait=time.sleep,
+              state: Path | None = None) -> None:
+    """Copy the journal, unload the jobs, remove the containers, then say what was kept.
+    `state`: the kernel's folder in an install without Docker; None: Docker."""
+    if state:
+        there = not run(["launchctl", "print", f"gui/{uid}/{KERNEL_JOB}"], check=False).returncode
+    else:
+        alive = run([*DOCKER, "inspect", "-f", "{{.State.Running}}", KERNEL], check=False)
+        there = not alive.returncode and alive.stdout.strip() == "true"
+    if there and run(["make", "backup"], check=False).returncode:
         sys.exit("make uninstall: the backup failed, so nothing was removed. See why with: make backup. To go on "
-                 "without a new copy, run make sage-down, then make uninstall again: the memory stays in its volume.")
+                 "without a new copy, run make sage-down, then make uninstall again: the memory stays.")
     for job in JOBS:
-        target = ["launchctl", "print", f"gui/{uid}/{job}"]
-        if not run(target, check=False).returncode:
-            run(["launchctl", "bootout", f"gui/{uid}/{job}"], check=False)
-            for _ in range(30):  # seconds: launchd unloads after the command returns
-                if run(target, check=False).returncode:
-                    break
-                wait(1)
-            else:
-                sys.exit(f"make uninstall: {job} did not unload. Run make uninstall again; what is done is kept.")
+        if not updown.unload(run, uid, job, wait):
+            sys.exit(f"make uninstall: {job} did not unload. Run make uninstall again; what is done is kept.")
         (agents / f"{job}.plist").unlink(missing_ok=True)
+    if not state:
+        containers(run)
+    env = root / ".env"
+    model = next(filter(None, (settings(file).get("SAGE_MODEL") for file in (env, root / ".env.example")
+                               if file.exists())), "")
+    if model:
+        run(["ollama", "stop", model], check=False)  # out of memory, not off the disk
+    volumes = [] if state else run([*DOCKER, "volume", "ls", "-q"]).stdout.split()
+    print(kept(root, voice_settings, volumes, model, state))
+
+
+def containers(run) -> None:
+    """Stop and remove Sage's containers, never a volume."""
     there = run([*DOCKER, "ps", "-a", "--format", "{{.Names}}"], check=False)
     if there.returncode:
         sys.exit(f"make uninstall: Sage's launchd jobs are removed, but Docker does not answer ({' '.join(DOCKER)}), so "
@@ -53,38 +65,34 @@ def uninstall(run, root: Path, agents: Path, voice_settings: Path, uid: str, wai
         if name in there.stdout.split():
             run([*DOCKER, "stop", name])
             run([*DOCKER, "rm", name])  # never -v
-    env = root / ".env"
-    model = next(filter(None, (settings(file).get("SAGE_MODEL") for file in (env, root / ".env.example")
-                               if file.exists())), "")
-    if model:
-        run(["ollama", "stop", model], check=False)  # out of memory, not off the disk
-    volumes = run([*DOCKER, "volume", "ls", "-q"]).stdout.split()
-    print(kept(root, voice_settings, volumes, model))
 
 
-def kept(root: Path, voice_settings: Path, volumes: list[str], model: str) -> str:
+def kept(root: Path, voice_settings: Path, volumes: list[str], model: str,
+         state: Path | None = None) -> str:
     """What is still on this Mac, each with the command a person types to remove it; none of them is run here."""
     docker, backups, env = " ".join(DOCKER), root / ".backups", root / ".env"
     images = f"{docker} images --format '{{{{.Repository}}}}:{{{{.Tag}}}}'"
     lines = [(what, command) for there, what, command in (
+        (state, f"Sage's memory, the folder {state}", f"rm -rf {shlex.quote(str(state))}"),
         (VOLUME in volumes, f"Sage's memory, the Docker volume {VOLUME}", f"{docker} volume rm {VOLUME}"),
         (VOICEPRINT in volumes, f"the voiceprint's Docker volume {VOICEPRINT} (empty if you never made one)",
          f"{docker} volume rm {VOICEPRINT}"),
         (backups.exists(), f"copies of the memory, {backups}", f"rm -rf {shlex.quote(str(backups))}"),
         (env.exists(), f"the kernel's settings, {env}", f"rm {shlex.quote(str(env))}"),
         (voice_settings.exists(), f"the voice's settings, {voice_settings}", f"rm {shlex.quote(str(voice_settings))}"),
-        (True, "Sage's Docker images", f"{images} | grep -E '^(sage-kernel|reachy-sage-[a-z]+):' | xargs {docker} rmi"),
+        (not state, "Sage's Docker images", f"{images} | grep -E '^(sage-kernel|reachy-sage-[a-z]+):' | xargs {docker} rmi"),
         (True, "Sage's logs, ~/Library/Logs/reachy-sage", "rm -rf ~/Library/Logs/reachy-sage"),
         (True, f"this folder, {root}, with the speech models in .deploy (and the copies and settings in it, above)",
          f"rm -rf {shlex.quote(str(root))}"),
     ) if there]
     return "\n".join([
-        "sage: uninstalled. Its launchd jobs and containers are gone. make install brings the same Sage back.",
+        f"sage: uninstalled. Its launchd jobs{'' if state else ' and containers'} are gone. make install brings the same Sage back.",
         "Kept, and how to remove each. There is no undo:",
         *(f"- {what}\n    {command}" for what, command in lines),
         "Left, because other things on this Mac may use them: Homebrew and its tools",
-        "(colima, docker, docker-compose, uv, ollama, python),",
-        f"~/.docker/config.json, colima's VM (to stop it: colima stop) and the Ollama model{f' (to remove it: ollama rm {model})' if model else ''}."])
+        *(["(uv, ollama, python)", "and"] if state else ["(colima, docker, docker-compose, uv, ollama, python),",
+                                                        "~/.docker/config.json, colima's VM (to stop it: colima stop) and"]),
+        f"the Ollama model{f' (to remove it: ollama rm {model})' if model else ''}."])
 
 
 def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -100,4 +108,5 @@ def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
 
 
 if __name__ == "__main__":
-    uninstall(_run, Path.cwd(), Path.home() / "Library" / "LaunchAgents", VOICE_SETTINGS, str(os.getuid()))
+    uninstall(_run, Path.cwd(), Path.home() / "Library" / "LaunchAgents", VOICE_SETTINGS, str(os.getuid()),
+              state=STATE if STATE.exists() else None)

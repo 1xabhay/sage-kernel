@@ -254,7 +254,7 @@ enroll them:
 
 ```sh
 SAGE_VOICE_RECORD_DIR=services/profiles/recordings make run   # talk for a minute, then Ctrl-C
-make -C services enroll
+make -C services enroll      # a Sage in Docker only, so far
 ```
 
 The recordings stay in `services/profiles/` (git-ignored) and go to the STT as

@@ -11,6 +11,9 @@ and every protocol change is listed under **Protocol**.
 
 ### Fixed
 
+- "What do I like?" is answered by the kernel: with the person's own lines about what they like, or that they have not
+  said yet. Told only a name, 0.5.0's model made likings up 8 of 8 times (2026-12-21). When they told one in this
+  conversation, the model still answers, and it still does for "What's my favourite colour?".
 - What stays true about someone ("She's vegetarian", "I work at the harbour") is in the prompt however long ago it was
   said, when the lines of the last days leave room and no later line may have changed it. 0.5.0 left out every line
   older than two days, so, asked about butter chicken for a guest who is vegetarian, it did not mention that, 5 of 5
@@ -21,8 +24,9 @@ and every protocol change is listed under **Protocol**.
 
 ### Known faults
 
-- Say something wrong about what you told Sage ("She loves chicken, right?") and it may agree: 0 of 5 answers disagreed
-  on 2026-12-21, on 0.5.0.
+- Two facts told on different days are seldom put together. Told that a guest is vegetarian, Sage still says yes to
+  butter chicken, 5 of 5 times, and only then says to make it with no meat (2026-12-21).
+- Say something wrong about what you told it, and it may agree: it corrected 15 of 18 (0.5.0: 13 of 18).
 
 ## [0.5.0] - 2026-12-21
 
@@ -39,10 +43,15 @@ once 0.5.0 has used it: going back needs the backup (docs/DEPLOYING.md).
 
 **Known faults:**
 
-- A line you correct stays beside its correction, so Sage may still use the old one. Say "Forget about ..." to remove it.
+- Corrected on 2026-12-21, after the release: Sage does still make things up about the person in its replies. Told only a
+  name, then asked "What do I like?", it named things nobody had told it 8 of 8 times. The 20 replies above did not ask
+  that. What it keeps in memory stays word for word.
+- A line you correct stays beside its correction, so Sage may still use the old one: told that a time had changed, it
+  gave the old time 5 of 5 times (2026-12-21). Say "Forget about ..." to remove it.
+- Say something wrong about what you told it ("She loves chicken, right?") and it may agree: 5 of 5 times.
 - "i'm maya", in lower case or with no greeting before it, is not taken as a name. "My name is Maya" is.
 - A statement that opens like an order is not kept.
-- The model can still make up a small thing that is not about you: once it said that snow was falling.
+- The model can still make up other small things: once it said that snow was falling.
 - English only.
 
 ### Changed
@@ -60,7 +69,7 @@ once 0.5.0 has used it: going back needs the backup (docs/DEPLOYING.md).
   emptied, where it used to run on for hundreds of lines.
 - No model writes memory (real runs, 2026-12-20: told only a name, the model stored "likes coffee in the morning",
   which Sage had asked about; asked to pick lines, it left out "My name is Maya."). The kernel keeps the person's
-  statements word for word, so nothing can be made up: not a question, an order or a greeting. Small talk is kept
+  statements word for word, so nothing made up is stored: not a question, an order or a greeting. Small talk is kept
   too. No promise of Sage's and no line about the day is kept any more. Those an earlier kernel stored load and are
   used as before; any that were made up stay until the owner forgets them (`python -m sage memory list`).
 - `SAGE_MEMORY=off` turns memory off: nothing said meanwhile is remembered, nor picked up when it is on again.

@@ -65,7 +65,8 @@
     "remembers_note": "I noted:",
     "remembers_none": "I don't remember anything about you yet.",
     "remembers_guest": "I couldn't tell that was my person's voice, so I'll keep what I remember to myself. Could you say it once more?",
-    "name_unknown": "I don't know your name yet. What should I call you?"
+    "name_unknown": "I don't know your name yet. What should I call you?",
+    "likes_none": "You haven't told me what you like yet. What do you like?"
   },
   "templates": {
     "watching": "[On nearby: {about}, heard, not seen. You are watching along with them, like a friend on the sofa: react, guess, cheer, in a few words or a move.]",
@@ -312,6 +313,14 @@
       "\\bwhat (?:do|did|can) you remember(?: about (?:me|us))?$",
       "\\bwhat do you know about (?:me|us)$",
       "\\bwhat have you (?:remembered|learned) about (?:me|us)$"
+    ],
+    "asks_likes": [
+      "\\b(?:what|what else|what (?:kinds?|sorts?) of (?:things|stuff)) (?:do i|i) (?:really )?(?:like|love|enjoy|hate|dislike)(?: (?:most|best|to do|doing))?$",
+      "\\bwhat are my (?:hobbies|interests|likes)$"
+    ],
+    "likes": [
+      "\\b(?:i|we)(?:'m| am| are|'re)? (?:[a-z']+ ){0,2}(?:like|love|enjoy|adore|prefer|hate|dislike|into|fond of|fan of)\\b",
+      "\\bmy (?:[a-z]+ )?(?:favou?rites?|hobby|hobbies)\\b"
     ],
     "timely": [
       "\\b(?:today|tonight|tomorrow|weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next (?:week|month))\\b",

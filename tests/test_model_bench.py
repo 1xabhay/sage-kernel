@@ -385,12 +385,15 @@ class RuleTests(unittest.TestCase):
                 self.assertEqual(self.verdict(base, new), "KEEP")
         self.assertEqual(self.verdict(base, made("b", lambda i, n: "right", voice_up=False)), "NO DECISION")
 
-    def test_a_fall_in_one_group_stops_a_win_and_a_win_in_neutral_words_asks_for_tuning(self):
+    def test_a_fall_in_one_group_stops_a_win_and_a_win_in_one_wording_only_sends_us_to_the_core(self):
         base = made("a", lambda i, n: "wrong" if i["kind"] in ("changed", "told", "list", "premise", "clash") else "right")
         self.assertEqual(self.verdict(base, made("b", lambda i, n: "wrong" if i["kind"] in ("why", "calm", "work") and i["family"] % 2 else "right")), "KEEP")
         tuned = made("b", lambda i, n: "wrong" if i["kind"] in ("changed", "told", "list", "premise", "clash") else "right")
         tuned["passes"][3] = made("b", lambda i, n: "right")["passes"][3]
-        self.assertEqual(self.verdict(base, tuned), "TUNE FIRST")
+        self.assertEqual(self.verdict(base, tuned), "FIX THE CORE")  # wins in neutral words only
+        ours = made("b", lambda i, n: "right")
+        ours["passes"][3] = made("b", lambda i, n: "wrong" if i["kind"] in ("changed", "told", "list", "premise", "clash") else "right")["passes"][3]
+        self.assertEqual(self.verdict(base, ours), "FIX THE CORE")  # wins on our prompt only
 
     def test_nothing_is_decided_before_the_reader_is_done_or_when_the_reader_disagrees_with_the_code(self):
         base, new = made("a", lambda i, n: "read"), made("b", lambda i, n: "right")

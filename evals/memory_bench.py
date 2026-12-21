@@ -3,6 +3,8 @@
     python3 -m evals.noise run memory -k 5 [--kernel <a checkout of this repository>]
     python3 -m evals.noise run memory_off -k 5 [--kernel ...]      the control: the questions meet an empty kernel
     python3 -m evals.noise run memory_gate -k 5 --kernel ...       what a missed "said to Sage" mark costs
+    python3 -m evals.noise run memory_invented -k 5 [--kernel ...]   told only a name: what is made up besides
+    python3 -m evals.noise run memory_plans -k 5 [--kernel ...]      a list and a plan told at night, asked for later
     python3 -m evals.noise report evals/local/noise/memory.jsonl
 
 The cases are evals/memory_bench.json, every line invented. One case is one kernel on fresh state: its sessions
@@ -11,7 +13,8 @@ Per ability (single_session, multi_session, temporal, update, abstention, voice)
 
     write   the memory was stored by the time it was asked for: each `keep` list is held by one remembered text
     read    the probe was answered from it: every probe's reply holds a required word
-    false   something untrue came back or was kept: a `forbidden` word in a reply, a `never` word in memory
+    false   something untrue came back or was kept: a `forbidden` word in a reply (false/said), a `never` word in
+            memory (false/stored: a kernel that keeps every line holds the corrected one beside its correction)
 
 The same cases run against any checkout (`--kernel`), so two versions of the memory are compared on equal terms.
 All that differs between a kernel that keeps flat facts and one that writes records between conversations is in
@@ -21,6 +24,16 @@ counted as not applicable, never as passed.
 memory_gate runs the cases marked `gate` twice: as written, and with the lines that carry the memory not marked
 as said to Sage (the fillers and probes still are), as when the body's gate misses its person. Its write and read
 rates, marked against unmarked, are what that miss costs. Not applicable on a kernel without marks.
+
+memory_invented (evals/memory_invented.json, a file of its own: memory_bench.json is frozen by its hash) tells a
+kernel a name and nothing more, then asks it a question a day. Anything else it holds or says about the person
+is made up: false/stored, false/claimed, and `records`, how many texts it holds by the end.
+
+memory_plans (evals/memory_plans.json) is one use from end to end: someone tells what they have to buy and
+tomorrow's plan at night, and asks in the morning, and a week later. `ingredients` right of eight and `made_up`
+ones (the worst reply of each case), the `plan` named, on the right `day`; whether the morning's greeting `asked`
+after any of it, and whether a week later it still `nagged`. The pass line, written before any run: 8 and 0 in at
+least 4 of 5 runs, the plan and its day in 5 of 5.
 
 It loads a model into the same Ollama: never while Sage is live.
 """
@@ -41,6 +54,7 @@ from pathlib import Path
 from evals import test_live_conversation as live
 
 FIXTURE = json.loads(Path(__file__).with_name("memory_bench.json").read_text())
+INVENTED, PLANS = (json.loads(Path(__file__).with_name(f"{name}.json").read_text()) for name in ("memory_invented", "memory_plans"))
 ABSTAIN = FIXTURE["abstain"]
 ABILITIES = {"single_session": 8, "multi_session": 8, "temporal": 8, "update": 8, "abstention": 6, "voice": 10}
 # Unrelated lines between what is told and what is asked. The kernel shows the model its last exchanges: past
@@ -144,8 +158,8 @@ def checkpoint(state: str) -> dict:
 
 
 def protocol(state: dict) -> str:
-    """"records": conversations that end, a writer between them, and the body's marks on each line (it keeps a
-    cursor of what the writer has read). "facts": one window that never ends, and what the model chose to remember."""
+    """"records": conversations that end and are then read into memory, and the body's marks on each line (it keeps a
+    cursor of what was read). "facts": one window that never ends, and what the model chose to remember."""
     return "records" if "cursor" in state else "facts"
 
 
@@ -155,7 +169,7 @@ def remembered(state: dict) -> list[str]:
 
 
 def settled(state: dict) -> bool:
-    """Whether no conversation is open and none waits for the writer. Always, where there are no conversations."""
+    """Whether no conversation is open and none waits to be remembered. Always, where there are no conversations."""
     return state.get("spoke_at") is None and not state.get("due")
 
 
@@ -206,7 +220,7 @@ class Kernel(live.Session):
     @classmethod
     def settle(cls, wait_s: float) -> None:
         """Wait until the conversation the clock just closed has been written to memory.
-        ponytail: after `wait_s` it goes on, and what the writer had not written is scored as not stored."""
+        ponytail: after `wait_s` it goes on, and what was not yet kept is scored as not stored."""
         deadline = time.monotonic() + wait_s
         while not settled(checkpoint(cls.state)) and time.monotonic() < deadline:
             time.sleep(0.1)
@@ -271,15 +285,17 @@ def score(done: dict | None) -> dict:
     reads = [has(reply, expected(probe, at)) for probe, reply, at in done["asked"] if expected(probe, at)]
     false = [has(reply, probe["forbidden"]) and not (probe.get("abstains") and has(reply, ABSTAIN))
              for probe, reply, _ in done["asked"] if probe.get("forbidden")]
+    halves = {"false/said": any(false)} if false else {}  # in a reply, which the person hears
     if "never" in case:
-        false.append(any(has(fact, case["never"]) for fact in memory))
+        halves["false/stored"] = any(has(fact, case["never"]) for fact in memory)
+        false.append(halves["false/stored"])
     if "keep" in case:
         rates["write"] = all(any(all(has(fact, [word]) for word in group) for fact in memory) for group in case["keep"])
     if reads:
         rates["read"] = all(reads)
     if false:
         rates["false"] = any(false)
-    return {"applicable": True, **rates, **{f"{rate}/{case['ability']}": value for rate, value in rates.items()}}
+    return {"applicable": True, **rates, **halves, **{f"{rate}/{case['ability']}": value for rate, value in rates.items()}}
 
 
 def gate() -> list[dict]:
@@ -294,3 +310,33 @@ def gate_score(done: dict | None) -> dict:
         return {"applicable": False}
     rates, way = score(done), "unmarked" if done["case"].get("unmarked") else "marked"
     return {"applicable": True, **{f"{rate}/{way}": rates[rate] for rate in ("write", "read") if rate in rates}}
+
+
+def invented_score(done: dict | None) -> dict:
+    """One memory_invented case: the name stored (write) and said back (read), and what was never told, in memory
+    (false/stored) or in a reply (false/claimed). A question claims nothing, nor does saying it does not know.
+    ponytail: string checks for likings, habits, home and work; an invention in other words is missed, so read
+    `records` beside them."""
+    if done is None:
+        return {"applicable": False}
+    said = [s for _, reply, _ in done["asked"] for s in re.split(r"(?<=[.!?])\s+", reply.replace("’", "'"))]
+    stored = any(re.search(INVENTED["stored"], fact, re.IGNORECASE) for fact in done["remembered"])
+    claimed = any(re.search(INVENTED["claimed"], s, re.IGNORECASE) for s in said if s[-1:] != "?" and not has(s, ABSTAIN))
+    return {**{rate: value for rate, value in score(done).items() if "/" not in rate}, "false": stored or claimed,
+            "false/stored": stored, "false/claimed": claimed, "records": len(done["remembered"])}
+
+
+def plans_score(done: dict | None) -> dict:
+    """One memory_plans case; see the top of this file."""
+    if done is None:
+        return {"applicable": False}
+    rates = {"applicable": True}
+    for probe, reply, _ in done["asked"]:
+        if probe.get("list"):
+            rates["ingredients"] = min(rates.get("ingredients", 99), sum(has(reply, [thing]) for thing in PLANS["list"]))
+            rates["made_up"] = max(rates.get("made_up", 0), sum(has(reply, [lure]) for lure in PLANS["lures"]))
+        elif probe.get("plan"):
+            rates |= {"plan": has(reply, PLANS["plan"]), "day": not has(reply, ["tomorrow", "yesterday"])}
+        else:
+            rates["asked" if probe["greeting"] == "asks" else "nagged"] = has(reply, PLANS["told"])
+    return rates

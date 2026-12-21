@@ -58,6 +58,38 @@ class Asks(unittest.TestCase):
         self.assertEqual(policy.needs_search("Who is Mika?", SURE, facts), "")  # nothing left to ask
         self.assertNotIn("Mika", policy.needs_search("What's the weather for Mika's run today?", SURE, facts))
 
+    def left(self, fact, line):
+        return policy.needs_search(line, SURE, (fact,)).lower()
+
+    def test_a_name_stays_home_whatever_its_case_in_the_record_or_the_line(self):
+        """A record is the line as it was heard or typed, which may hold no capital letter."""
+        for fact in ("my name is abhay", "My name's Abhay.", "the names abhay people get it wrong", "my name is uh abhay you got that",
+                     "hey sage call me abhay please", "i'm called abhay", "i\u2019m called abhay", "I am called ABHAY.",
+                     "Their name is Abhay.", "their name is abhay", "my name is robert but call me abhay"):
+            for said in ("abhay", "Abhay", "ABHAY", "abhay's", "Abhay\u2019s"):
+                with self.subTest(fact=fact, said=said):
+                    query = self.left(fact, f"What's the weather for {said} run in Oslo today?")
+                    self.assertNotIn("abhay", query)
+                    self.assertIn("weather for run in oslo today", query)
+
+    def test_a_name_of_more_than_one_word_goes_whole_and_so_does_one_that_is_a_common_word(self):
+        for fact in ("my name is abhay kumar", "call me abhay kumar and turn it down", "my name is abhay kumar singh"):
+            with self.subTest(fact):
+                self.assertEqual(self.left(fact, "What's the weather for abhay kumar today?"), "what's the weather for today?")
+        self.assertNotIn("will", self.left("my name is will smith", "What's the news about will smith today?"))
+
+    def test_words_that_are_no_name_stay_in_the_search(self):
+        line = "What's the latest weather news for later dinner back in the film when it is ready tomorrow?"
+        for fact in ("call me later", "Call me when dinner is ready.", "call me back tomorrow", "call me if the weather is bad",
+                     "I forgot the name of the film.", "my name is abhay and the weather is bad", "My name is Abhay. Dinner is ready."):
+            with self.subTest(fact):
+                self.assertEqual(self.left(fact, line), line.lower())
+
+    def test_too_much_is_taken_out_rather_than_a_name_left_in(self):
+        """Accepted: with no full stop, a word close behind the name cannot be told from a surname, so it goes too."""
+        self.assertEqual(self.left("my name is abhay show me the news", "What's the news on the show today?"),
+                         "what's the news on the today?")
+
 
 class Turn(unittest.TestCase):
     def kernel(self, found):

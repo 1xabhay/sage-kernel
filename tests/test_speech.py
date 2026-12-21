@@ -103,6 +103,14 @@ class Speakable(unittest.TestCase):
             with self.subTest(prefix=live[:end]):
                 self.assertTrue(final.startswith(speech.speakable(live[:end], (), False)))
 
+    def test_a_name_starred_for_stress_is_said_and_a_stage_direction_beside_it_is_not(self):
+        """Live, 2026-12-20: "You're *Maya*." came out as "You're ."."""
+        for text, said in (("You're *Maya*.", "You're Maya."), ("It's **Maya Lee**, I think.", "It's Maya Lee, I think."),
+                           ("Hi *waves* there.", "Hi there."), ("*Waves* Hi! *Nods* Yes.", "Hi! Yes.")):
+            self.assertEqual(speech.speakable(text, (), True), said)
+            for end in range(len(text)):
+                self.assertTrue(said.startswith(speech.speakable(text[:end], (), False).rstrip()), text[:end])
+
     def test_streaming_holds_back_an_unfinished_word_or_stage_direction(self):
         self.assertEqual(speech.speakable("Hello the", LABELS, closed=False), "Hello ")
         self.assertEqual(speech.speakable("Hi *bounces hap", LABELS, closed=False), "Hi ")

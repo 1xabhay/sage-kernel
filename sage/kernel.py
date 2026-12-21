@@ -23,10 +23,6 @@ PROTOCOLS = (1,)
 MAX_WAIT_S = 25.0
 MIN_CONFIDENCE = 0.5  # a seen edge below this is journaled but is no arrival (lead, 2026-10-20)
 NOTHING = {"senses": (), "tools": ()}
-# After a writer call that failed (its model down, its stream cut), before the next: doubled for each failure
-# in a row, an hour at most, so a writer that never works costs one call an hour and is still owed. A kernel
-# restart starts again at a minute. ponytail: guesses; count "could not write memory" in the log to set them.
-WRITER_RETRY_S, WRITER_RETRY_MAX_S = 60.0, 3600.0
 # What this kernel serves beyond v1's core, so a device can degrade gracefully instead of probing (v1.1).
 FEATURES = ("acted", "body", "done_text", "health", "input", "notes", "presence", "saw", "search")
 
@@ -53,17 +49,13 @@ class Kernel:
     def __init__(self, journal: Journal, decide: Decide, fresh_s: float = 10.0, clock=time.time,
                  timings: disposition.Timings = disposition.DEFAULT, warm: Decide | None = None,
                  tz: tzinfo | None = None, place: str = "",
-                 search: Callable[[str], list[str]] | None = None, write: Decide | None = None,
-                 idle_s: float = policy.SESSION_IDLE_S):
+                 search: Callable[[str], list[str]] | None = None, idle_s: float = policy.SESSION_IDLE_S,
+                 remembers: bool = True):
         self.journal, self.decide, self.fresh_s, self.clock = journal, decide, fresh_s, clock
         self.tz, self.place = tz, place  # the person's zone (None: this machine's) and where they are, if said
         self.warm = warm  # a one-token call that fills the model server's prompt cache; None: never warm
         self.search = search  # query -> passages, bounded by its own timeout; None: the web is never asked
-        # The memory writer: a model call of the same shape, made between conversations and dropped for any
-        # turn (`write.hang_up()`, if it has one, ends a call in flight at once). None: nothing is written.
-        self.write, self.idle_s, self.writing, self.write_after = write, idle_s, False, 0.0
-        self.write_fails = 0  # writer calls failed in a row
-        self.hung = False  # the writer's call in flight was dropped for a turn
+        self.idle_s, self.remembers = idle_s, remembers
         # Presence is not kept across restarts, so the first seen after one is an arrival; quiet is kept.
         self.timings = timings
         self.disposition = disposition.Disposition(quiet_until=journal.state.quiet_until)
@@ -92,6 +84,9 @@ class Kernel:
 
     def _commit(self, state, rows) -> None:
         if rows:
+            if not self.remembers:  # memory is off: each commit reads past all said so far, so it is never read later
+                state = replace(state, due=0, cursor=self.journal.head + len(rows),
+                                hushed=state.hushed if state.spoke_at is not None else ())
             self.journal.append(rows, state, self.clock())
             self.changed.notify_all()
         self.written = {device: said for device, said in self.written.items()
@@ -147,7 +142,7 @@ class Kernel:
         with self.lock:
             if self._running():
                 return
-            prompt = policy.compile_prompt(self.state, source, self.manifests[source], self.clock(), self.local())
+            prompt = policy.compile_prompt(self.state, source, self.manifests[source], self.local())
         started = time.monotonic()
         try:
             self.warm(prompt, heard)
@@ -158,12 +153,18 @@ class Kernel:
             return
         print(f"sage: warmed the model for {source} in {time.monotonic() - started:.1f} s", file=sys.stderr)
 
-    def _hang_up(self) -> None:
-        """A turn is starting: the writer's call ends now, not at its next piece. Talking always wins."""
-        if self.writing and not self.hung:
-            self.hung = True
-            if hang_up := getattr(self.write, "hang_up", None):
-                hang_up()
+    def _remember(self) -> bool:
+        """Read every closed conversation into memory, once none is open: no model, a moment. Whether it changed."""
+        before = self.state.facts
+        while self.state.due and self.state.spoke_at is None:
+            end, said = self.journal.session(self.state.cursor)
+            state, rows = policy.written(self.state, end, [
+                (sequence, who, body["text"], reply, at) for sequence, body, reply, at in said
+                if (who := policy.memorable(body)) or body.get("addressed") and body.get("speaker") != "guest"])
+            if not rows:  # the count was stale: kept with the next commit
+                self.journal.state = state
+            self._commit(state, rows)
+        return self.state.facts != before
 
     def event(self, source: str, data: dict, addressed: bool = False, speaker: str = "unknown") -> dict:
         """`addressed`, `speaker`: the body's marks on a submitted line (the Sage-Addressed and Sage-Speaker
@@ -175,10 +176,10 @@ class Kernel:
                     raise Refused("rate_limited", f"Too many events from this device. Wait {retry_after} s.",
                                   retry_after=retry_after)
             kind = policy.check_event(data)
+            if kind == "submitted":  # a long quiet ended the last conversation: remembered before this line is answered
+                self._commit(*policy.rest(self.state, self.clock(), self.idle_s))
+                self._remember()
             state, rows = policy.sweep(self.state, self.clock())
-            if kind == "submitted":
-                state, closed = policy.rest(state, self.clock(), self.idle_s)  # a long quiet ended the last conversation
-                rows += closed
             turn_id, text, timing = data.get("turn_id"), data.get("text"), policy.check_timing(data.get("timing"))
             status, reason = data.get("status"), data.get("reason")
             if kind == "submitted":
@@ -186,7 +187,6 @@ class Kernel:
                                             data.get("input"), when=self._when(), addressed=addressed,
                                             speaker=speaker, now=self.clock())
                 if more:  # the person spoke to the kernel: it may start or end quiet
-                    self._hang_up()
                     self.disposition, _ = disposition.step(self.disposition, "spoke", self.clock(), text, self.timings)
                     state = replace(state, quiet_until=self.disposition.quiet_until)
             elif kind == "presence":
@@ -213,11 +213,11 @@ class Kernel:
                 self._presence(source, data["state"], data["confidence"])
             if kind == "submitted" and more:
                 declared = self.manifests.get(source, NOTHING)
-                prompt = policy.compile_prompt(state, source, declared, self.clock(), self.local())
+                prompt = policy.compile_prompt(state, source, declared, self.local())
                 # A body may say its lines never go to the web (manifest.search false): a notebook's file stays.
                 web = self.search and declared.get("search", True)
                 known = tuple(record["text"] for record in state.facts)
-                query = policy.needs_search(text, data.get("input"), known) if web else ""
+                query = policy.needs_search(text, data.get("input"), known, frozenset(state.hushed)) if web else ""
                 threading.Thread(target=self._think, args=(source, turn_id, prompt, declared, query),
                                  daemon=True).start()
             return {"sequence": self.journal.head, **self.view(source)}
@@ -237,10 +237,10 @@ class Kernel:
         with self.lock:
             state, rows = policy.rest(self.state, self.clock(), self.idle_s)
             self._commit(state, rows)
-            if (self.write and state.due and state.spoke_at is None and not self.writing and not self._running()
-                    and self.clock() >= self.write_after):
-                self.writing, self.hung = True, False
-                threading.Thread(target=self._write, daemon=True).start()
+            if self._remember() and self.warm:  # a new system prompt, cold in the model server's cache
+                for source in self.manifests:
+                    threading.Thread(target=self._warm, args=(source,), daemon=True).start()
+            state = self.state
             due = self.greet_for or self.seen_by  # the body a greeting or nudge would go to waits on its own lane
             if due and (policy.lane(state, due).status in ("active", "unknown") or self.written.get(due)
                         or any(effect.target == due for effect in state.open)):
@@ -259,9 +259,8 @@ class Kernel:
             turn_id = "kernel-" + uuid.uuid4().hex
             state, rows = policy.start_proactive(state, device, turn_id, reason, when=self._when())
             self._commit(state, rows)
-            self._hang_up()
             declared = self.manifests.get(device, NOTHING)
-            prompt = policy.compile_prompt(state, device, declared, now, self.local())
+            prompt = policy.compile_prompt(state, device, declared, self.local())
             threading.Thread(target=self._think, args=(device, turn_id, prompt, declared), daemon=True).start()
 
     def ticking(self, every: float = 0.25) -> None:
@@ -271,54 +270,6 @@ class Kernel:
                 self.tick()
             except (OSError, sqlite3.Error) as caught:
                 print(f"sage: could not start a proactive turn: {caught}", file=sys.stderr)
-
-    def _write_later(self) -> None:
-        self.write_after = self.clock() + min(WRITER_RETRY_S * 2 ** self.write_fails, WRITER_RETRY_MAX_S)
-        self.write_fails += 1
-
-    def _write(self) -> None:
-        """Read one closed conversation into memory: the lines said to Sage in it go to the writer, and what it
-        answers is checked and kept (policy.written). Dropped the moment a turn runs, and run again from the
-        same cursor once the next conversation has closed; a conversation with no such line asks no model."""
-        def heard(piece: str) -> None:
-            with self.lock:
-                if self.hung or self._running():
-                    raise Abandoned("writer")
-
-        try:
-            with self.lock:
-                end, said = self.journal.session(self.state.cursor)
-                lines = [(sequence, who, body["text"], reply) for sequence, body, reply, _ in said
-                         if (who := policy.memorable(body))]
-                said_at = {sequence: at for sequence, _, _, at in said}
-                prompt = policy.writer_prompt(self.state.facts, lines) if lines else None
-                before = self.state.facts
-            try:
-                output = self.write(prompt, heard) if prompt else None
-            except Abandoned:
-                return
-            except Exception as caught:  # noqa: BLE001 -- memory can wait: the conversation stays unread
-                with self.lock:
-                    if not self.hung:  # hung up for a turn is no failure
-                        self._write_later()
-                        print(f"sage: could not write memory: {type(caught).__name__}: {caught}"[:300], file=sys.stderr)
-                return
-            with self.lock:
-                self.write_fails = 0
-                state, rows = policy.written(self.state, end, lines, output, self.clock(), said_at)
-                self._commit(state, rows)
-                kept = sum(row.kind in ("remember", "forget") for row in rows)
-                changed = [source for source in self.manifests if state.facts != before]
-            if prompt:
-                print(f"sage: memory: lines read {len(lines)}, changes kept {kept}", file=sys.stderr)
-            for source in changed if self.warm else ():  # a new system prompt, cold in the model server's cache
-                threading.Thread(target=self._warm, args=(source,), daemon=True).start()
-        except (OSError, sqlite3.Error) as caught:  # the journal: likewise, later
-            self._write_later()
-            print(f"sage: could not write memory: {caught}", file=sys.stderr)
-        finally:
-            with self.lock:
-                self.writing = False
 
     def _ask(self, source: str, turn_id: str, prompt: CompiledPrompt, declared: dict, recent, again=(), cut=True) -> str:
         """One model call. Its reply streams as it decodes, held back while it could repeat one of `recent`
@@ -389,7 +340,7 @@ class Kernel:
             state, rows = policy.take_notes(policy.focus(self.state, source), source, query[:200],
                                             [p[:600] for p in passages], guest=turn.speaker == "guest")
             self._commit(state, rows)
-            return policy.compile_prompt(self.state, source, declared, self.clock(), self.local())
+            return policy.compile_prompt(self.state, source, declared, self.local())
 
     def _think(self, source: str, turn_id: str, prompt: CompiledPrompt, declared: dict, query: str = "") -> None:
         senses = declared["senses"]
@@ -407,7 +358,7 @@ class Kernel:
             quiet = policy.move_only(self.state, source, declared["tools"])
             # "Forget that", "what do you remember": the kernel's own, exact, and done before any model could err.
             state, rows, memory = policy.remembering(policy.focus(self.state, source), source, self.journal.head,
-                                                     prompt.max_reply, self.clock())
+                                                     prompt.max_reply)
             self._commit(state, rows)
         try:
             if memory:

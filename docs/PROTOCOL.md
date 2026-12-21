@@ -416,33 +416,31 @@ to send to any kernel. The kernel journals both marks on the line's
 when not marked or unknown).
 
 **Memory** (v1.6; not wire protocol beyond the two headers, and the suite
-checks it through its fake model). What the kernel remembers is written
+checks it through its fake model). What the kernel remembers is kept
 after a conversation, never during a turn:
 
 - A conversation opens with a line said to the kernel and ends
   `SAGE_SESSION_IDLE_S` (default 300) after the last such line, or at 40 of
   them. A `session` row is journaled, and the context is emptied (at 40: cut
   to the last 5 exchanges), so the next conversation starts from memory.
-- When no conversation is open and no turn runs, the kernel asks a local
-  model (`SAGE_WRITER_MODEL`, default `SAGE_MODEL`; never the hosted one)
-  what to keep. It is shown only the conversation's lines that were said to
-  the kernel, not by a `guest`, not the TV's and not maybe misheard, each
-  with its journal sequence, with the kernel's replies and the records it
-  holds. It answers at most 5 operations (`add`, `update`, `drop`) and one
-  line about the day. The kernel refuses any operation that does not cite
-  one of those lines, and any change to an `owner` record from a line in an
-  unknown voice. The call is dropped the moment any turn starts and made
-  again after the next conversation; a conversation is never read twice.
-- A record is `{id, who, kind, text, at, from}`: `who` is `owner` or
-  `unknown` (the cited line's speaker; a guest is never stored), `kind` is
-  `person`, `like`, `thread`, `promise` or `day`, `from` the cited line's
-  sequence. Records live in the checkpoint; each change is a `remember` or
-  `forget` row whose source says who made it (`writer`, `owner`, `kernel`),
-  and each writer answer a `written` row with what was refused and why. At
-  most 200 are kept; a `day` or `thread` record older than 14 days is left
-  out of every prompt and read-back, and dropped at the next writer commit.
-  A record the kernel drops for its age or for room leaves a `forget` row
-  from `kernel` with its `id` and `why` (`old`, `full`).
+- The kernel then keeps the conversation's lines itself, word for word; no
+  model writes, picks or sums up any of it. A line counts only if it was
+  said to the kernel, not by a `guest`, not the TV's and not maybe misheard.
+  Of such a line the sentences that tell something are kept: not a question,
+  an order ("turn it off"), a greeting or a remark to the kernel. This is
+  pattern matching, so small talk in the form of a statement is kept too.
+- A record is `{id, who, kind, text, at, from, name}`: `who` is `owner` or
+  `unknown` (the line's speaker), `kind` is `said`, `at` when it was heard,
+  `from` its sequence, `name` the person's own name, on a line that tells
+  it. The same words said again are one record with the new time; an
+  unknown voice never changes the owner's. Other kinds (`person`, `like`,
+  `thread`, `promise`, `day`) are an earlier kernel's, or the owner's from
+  the terminal (`person`), in their words; they load and are used as before.
+  Records live in the checkpoint; each change is a `remember` or `forget`
+  row whose source says who made it (`owner`, `kernel`), and each
+  conversation read a `written` row. A conversation is read once, so a
+  forgotten line never comes back from the journal. Past 20,000 records the
+  oldest line that tells no name goes, with a `forget` row (`why`: `full`).
 - Memory is read only by its owner. The prompt of a line marked
   `Sage-Speaker: guest` holds no record at all, so no wording reads one
   back, and "what do you remember?" from a guest is answered by the kernel
@@ -461,42 +459,59 @@ after a conversation, never during a turn:
   speaker marks every exchange is in every prompt, as before.
   A fact from a checkpoint before records loads as an `owner` `person`
   record.
-- The system message ends with at most 600 characters of them: up to 5
-  `person` and `like` records, the last `day` line, open threads and
-  promises. Records from an unknown voice are listed apart, under a note
-  never to greet anyone by a name from them. Up to 2 records the block has
-  no room for ride on the newest line when they match it, newest first.
+- The system message ends with at most 600 characters of them: the person's
+  name ("Their name is Maya.", or that it is not known and never to guess
+  one), then what was said today or in the two days before, newest first. A
+  line that names a day or a duty is kept before small talk when there is no
+  room for all; one over 120 characters may be shown cut. Anything older is
+  not there, so an old plan is not asked after; it is not forgotten.
+  Records from an unknown voice are listed apart, under a note never to
+  greet anyone by a name from them.
+- Up to 3 records that match the newest line by its words, and are not whole
+  in the block, ride on that line, whole and newest first, in at most 600
+  characters. Each brings the line said right after it (a list said in two
+  breaths) and the newest line most like it (a correction).
 - How long ago a record was said is worked out by the kernel, never left
-  to the model: each record in the block and on the line ends with one of
-  seven phrases, `(said today)`, `yesterday`, `N days ago` (2 to 6), `a
-  week ago` (7 to 13), `N weeks ago` (14 to 59 days, 2 to 8), `N months
-  ago` (60 to 364 days, months of 30), `over a year ago`. Days are whole
+  to the model: one of eight phrases, `last night` (said from 18:00 or
+  before 5:00, once it is 5:00), `today`, `yesterday`, `N days ago` (2 to
+  6), `a week ago` (7 to 13), `N weeks ago` (14 to 59 days, 2 to 8), `N
+  months ago` (60 to 364 days, months of 30), `over a year ago`. Lines said
+  at the same distance share it: `They said last night: "I have to buy
+  lemons." "We climb tomorrow." (that "tomorrow" means today)`. Records in
+  an earlier kernel's words end with `(said 2 days ago)`. Days are whole
   calendar days in `SAGE_TZ` between the record's `at` and the kernel's
-  clock, the same clock and zone each line's date is told from: said at
-  23:59 and asked about at 00:01, it was yesterday. A record's `at` is
-  when its cited line was heard (a `day` record: the conversation's last
-  line), not when the writer ran. A record with no time (`at` 0, from
-  before records) has no phrase. The phrases count toward the 600
-  characters: what no longer fits is passed over in the block's order, so
-  the oldest open thread or promise goes first and who the person is last,
-  and it still rides on a line that matches it. The block therefore
-  changes once a day, at midnight. "What time is it?" and the like are
-  answered by the kernel as before (`SAGE_TZ`, §9), unchanged.
-- Nothing is written before a conversation ends, so within one a line that
+  clock, the same clock and zone each line's date is told from. A record
+  with no time (`at` 0, from before records) has no phrase. The phrases
+  count toward the 600 characters. The block changes when the day does, at
+  midnight and at 5:00. "What time is it?" and the like are answered by the
+  kernel as before (`SAGE_TZ`, §9), unchanged.
+- "What's my name?", "do you know my name?" and the like are answered by the
+  kernel with no model call: with the name, as told in this conversation or
+  a record, or that it does not know it yet, and asks. A `guest` is told
+  only a name a guest gave in this conversation; the owner never one that an
+  unknown voice gave. A name is read from "my name is", "call me", "I'm
+  called", "Hi, I'm Maya" (only while no name is known), the answer to the
+  kernel's question, and a correction of the line before ("No, it is
+  Sorrel.").
+- On a turn marked as said to the kernel, an earlier line that was not is one
+  narrated line (`(overheard, not said to you) someone said "…"`), never the
+  person's own, unless it is a watch-along's.
+- Nothing is remembered before a conversation ends, so within one a line that
   has left the context (the last 5 to 8 exchanges) is kept as it was said,
-  if the writer could be shown it (said to the kernel, not by a `guest`, not
+  if it may be remembered (said to the kernel, not by a `guest`, not
   the TV's, not maybe misheard), the newest 40, in the checkpoint
   (`earlier`; each exchange there gains `who`). Up to 2 that match the
   newest line by its words ride on that line, quoted, on any turn but a
   guest's. No model is asked for this: a turn is still one call to the
-  talking model, and the writer is still asked once, after the end. The
-  lines go when the conversation ends after its quiet (the writer reads
-  them then) or with a "forget"; at 40 lines they stay, since the talk goes
-  on and the writer waits for the quiet.
+  talking model. The lines go when the conversation ends after its quiet
+  (they are remembered then) or with a "forget"; at 40 lines they stay,
+  since the talk goes on and memory waits for the quiet.
 - Said to the kernel by anyone but a guest, "forget about …" drops every
   record holding those words at once, with no model call, and nothing said
-  in the conversation up to then is ever shown to the writer; "what do you
-  remember?" is answered from the records, up to 5 and a count of the rest.
+  in the conversation up to then is ever remembered; "what do you
+  remember?" is answered from the records, up to 5 and a count of the rest,
+  each under whose words it is: "You said:", "Someone
+  said:" (an unknown voice, when the owner asks) or "I noted:" (no quote).
   A forget from a `guest`, from a line maybe misheard or from one not said
   to the kernel changes nothing: the kernel answers that nothing was
   forgotten and why, with no model call.
@@ -730,8 +745,8 @@ now); the protocol carries nothing new for it.
 | `SAGE_PLACE` | unset | Where the person is, a town, added to that line when set |
 | `SAGE_CHARACTER` | unset | A file with the pet's name, persona, lines and language rules, in place of `sage/character.json`; read once, at start, and a file missing a key stops the start |
 | `SAGE_SEARCH_URL` | empty | The research service for web search (§10); empty: never |
-| `SAGE_SESSION_IDLE_S` | 300 | Seconds after the last line said to the kernel before the conversation ends and memory is written (§3, Memory) |
-| `SAGE_WRITER_MODEL` | `SAGE_MODEL` | The local model that writes memory between conversations, on `SAGE_MODEL_URL`; `off`: conversations still end, nothing is written |
+| `SAGE_SESSION_IDLE_S` | 300 | Seconds after the last line said to the kernel before the conversation ends and is remembered (§3, Memory) |
+| `SAGE_MEMORY` | on | `off` (or any other word but `on`): nothing said is remembered, and nothing said meanwhile is picked up when it is on again. What was kept before stays until it is forgotten. `SAGE_WRITER_MODEL=off`, the setting before it, means the same |
 
 All are read from the environment, so the suite can run them in seconds; it
 turns greetings off with a high absence and `SAGE_GREET_ON_START=0`.
@@ -770,8 +785,12 @@ them. Notes never start a model call.
 for a line the model cannot know: a question (or "look it up") about something
 fresh (weather, news, scores, prices, "the latest", today) or a named person or
 thing ("Who is Taylor Swift?"). It never asks for a line that was only partly heard. Only
-that line leaves the Mac, never memory or history, with any name capitalized in a
-remembered fact removed; nothing is left to ask, nothing is asked. The search has
+that line leaves the Mac, never memory or history, with any name in a
+remembered fact removed: a word with a capital inside a sentence, or in any case up
+to three words after "my name is", "call me" or "I'm called" (a word that only
+follows the name may go too), and every word of a name said to the kernel by anyone,
+a bare "Maya." to its question too, kept from the moment it is heard (`hushed` in the checkpoint, used for
+nothing else; gone with a forget, or with the conversation while memory is off); nothing is left to ask, nothing is asked. The search has
 3 s; what comes back (at most 4 snippets, each tagged with its site) becomes
 this turn's notes, journaled like any others, and the turn is answered from
 them. Nothing found, the service down or slow: the turn is answered without

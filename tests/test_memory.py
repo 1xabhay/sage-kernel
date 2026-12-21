@@ -535,6 +535,14 @@ class WhatStaysTrue(unittest.TestCase):
             self.assertLess(line.index(new), line.index(old))
         self.assertIn("newest first", policy.RECALLED)
 
+    def test_an_old_line_that_a_later_one_may_have_changed_is_not_offered_alone(self):
+        for old, new in (("My brother lives in Tromso.", "My brother moved to Bergen."), ("I love running.", "I gave up running, my knee is bad."),
+                         ("Dad works at the bakery.", "The bakery let dad go.")):
+            facts = self.facts((40, old), (20, new), (1, "I watched the rain."))
+            self.assertNotIn(old, policy.recall(facts, self.NOON))
+            line = self.line(facts, f"Remember this? {old}")
+            self.assertLess(line.rindex(new), line.rindex(f'"{old}"'))  # asked for, both, the later first
+
     def test_an_old_line_whose_newer_one_does_not_fit_stays_away(self):
         long = "The plumber moved it, he comes at four now, " + "and he will bring the long ladder and the other bag " * 12 + "too."
         line = self.line(self.facts((4, "The plumber comes on Friday at ten."), (3, long)), "When does the plumber come?")

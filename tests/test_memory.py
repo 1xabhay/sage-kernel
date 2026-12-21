@@ -482,6 +482,72 @@ class TheNextMorning(Home):
         self.assertLess(line.index("it's Saturday"), line.index("visits on Friday"))
 
 
+class WhatStaysTrue(unittest.TestCase):
+    """2026-12-21, on 0.5.0: "She's vegetarian" was four days old and in no prompt when dinner was asked about, and a time
+    that had changed came back beside the question without its change. Both were kept; neither was shown right."""
+    DAY, NOON = 86400.0, datetime(2027, 3, 12, 12, 0, tzinfo=UTC)
+
+    def facts(self, *told):
+        return tuple(quoted(n, text, at=self.NOON.timestamp() - days * self.DAY + n) for n, (days, text) in enumerate(told, 1))
+
+    def line(self, facts, asked):
+        state = policy.submit(Companion(facts=facts), "reachy", "r1", asked, {}, False)[0]
+        return policy.compile_prompt(state, "reachy", BODY, self.NOON).context[-1]["content"]
+
+    def test_an_old_line_that_stays_true_is_in_the_block_when_there_is_room(self):
+        for text in ("She's vegetarian, by the way.", "My son is allergic to cats.", "I can't stand coriander.", "Dad lives in Leeds.",
+                     "I work at the harbour.", "My neighbour hates loud music.", "I never drink coffee after lunch.", "Our dog is afraid of thunder."):
+            block = policy.recall(self.facts((9, text), (1, "I watched the rain.")), self.NOON)
+            self.assertIn(f'"{text}"', block)
+            self.assertLess(block.index("rain"), block.index(text))  # what was said lately is read first
+
+    def test_an_old_plan_or_how_a_day_went_is_still_not_offered(self):
+        for text in ("I have to buy groceries tonight.", "I love that we are going to the lake on Friday.", "Garlic, cumin, and lemons.",
+                     "It was a long day at work and I'm tired.", "The kettle is slow today.", "I'm meeting my friends for climbing tomorrow."):
+            self.assertNotIn(text, policy.recall(self.facts((4, text), (1, "I watched the rain.")), self.NOON))
+
+    def test_what_stays_true_never_takes_the_room_of_what_was_said_lately(self):
+        lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]
+        old = (30, "I like oolong tea.")
+        self.assertEqual(policy.recall(self.facts(*lately), self.NOON), policy.recall(self.facts(old, *lately), self.NOON).replace(
+            '\n- They said 4 weeks ago: "I like oolong tea."', ""))
+        self.assertLessEqual(len(policy.recall(self.facts(old, *lately), self.NOON)), policy.RECALL_CHARS)
+
+    def test_food_asks_for_what_someone_does_not_eat_however_much_else_is_kept(self):
+        lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]
+        for text in ("My aunt is vegan.", "Our guest is allergic to walnuts.", "He's vegetarian."):
+            facts = self.facts((20, text), *lately)
+            self.assertNotIn(text, policy.recall(facts, self.NOON))
+            for asked in ("Shall I cook a lamb stew?", "What could we have for dinner?", "Is fish a good idea?"):
+                self.assertIn(text, self.line(facts, asked))
+            self.assertNotIn(text, self.line(facts, "Is the shelf straight?"))
+
+    def test_an_old_line_comes_with_the_newer_one_that_changes_it_even_when_the_block_has_that_too(self):
+        for old, new, asked in (
+                ("The plumber comes on Friday at ten.", "The plumber moved it, he comes at four now, not ten.", "When does the plumber come?"),
+                ("My train leaves from platform two.", "They changed my train, it leaves from platform nine.", "Which platform is my train?"),
+                ("Our choir sings in the old church.", "The choir sings in the school hall instead.", "Where does the choir sing?")):
+            facts = self.facts((4, old), (2, new), (1, "I watched the rain."))
+            self.assertIn(new, policy.recall(facts, self.NOON))
+            line = self.line(facts, asked)
+            self.assertIn(old, line)
+            self.assertLess(line.index(policy.RECALLED), line.index(new))
+            self.assertLess(line.index(new), line.index(old))
+        self.assertIn("newest first", policy.RECALLED)
+
+    def test_an_old_line_whose_newer_one_does_not_fit_stays_away(self):
+        long = "The plumber moved it, he comes at four now, " + "and he will bring the long ladder and the other bag " * 12 + "too."
+        line = self.line(self.facts((4, "The plumber comes on Friday at ten."), (3, long)), "When does the plumber come?")
+        if "at ten" in line:
+            self.assertIn("at four", line)
+        self.assertLessEqual(len(line), policy.RECALL_CHARS + 400)
+
+    def test_an_old_line_that_nothing_changed_rides_alone(self):
+        line = self.line(self.facts((4, "The plumber comes on Friday at ten."), (1, "I watched the rain.")), "When does the plumber come?")
+        self.assertIn("at ten", line)
+        self.assertNotIn("rain", line)
+
+
 class TheirName(Home):
     def asked_for(self, kernel, line="Do you know my name?", **marks):
         before = len(self.asked)

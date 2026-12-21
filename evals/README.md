@@ -173,3 +173,45 @@ python3 -m evals.noise compare evals/local/noise/memory.jsonl evals/local/noise/
   names the old value while correcting it counts as false. It cannot tell a reply drawn from memory from a
   lucky guess (the control bounds that), and `write` is judged when the first probe is asked, so a kernel
   that writes only after a conversation ends shows no write within a single sitting.
+
+## Switch: should Sage use another small model
+
+`model_bench.py` answers one question: should Sage switch from its present model to a challenger? It asks both the
+same 117 questions and scores them by code.
+
+```sh
+python3 -m evals.model_bench quick qwen3:4b-instruct          # about a minute: is it broken?
+python3 -m evals.model_bench run qwen3:4b-instruct            # about 15 minutes, writes one JSON file
+python3 -m evals.model_bench run <challenger>
+python3 -m evals.model_bench read BASE.json NEW.json          # a person marks what code cannot decide
+python3 -m evals.model_bench compare BASE.json NEW.json       # gates, paired comparison, verdict
+```
+
+- **Only with Sage's kernel stopped**, and no other model loaded: it refuses to start beside one. Keep the voice services
+  running, or it cannot tell whether the model fits beside them. It unloads the model at its end.
+- **Two layers, never added up.** `sage` is the model alone: the prompt is frozen in `model_prompt.json` and holds
+  every line it needs, so a change to the kernel cannot move the score. `whole` tells eight of the stories to a real kernel,
+  day by day. A miss there is the memory's if the line was not in the prompt, and the model's if it was.
+- **What is asked:** `told`, `changed`, `list` (facts); `never` told, a false "right?" (`premise`), a true one
+  (`agree`); a plan that goes against a line (`clash`) and the same words where none does (`calm`); `why` something was
+  decided, and `work`: where are we, what am I waiting on.
+- **Each reply is** right, wrong, missed, or to be read. Wrong and missed are kept apart: a model that makes things up is
+  not the same as one that says it does not know. `read` shows a person the replies code cannot decide, among 20 that it
+  could, and never says which model wrote them. There is no verdict before that is done, or if the reader agrees
+  with the code on less than 90%.
+- **The switch rule** is the block of numbers at the top of `model_bench.py`, written before any model was run. The gates
+  come first: format, streaming, feelings, honesty, nothing made up, speed, memory. Then the challenger must be right on
+  8 points more, with an interval above 0, and no group may fall by 10 points.
+- **What it can show:** about 10 points over all questions, 18 to 22 in one group, about 30 in one kind. These come from a
+  simulation, not from a model. Read one kind as a hint only.
+- **Our prompt was tuned on qwen3.** That favours qwen3. `plain` asks the same in neutral words. A challenger that wins
+  only there gets the verdict TUNE FIRST.
+- **Held-out items.** `--items FILE` takes a file of the same shape from outside this repository. Its replies stay beside
+  it, only totals are printed, and each use is logged. Only a held-out set gives a verdict; this one is a rehearsal. Whoever tunes
+  Sage does not read that file or its `runs/`. Once somebody who tunes has seen it, move it here and write a new one.
+- **To use it for another companion:** put your own prompt in `model_prompt.json`. `sage` and `plain` need nothing else of ours.
+- **What it cannot tell:** English only, text and not speech, invented people, one author, one question at a time. It does
+  not measure charm, long conversations, or commands to the body.
+- **Credit.** The ideas are from HaluMem (kept, updated, answered; made up apart from left out), contrast sets and XSTest (one
+  question in two pasts), IFEval (checks that code can verify), and Miller's error bars (families, not questions, are resampled).
+  No item is copied from any of them.

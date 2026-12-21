@@ -204,8 +204,9 @@ python3 -m evals.model_bench compare BASE.json NEW.json       # gates, paired co
   8 points more, with an interval above 0, and no group may fall by 10 points.
 - **What it can show:** about 10 points over all questions, 18 to 22 in one group, about 30 in one kind. These come from a
   simulation, not from a model. Read one kind as a hint only.
-- **Our prompt was tuned on qwen3.** That favours qwen3. `plain` asks the same in neutral words. A challenger that wins
-  only there gets the verdict TUNE FIRST.
+- **Our prompt was tuned on qwen3.** That favours qwen3. `plain` asks the same in neutral words. A challenger must win in
+  both. One that wins in one wording only gets FIX THE CORE: Sage leans on one model, and the fix goes in Sage, never in a
+  prompt for that model (owner, 2026-12-21).
 - **Held-out items.** `--items FILE` takes a file of the same shape from outside this repository. Its replies stay beside
   it, only totals are printed, and each use is logged. Only a held-out set gives a verdict; this one is a rehearsal. Whoever tunes
   Sage does not read that file or its `runs/`. Once somebody who tunes has seen it, move it here and write a new one.

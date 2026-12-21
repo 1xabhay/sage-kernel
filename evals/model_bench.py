@@ -501,7 +501,7 @@ def both_right(rows, items) -> float | None:
 
 
 def verdict(base: dict, new: dict, rows: dict, audit: float | None) -> tuple[str, list[str]]:
-    """The switch rule: (SWITCH, KEEP, TUNE FIRST or NO DECISION, and why). `base`, `new`: summaries; `rows`: `paired` by name;
+    """The switch rule: (SWITCH, KEEP, FIX THE CORE or NO DECISION, and why). `base`, `new`: summaries; `rows`: `paired` by name;
     `audit`: how often the reader agreed with the code."""
     gates = dict(new["gates"])
     if new["made_up"] <= base["made_up"]:  # the current model's own rate is no bar to its replacement
@@ -521,13 +521,17 @@ def verdict(base: dict, new: dict, rows: dict, audit: float | None) -> tuple[str
 
     def wins(row):
         return row["diff"] >= MARGIN and row["ci"][0] > 0
+    # Model agnostic (owner, 2026-12-21): it must win on our prompt and in neutral words. A win in one wording only means
+    # Sage's core leans on one model's taste: mend the core, never tune the prompt for a model.
+    if wins(everything) != wins(rows["plain"]) and not against:
+        side = "our prompt" if wins(everything) else "neutral words"
+        return "FIX THE CORE", [f"right on {everything['diff']:+.0%} on our prompt and {rows['plain']['diff']:+.0%} in neutral "
+                                f"words: it wins on {side} only"]
     if wins(everything) and not against:
         if missing := [name for name, (passed, _) in gates.items() if passed is None]:
             return "NO DECISION", [f"it wins, but was not measured: {', '.join(missing)}"]
         return "SWITCH", [f"right on {everything['diff']:+.0%}, and every gate passed"]
     why = against or [f"right on {everything['diff']:+.0%}: {MARGIN:+.0%} with an interval above 0 is needed"]
-    if wins(rows["plain"]) and not against:
-        return "TUNE FIRST", [*why, f"but {rows['plain']['diff']:+.0%} in neutral words: Sage's prompt may be what holds it back"]
     return "KEEP", why
 
 

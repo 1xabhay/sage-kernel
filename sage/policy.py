@@ -1154,6 +1154,19 @@ def _quoted(record: dict, today) -> str:
     return f'"{record["text"]}"{when}'
 
 
+def _unbroken(records) -> list[dict]:
+    """`records`, newest first, but a line that stops at a comma before the one that goes on from it. Shown second half
+    first, a list said in two breaths came back whole in 5 of 20 replies; in the order said, 20 of 20 (2026-12-21).
+    ponytail: only a comma tells; a list cut at a full stop stays newest first, as "No, Saturday." must."""
+    runs = []
+    for record in records:
+        if runs and record["text"].rstrip().endswith(",") and 0 <= runs[-1][0]["at"] - record["at"] <= NEAR_S:
+            runs[-1].insert(0, record)
+        else:
+            runs.append([record])
+    return [record for run in runs for record in run]
+
+
 def _listed(records, today) -> str:
     """Records as the model is shown them, a line for each time of saying: `They said last night: "..." "..."`, so "I"
     is never read as Sage. One that is no quote is in the words of an earlier kernel or of the owner's command:
@@ -1161,7 +1174,7 @@ def _listed(records, today) -> str:
     out = []
     for (said, when), group in groupby(records, lambda r: (r["kind"] == "said", ago(r["at"], today) if today else "")):
         if said:
-            out.append(QUOTED.replace("{when}", when and " " + when).replace("{text}", " ".join(_quoted(r, today) for r in group)))
+            out.append(QUOTED.replace("{when}", when and " " + when).replace("{text}", " ".join(_quoted(r, today) for r in _unbroken(group))))
             continue
         for record in group:
             told = AS_KIND.get(record["kind"], "{text}").replace("{text}", record["text"])

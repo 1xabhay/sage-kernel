@@ -1253,8 +1253,10 @@ def _recalled(state: Companion, today=None) -> str:
         newer = [r for r in _newest(state.facts) if r["at"] > record["at"] and r["who"] == record["who"]]
         like = relevant(tuple(r["text"] for r in newer), record["text"], 1)
         changed[record["id"]] = next((r for r in newer if r["text"] in like), None)
-        next_said = [r for r in newer if r in left][-1:]
-        found += [*filter(None, [changed[record["id"]]]), record, *(r for r in next_said if r["at"] - record["at"] <= NEAR_S)]
+        unseen = [r for r in newer if r in left]  # and the one most like it that the prompt does not hold yet
+        also = relevant(tuple(r["text"] for r in unseen), record["text"], 1)
+        found += [*filter(None, [changed[record["id"]]]), record, *(r for r in unseen[-1:] if r["at"] - record["at"] <= NEAR_S),
+                  *(r for r in unseen if r["text"] in also)]
     found = _fitting({r["id"]: r for r in found}.values(), today, RECALLED)
     there = {r["id"] for r in found}
     found = [r for r in found if not (newer := changed.get(r["id"])) or newer["id"] in there]

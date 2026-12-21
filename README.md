@@ -32,7 +32,7 @@ GitHub's Macs, and nobody has talked to it yet.
   the internet; both are off until you set them.
 - **No wake word.** Sage is always on: you talk, and it answers.
 - **Remembers in your words.** It keeps what you tell it word for word; no model writes notes about you. In a test on
-  2026-12-20, told only a name, it made up nothing about the person in 20 replies over 10 days, and had the name
+  2026-12-20, told only a name, it made up nothing about the person in 20 replies (two runs of 10 simulated days), and had the name
   right 10 of 10 times. Asked in the morning for last night's shopping list, it gave the whole list with nothing
   added 4 of 5 times. Self-measured, on small tests. See it all with `make -C ~/sage-kernel memory`.
 - **Known faults:** a line you correct stays beside its correction, so it may use the old one. "i'm maya" in lower case

@@ -12,7 +12,7 @@ and every protocol change is listed under **Protocol**.
 ## [0.5.0] - 2026-12-21
 
 Sage keeps what you said, in your words, and no longer writes its own notes about you. Tested on 2026-12-20 with
-`qwen3:4b-instruct`, against pass lines written before the runs: told only a name, 0 of 20 replies over 10 days made
+`qwen3:4b-instruct`, against pass lines written before the runs: told only a name, 0 of 20 replies in two runs of 10 simulated days made
 something up about the person, and the name was right 10 of 10 times. Told a shopping list and a plan at night and
 asked in the morning, it gave the whole list with nothing added 4 of 5 times (once it added a soccer jersey) and the
 plan 5 of 5.

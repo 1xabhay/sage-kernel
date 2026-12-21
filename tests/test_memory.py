@@ -543,6 +543,24 @@ class WhatStaysTrue(unittest.TestCase):
             line = self.line(facts, f"Remember this? {old}")
             self.assertLess(line.rindex(new), line.rindex(f'"{old}"'))  # asked for, both, the later first
 
+    def test_the_change_never_takes_the_place_of_another_line_that_still_holds(self):
+        """The newest line like it is one the block has; the other order would then be in no prompt."""
+        for old, still, new, asked in (
+                ("The vet wants the cat to have one tablet a day.", "The vet also said the cat stays indoors until spring.",
+                 "The vet called, the cat gets three tablets a day now.", "My cousin wants a pet for the weekend, so I'll lend them mine."),
+                ("The dentist wants me to rinse twice a day.", "The dentist also said no toffee until the crown is in.",
+                 "I saw the dentist again, and she's raised my rinses to four times a day.",
+                 "My cousin wants to share a bag of toffees this weekend, so I'll say yes."),
+                ("The coach wants me to stretch twice a day.", "The coach also said no swimming until the plaster is off.",
+                 "I saw the coach again, and she's raised my stretches to four times a day.",
+                 "My cousin wants a partner for a boat race this weekend, so I'll say yes.")):
+            facts = self.facts((4, old), (3, still), (2, new), (1, "I watched the rain."))
+            line = self.line(facts, asked)
+            self.assertIn(old, line)
+            for text in (new, still):
+                self.assertIn(text, line)
+            self.assertLess(line.index(new), line.index(old))
+
     def test_an_old_line_whose_newer_one_does_not_fit_stays_away(self):
         long = "The plumber moved it, he comes at four now, " + "and he will bring the long ladder and the other bag " * 12 + "too."
         line = self.line(self.facts((4, "The plumber comes on Friday at ten."), (3, long)), "When does the plumber come?")

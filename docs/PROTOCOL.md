@@ -463,14 +463,17 @@ after a conversation, never during a turn:
   name ("Their name is Maya.", or that it is not known and never to guess
   one), then what was said today or in the two days before, newest first. A
   line that names a day or a duty is kept before small talk when there is no
-  room for all; one over 120 characters may be shown cut. Anything older is
-  not there, so an old plan is not asked after; it is not forgotten.
+  room for all; one over 120 characters may be shown cut. In the room left
+  stand older lines that stay true (a taste, a diet, a home), unless a later
+  line shares a word with them and may have changed them. Anything else older
+  is not there, so an old plan is not asked after; it is not forgotten.
   Records from an unknown voice are listed apart, under a note never to
   greet anyone by a name from them.
 - Up to 3 records that match the newest line by its words, and are not whole
-  in the block, ride on that line, whole and newest first, in at most 600
+  among the block's last days, ride on that line, whole and newest first, in at most 600
   characters. Each brings the line said right after it (a list said in two
-  breaths) and the newest line most like it (a correction).
+  breaths) and the newer line most like it (a correction), in the block or
+  not; a record whose newer line has no room stays away with it.
 - How long ago a record was said is worked out by the kernel, never left
   to the model: one of eight phrases, `last night` (said from 18:00 or
   before 5:00, once it is 5:00), `today`, `yesterday`, `N days ago` (2 to

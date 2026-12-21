@@ -14,6 +14,19 @@ and every protocol change is listed under **Protocol**.
 - "What do I like?" is answered by the kernel: with the person's own lines about what they like, or that they have not
   said yet. Told only a name, 0.5.0's model made likings up 8 of 8 times (2026-12-21). When they told one in this
   conversation, the model still answers, and it still does for "What's my favourite colour?".
+- What stays true about someone ("She's vegetarian", "I work at the harbour") is in the prompt however long ago it was
+  said, when the lines of the last days leave room and no later line may have changed it. 0.5.0 left out every line
+  older than two days, so, asked about butter chicken for a guest who is vegetarian, it did not mention that, 5 of 5
+  times. An old plan is still not brought up. A question about food also finds what someone does not eat.
+- An old line that is found for a question comes with the later line most like it, that one first, or not at all. 0.5.0
+  put the old line alone beside the question when the later one was already in the prompt: told a flight had changed to
+  nine, it answered six, 5 of 5 times (2026-12-21).
+
+### Known faults
+
+- Two facts told on different days are seldom put together. Told that a guest is vegetarian, Sage still says yes to
+  butter chicken, 5 of 5 times, and only then says to make it with no meat (2026-12-21).
+- Say something wrong about what you told it, and it may agree: it corrected 15 of 18 (0.5.0: 13 of 18).
 
 ## [0.5.0] - 2026-12-21
 

@@ -65,6 +65,7 @@ MAX_RECORDS = 20000
 RECALL_CHARS = 600  # the block at the end of the system prompt, and at most as much on the newest line (`_recalled`)
 # The block holds what was said today or up to this many days back; anything older shows only when a line asks for it,
 # so Sage asks after last night's plans and not after last week's. ponytail: a guess.
+# What stays true (LASTING) and names no day fills the room that is left, however old.
 FRONT_DAYS = 2
 RECALL_EXTRA = 3  # records that may ride on the newest line, the best matches, each with what followed it (`_recalled`)
 NEAR_S = 60.0  # a line said this soon after another goes on from it: the rest of a list, "No, Saturday."
@@ -92,6 +93,8 @@ OPENERS, NOTHING_TOLD, TELLS = (re.compile(_RULES[key]) for key in ("openers", "
 RECALLED, AS_KIND, QUOTED = _PROMPT["recalled"], _PROMPT["recall_kinds"], _PROMPT["recall_quote"]
 TOMORROW, TOMORROW_IS = re.compile(_RULES["tomorrow"], re.IGNORECASE), _PROMPT["recall_tomorrow"]
 TIMELY = re.compile(_RULES["timely"], re.IGNORECASE)  # what is worth asking after: a day, a duty
+# What stays true: a taste, a diet, a home. ponytail: a list of English forms; "she is a nurse" is missed, and still found when asked for.
+LASTING = re.compile(_RULES["lasting"], re.IGNORECASE)
 AKIN = tuple(_WORDS["akin"])  # words that ask for each other: "What is on my list?" for "I need onions."
 FORGETS, ASKS_MEMORY = re.compile(_RULES["forgets"]), re.compile(_RULES["asks_memory"])
 ASKS_LIKES, LIKES = re.compile(_RULES["asks_likes"]), re.compile(_RULES["likes"], re.IGNORECASE)
@@ -1186,20 +1189,36 @@ def _fitting(records, today, head: str = "", room: int = RECALL_CHARS) -> list[d
     return shown
 
 
+def _recent(record: dict, today) -> bool:
+    return today is None or (today.date() - datetime.fromtimestamp(record["at"], today.tzinfo).date()).days <= FRONT_DAYS
+
+
+def _lasting(facts) -> list[dict]:
+    """Of these older lines, those that stay true, newest first. One that shares a word with a later line is left out:
+    that line may have changed it ("My brother moved"), so the two are only shown together, when asked for."""
+    out, later = [], set()
+    for record in sorted(facts, key=lambda r: (-r["at"], -r["id"])):
+        words, text = set(_terms(record["text"])), record["text"]
+        if record["kind"] == "said" and not words & later and LASTING.search(text) and not TIMELY.search(text):
+            out.append(record)
+        later |= words
+    return _newest(out)
+
+
 def _front(facts, today) -> list[dict]:
     """The records in the system prompt's block: the person's name, then what they said lately (FRONT_DAYS), newest
-    first, then what an earlier kernel or the owner wrote down about them. With no room for all, a line that names a
-    day or a duty (TIMELY) is kept before small talk."""
+    first, then what an earlier kernel or the owner wrote down about them, then older lines that stay true (LASTING).
+    With no room for all, a line that names a day or a duty (TIMELY) is kept before small talk."""
     named = next((r for r in _newest(facts) if _name_in(r)), None)
     name = [{**named, "kind": "name", "text": NAME_LINE.format(name=_name_in(named))}] if named else []
     rest = [r for r in _newest(facts) if not name or r["text"] != name[0]["text"]]
     noted = [r for r in rest if r["kind"] in ("person", "like")]
-    lately = [r for r in rest if r not in noted and (today is None or (
-        today.date() - datetime.fromtimestamp(r["at"], today.tzinfo).date()).days <= FRONT_DAYS)]
-    wanted = [*name, *sorted(lately, key=lambda r: not TIMELY.search(r["text"])), *noted]
+    lately = [r for r in rest if r not in noted and _recent(r, today)]
+    lasting = _lasting(r for r in rest if not _recent(r, today))
+    wanted = [*name, *sorted(lately, key=lambda r: not TIMELY.search(r["text"])), *noted, *lasting]
     shown = _fitting(sorted(wanted, key=lambda r: r["who"] != "owner"), today, MEMORY,
                      RECALL_CHARS - (0 if name else len(NO_NAME) + 1))
-    order = [r["id"] for r in (*lately, *noted)]
+    order = [r["id"] for r in (*lately, *noted, *lasting)]
     return sorted(shown, key=lambda r: (r["kind"] != "name", r["kind"] != "name" and order.index(r["id"])))
 
 
@@ -1215,11 +1234,14 @@ def recall(facts, today=None, named: bool = False) -> str:
 def _recalled(state: Companion, today=None) -> str:
     """Records that match the newest line and are not whole in the block, on that line only (like notes), each whole:
     a list is no use cut. With each of the RECALL_EXTRA best go the line that followed it at once (the rest of a list,
-    "No, Saturday."), and the newer line most like it, which may correct it. Newest first, at most RECALL_CHARS.
+    "No, Saturday."), and the newer line most like it, which may correct it: in the block or not, for beside the question
+    the old one alone reads as the answer. With no room for the newer one the old one stays away too. Newest first, at
+    most RECALL_CHARS.
     They are matched by their own words and those that ask for each other (AKIN), never by the kernel's around them."""
     if state.turn.text.startswith("["):
         return ""
-    shown = {(r["id"], r["text"]) for r in _front(state.facts, today)}
+    # An older line that only fills the block still rides when it is asked for: beside the question it is used.
+    shown = {(r["id"], r["text"]) for r in _front(state.facts, today) if r["kind"] != "said" or _recent(r, today)}
     left = [r for r in _newest(state.facts) if (r["id"], r["text"]) not in shown]
     line = OPENERS.sub("", _plain(state.turn.text))  # "Good morning" asks for nothing said about a morning
     if not set(_normal(line).split()) - SMALL:
@@ -1227,12 +1249,18 @@ def _recalled(state: Companion, today=None) -> str:
     asked = set(_terms(line))
     query = " ".join([line, *(words for words in AKIN if asked & set(_terms(words)))])
     best = relevant(tuple(r["text"] for r in left), query, RECALL_EXTRA)
-    found = []
+    found, changed = [], {}
     for record in (r for r in left if r["text"] in best):
-        later = [r for r in left if r["at"] > record["at"] and r["who"] == record["who"]]
-        like = relevant(tuple(r["text"] for r in later), record["text"], 1)
-        found += [record, *(r for r in later[-1:] if r["at"] - record["at"] <= NEAR_S), *(r for r in later if r["text"] in like)]
+        newer = [r for r in _newest(state.facts) if r["at"] > record["at"] and r["who"] == record["who"]]
+        like = relevant(tuple(r["text"] for r in newer), record["text"], 1)
+        changed[record["id"]] = next((r for r in newer if r["text"] in like), None)
+        unseen = [r for r in newer if r in left]  # and the one most like it that the prompt does not hold yet
+        also = relevant(tuple(r["text"] for r in unseen), record["text"], 1)
+        found += [*filter(None, [changed[record["id"]]]), record, *(r for r in unseen[-1:] if r["at"] - record["at"] <= NEAR_S),
+                  *(r for r in unseen if r["text"] in also)]
     found = _fitting({r["id"]: r for r in found}.values(), today, RECALLED)
+    there = {r["id"] for r in found}
+    found = [r for r in found if not (newer := changed.get(r["id"])) or newer["id"] in there]
     return "\n\n" + _apart(_newest(found), today, RECALLED) if found else ""
 
 

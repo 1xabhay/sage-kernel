@@ -661,7 +661,8 @@ class OverheardIsNotTheirs(Home):
         overheard stood in the conversation as if the person had said them."""
         kernel = self.kernel()
         self.say(kernel, "I love the games and I love the Packers!", addressed=False, speaker="unknown")
-        self.say(kernel, "What do I like?")
+        self.assertEqual(self.say(kernel, "What do I like?"), policy._LINES["likes_none"])  # they never said it
+        self.say(kernel, "Did you hear the TV?")
         self.assertTrue(all("Packers" not in m["content"] for m in self.asked[-1].context if m["role"] != "tool"))
         self.assertIn('(overheard, not said to you) someone said "I love the games', self.told())
         self.later(kernel)

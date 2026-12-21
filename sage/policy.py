@@ -94,6 +94,7 @@ TOMORROW, TOMORROW_IS = re.compile(_RULES["tomorrow"], re.IGNORECASE), _PROMPT["
 TIMELY = re.compile(_RULES["timely"], re.IGNORECASE)  # what is worth asking after: a day, a duty
 AKIN = tuple(_WORDS["akin"])  # words that ask for each other: "What is on my list?" for "I need onions."
 FORGETS, ASKS_MEMORY = re.compile(_RULES["forgets"]), re.compile(_RULES["asks_memory"])
+ASKS_LIKES, LIKES = re.compile(_RULES["asks_likes"]), re.compile(_RULES["likes"], re.IGNORECASE)
 FORGET_THAT = frozenset(_WORDS["forget_that"])  # "forget that": nothing named, so only this conversation is let go
 GRACE_S = 2.0
 REPLY_TIMEOUT_S = 30.0
@@ -1414,7 +1415,7 @@ def remembering(state: Companion, device: str, head: int, cap: int = manifest.MA
         return state, (), _NOTES["name_known"].format(name=name) if name else _LINES[
             "remembers_guest" if turn.speaker == "guest" else "name_unknown"]
     if refused:  # a guest asking what it remembers is told why not, in the kernel's words (the prompt holds none either)
-        asks = turn.speaker == "guest" and ASKS_MEMORY.search(plain)
+        asks = turn.speaker == "guest" and (ASKS_MEMORY.search(plain) or ASKS_LIKES.search(plain))
         return state, (), _LINES[refused] if found else _LINES["remembers_guest"] if asks else ""
     if found:
         named = set(_terms(" ".join(w for w in (found["what"] or "").split() if w not in FORGET_THAT)))
@@ -1425,13 +1426,19 @@ def remembering(state: Companion, device: str, head: int, cap: int = manifest.MA
         state = replace(state, facts=tuple(r for r in state.facts if r not in gone), hushed=tuple(set(state.hushed) - let_go), cursor=max(state.cursor, head), due=0,
                         earlier=(), exchanges=tuple(replace(x, who="") for x in state.exchanges))  # nor kept past the window
         return state, rows, _NOTES["forgot"].format(count=len(gone)) if gone else _LINES["forgot_none"]
-    if not ASKS_MEMORY.search(plain):
+    likes = ASKS_LIKES.search(plain)
+    if not likes and not ASKS_MEMORY.search(plain):
         return state, (), ""
-    name = _name_of(state, turn.speaker)
+    # Told only a name, the model made likings up 8 of 8 times (2026-12-21), so it is asked only when one was told
+    # in this conversation. ponytail: "What's my favourite colour?" still goes to it, and "I can't stand olives" is missed.
+    if likes and any(LIKES.search(said) for said in (*state.earlier, *(x.user for x in state.exchanges if x.who))):
+        return state, (), ""
+    name = "" if likes else _name_of(state, turn.speaker)
     told = [*([("", _NOTES["name_known"].format(name=name))] if name else ()),
-            *((_whose_words(r, turn.speaker), f"\"{_ended(_clean(r['text']))}\"") for r in _newest(state.facts))]
+            *((_whose_words(r, turn.speaker), f"\"{_ended(_clean(r['text']))}\"") for r in _newest(state.facts)
+              if not likes or LIKES.search(r["text"]) or r["kind"] == "like")]
     if not told:
-        return state, (), _LINES["remembers_none"]
+        return state, (), _LINES["likes_none" if likes else "remembers_none"]
 
     def aloud(said) -> str:
         more = len(told) - len(said)

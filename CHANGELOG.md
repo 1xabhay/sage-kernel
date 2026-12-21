@@ -9,6 +9,12 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Fixed
+
+- "What do I like?" is answered by the kernel: with the person's own lines about what they like, or that they have not
+  said yet. Told only a name, 0.5.0's model made likings up 8 of 8 times (2026-12-21). When they told one in this
+  conversation, the model still answers, and it still does for "What's my favourite colour?".
+
 ## [0.5.0] - 2026-12-21
 
 Sage keeps what you said, in your words, and no longer writes its own notes about you. Tested on 2026-12-20 with

@@ -432,6 +432,22 @@ class TheNextMorning(Home):
                 for thing in self.LIST:
                     self.assertIn(thing, told, question)
 
+    def test_a_list_in_two_breaths_is_shown_in_the_order_said(self):
+        kernel = self.night()
+        for hours, question in ((10, "What do I need to buy?"), (7 * 24, "What was on my shopping list?")):
+            self.later(kernel, hours * 3600)
+            self.say(kernel, question)
+            shown = self.block() if hours == 10 else self.told()
+            places = [shown.index(thing) for thing in self.LIST[:6]]
+            self.assertEqual(places, sorted(places), shown)
+
+    def test_a_correction_said_at_once_is_still_shown_before_what_it_corrects(self):
+        facts = (quoted(1, "My dentist is on Friday.", at=self.NIGHT), quoted(2, "No, Saturday.", at=self.NIGHT + 5),
+                 quoted(3, "I need onions,", at=self.NIGHT + 600), quoted(4, "My sister called.", at=self.NIGHT + 900))
+        shown = policy.recall(facts, datetime.fromtimestamp(self.NIGHT + 36000, UTC))
+        self.assertLess(shown.index("Saturday"), shown.index("Friday"))
+        self.assertLess(shown.index("sister"), shown.index("onions"))  # a comma, but minutes apart: two things said
+
     def test_a_list_in_one_long_breath_is_cut_where_it_only_stands_by_and_whole_where_it_is_asked_for(self):
         long = "For the lentil soup I need " + ", ".join(f"{thing} from the market" for thing in self.LIST) + "."
         self.assertGreater(len(long), policy.MAX_FACT)

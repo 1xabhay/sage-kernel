@@ -199,7 +199,7 @@ once key-only sshd is confirmed. Never write the robot's or the Mac's address in
 
 What a friend installs from is a `vX.Y.Z` tag, not `kernel/vX.Y.Z`. Pushing one starts
 `.github/workflows/release.yml`, which makes a **draft** release with `install.sh` attached; that copy
-clones the tag, not `main`. Not yet run on a real tag. The owner, on a green `main` whose CHANGELOG has a
+clones the tag, not `main`. The owner, on a green `main` whose CHANGELOG has a
 `## [X.Y.Z]` section (a test requires one for every such tag):
 
 ```sh

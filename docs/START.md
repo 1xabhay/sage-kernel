@@ -36,7 +36,8 @@ There is no button and no "Hey Sage". Just talk, then stop and give it a second 
 1. "Hi, my name is ..."
 2. "I have a dentist appointment on Friday and I'm nervous about it."
 3. Tomorrow: "What was I nervous about?"
-4. "What do you remember about me?"
+4. "What do you remember about me?" It reads back your own words.
+5. "Forget about the dentist."
 
 You can talk over it and it stops. It answers anything clear that it hears, the TV included.
 
@@ -66,13 +67,14 @@ To turn it on again, use the same line with `sage-up` at the end.
 | It answers itself | Use headphones. |
 | It says a service does not answer | `make -C ~/sage-kernel sage-up`, then start it again. |
 | It is very slow | Close big apps. The first answer is the slowest. |
+| It uses something you corrected | Say "Forget about ..." and tell it again: it keeps the old line beside the new one. |
 | Anything else | [Tell us here](https://github.com/1xabhay/sage-kernel/issues/104), with the last lines you see. Remove anything private first. |
 
 ## Is it private?
 
 What you say is turned into text, answered and spoken on your Mac. There is no account, and nothing is sent to us.
 Web search is off unless you turn it on. Sage keeps what it remembers in a file on your Mac, so anyone who can use
-your Mac could read it. To see it: `make -C ~/sage-kernel memory`. It is always listening while it runs, so tell the people around you.
+your Mac could read it. It keeps what you tell it in your own words. To see it: `make -C ~/sage-kernel memory`. It is always listening while it runs, so tell the people around you.
 
 Sage is a computer program. It can mishear you, and it can be wrong. Do not use it for medical or other
 urgent help.

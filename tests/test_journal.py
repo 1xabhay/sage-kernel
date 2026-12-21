@@ -95,6 +95,23 @@ class EarlierJournal(unittest.TestCase):
                 (3, "completed", "kernel", None, "r1", "{}", 101.0)])
             connection.execute("INSERT INTO checkpoint VALUES (1, ?)", (json.dumps(EARLIER),))
 
+    def test_what_is_learned_after_an_upgrade_joins_what_was_known(self):
+        """0.4.0 to 0.5.0: flat facts become records, in the same words. The old journal's lines, which carry no mark, are
+        not read into memory, and the next conversation is kept beside what was known, across a restart."""
+        journal, now = Journal(self.path), [1_800_000_000.0]
+        known = [fact["text"] for fact in journal.state.facts]
+        kernel = Kernel(journal, lambda prompt, heard: json.dumps({"reply": "A fine colour."}), clock=lambda: now[0])
+        kernel.hello("reachy", {"protocols": [1], "manifest": {"senses": ["speech"], "tools": []}})
+        heard = {"medium": "speech", "confidence": 0.9}
+        for turn_id, text in (("u1", "I bought a red bicycle today."), ("u2", "The rain stopped at noon.")):
+            kernel.event("reachy", {"kind": "submitted", "turn_id": turn_id, "text": text, "input": heard}, True, "owner")
+            deadline = time.monotonic() + 5
+            while policy.lane(kernel.state, "reachy").status == "active" and time.monotonic() < deadline:
+                time.sleep(0.01)
+            now[0] += 86400  # the next line opens a new conversation, and the last one is remembered
+        kept = [fact["text"] for fact in Journal(self.path).state.facts]  # what the next start reads
+        self.assertTrue(kept == [*known, "I bought a red bicycle today."])  # assertEqual would print a real journal's
+
     def rows(self, through):
         with closing(sqlite3.connect(self.path)) as connection:
             return connection.execute("SELECT * FROM journal WHERE sequence <= ? ORDER BY sequence",

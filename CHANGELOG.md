@@ -9,6 +9,27 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-21
+
+Sage keeps what you said, in your words, and no longer writes its own notes about you. Tested on 2026-12-20 with
+`qwen3:4b-instruct`, against pass lines written before the runs: told only a name, 0 of 20 replies in two runs of 10 simulated days made
+something up about the person, and the name was right 10 of 10 times. Told a shopping list and a plan at night and
+asked in the morning, it gave the whole list with nothing added 4 of 5 times (once it added a soccer jersey) and the
+plan 5 of 5.
+
+**Coming from 0.4.0:** paste the install line again. The memory is backed up first, and what Sage remembers is kept.
+That includes anything 0.4.0 made up: look with `make -C ~/sage-kernel memory`, and remove a line with
+`make -C ~/sage-kernel memory ARGS='forget 3'`. An install in Docker stays in Docker. 0.4.0 cannot open the memory
+once 0.5.0 has used it: going back needs the backup (docs/DEPLOYING.md).
+
+**Known faults:**
+
+- A line you correct stays beside its correction, so Sage may still use the old one. Say "Forget about ..." to remove it.
+- "i'm maya", in lower case or with no greeting before it, is not taken as a name. "My name is Maya" is.
+- A statement that opens like an order is not kept.
+- The model can still make up a small thing that is not about you: once it said that snow was falling.
+- English only.
+
 ### Changed
 
 - A new install uses no Docker, no Colima and no virtual machine (2026-12-20). The kernel and the speech to text
@@ -116,12 +137,6 @@ and every protocol change is listed under **Protocol**.
   with the person talking to you"). A body's own `body` text says what it is. The rest of the persona is the
   companion's, above, for every speaking body, the Reachy voice included: it has no persona of its own any more.
 
-### Fixed
-
-- With no voiceprint, the TV's big moment no longer leads the person's next line, sent to the kernel as theirs.
-- The Reachy voice joins an earlier piece of speech (held, cut off, or a turn with no reply yet) to the next line
-  only when both carry the same speaker mark; a guest's words no longer reach the kernel as the owner's, or the reverse.
-
 ### Added
 
 - `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`: per metric, whether a change made an eval better, worse
@@ -153,6 +168,9 @@ and every protocol change is listed under **Protocol**.
 
 ### Fixed
 
+- With no voiceprint, the TV's big moment no longer leads the person's next line, sent to the kernel as theirs.
+- The Reachy voice joins an earlier piece of speech (held, cut off, or a turn with no reply yet) to the next line
+  only when both carry the same speaker mark; a guest's words no longer reach the kernel as the owner's, or the reverse.
 - The voice says "I heard you, but my model is not answering." when a turn the person began fails with no words,
   and logs the Ollama command to check; it used to say nothing. Not for a turn nobody began, not over
   someone speaking, and for failures in a row again only after 5 minutes.
@@ -369,7 +387,8 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/1xabhay/sage-kernel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/1xabhay/sage-kernel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/1xabhay/sage-kernel/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/1xabhay/sage-kernel/compare/v0.1.0...v0.2.0

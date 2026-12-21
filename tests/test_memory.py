@@ -549,6 +549,32 @@ class TheirName(Home):
         self.assertEqual(self.asked_for(kernel, speaker="guest"), "Your name is Tomas.")
         self.assertEqual(self.asked_for(kernel), "Your name is Wren.")
 
+    def test_what_they_like_is_never_made_up(self):
+        """0.5.0, told only a name, answered "You love sunny mornings and good coffee", 8 of 8 times (2026-12-21)."""
+        none, ask = policy._LINES.get("likes_none"), "What do I like?"
+        for line in (ask, "Hey Sage, what do I like?", "So what do I enjoy?", "What do I love most?", "Do you know what I like?",
+                     "What kind of things do I like?", "What do I like to do?", "What do I hate?"):
+            with self.subTest(line=line):
+                (self.dir / "kernel.sqlite3").unlink(missing_ok=True)
+                kernel = self.kernel()
+                self.say(kernel, "My name is Ines.")
+                self.later(kernel)
+                self.assertEqual(self.asked_for(kernel, line), none)
+        self.say(kernel, "I really love plums.")
+        before = len(self.asked)
+        self.say(kernel, ask)
+        self.assertEqual(len(self.asked), before + 1)  # said just now: the model has it in the conversation
+        self.later(kernel)
+        self.say(kernel, "The kettle boiled over.")
+        self.later(kernel)
+        self.assertEqual(self.asked_for(kernel, ask), 'You said: "I really love plums."')
+        self.assertEqual(self.asked_for(kernel, ask, speaker="guest"), policy._LINES["remembers_guest"])
+        for line in ("What do I like about plums?", "What would I like for dinner?", "What do I do now?", "What do you like?"):
+            with self.subTest(line=line):
+                before = len(self.asked)
+                self.say(kernel, line)
+                self.assertEqual(len(self.asked), before + 1)  # the model's to answer
+
     def test_a_name_however_it_was_told_never_leaves_in_a_web_search(self):
         """By bare answer or correction the line alone does not say it is a name; nor is it a record before the
         conversation is over."""

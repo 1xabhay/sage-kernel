@@ -9,6 +9,16 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-21
+
+When a plan changes, Sage gives the new one, and it no longer makes up what you like. Tested on 2026-12-21 with
+`qwen3:4b-instruct`, replies read by a person, pass lines written before the runs. On six stories written without sight
+of the fix, 0.5.0 and this version, 18 questions of each kind: what changed 11 and 18 right, what was never told 18 and
+18, a false "right?" corrected 13 and 15, two facts put together 6 and 6. One fault was found and repaired with these
+same stories, so they are no proof for others.
+
+**Coming from 0.5.0:** paste the install line again. The memory is kept as it is.
+
 ### Fixed
 
 - "What do I like?" is answered by the kernel: with the person's own lines about what they like, or that they have not
@@ -27,6 +37,10 @@ and every protocol change is listed under **Protocol**.
 - Two facts told on different days are seldom put together. Told that a guest is vegetarian, Sage still says yes to
   butter chicken, 5 of 5 times, and only then says to make it with no meat (2026-12-21).
 - Say something wrong about what you told it, and it may agree: it corrected 15 of 18 (0.5.0: 13 of 18).
+- "What's my favourite colour?" may still get a made-up answer.
+- "i'm maya", in lower case or with no greeting before it, is not taken as a name. "My name is Maya" is.
+- A statement that opens like an order is not kept.
+- English only.
 
 ## [0.5.0] - 2026-12-21
 
@@ -411,7 +425,8 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/1xabhay/sage-kernel/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/1xabhay/sage-kernel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/1xabhay/sage-kernel/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/1xabhay/sage-kernel/compare/v0.2.0...v0.3.0

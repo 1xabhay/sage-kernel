@@ -20,8 +20,9 @@ from sage_device.kernel import Session
 KEPT = 200
 #: A line that asks Sage to forget. Wider than the kernel's rule: a line too many leaves this
 #: window, never the memory, and one too few would show what the person wanted gone.
-FORGET = re.compile(r"(?<!don't )(?<!don’t )(?<!not )(?<!never )\bforget\b", re.IGNORECASE)
-POLICY = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"
+FORGET = re.compile("(?<!don't )(?<!don\u2019t )(?<!not )(?<!never )\\bforget\\b", re.IGNORECASE)
+POLICY = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
+          "connect-src 'self'")
 
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>Sage</title>
@@ -35,23 +36,26 @@ ol{list-style:none;padding:2rem 0;flex:1;overflow-y:auto}
 li{margin-bottom:1.4rem;overflow-wrap:anywhere}
 li.sage{color:var(--red)}
 small{display:block;font-size:.875rem;color:var(--dim)}
-footer{display:flex;align-items:center;gap:1rem;padding:1.2rem 0 1.6rem;font-size:1rem;color:var(--dim)}
+footer{display:flex;align-items:center;gap:1rem;padding:1.2rem 0 1.6rem;font-size:1rem;
+color:var(--dim)}
 #v{display:flex;align-items:center;gap:4px;height:2.2rem}
 #v i{width:4px;height:4px;border-radius:2px;background:var(--red)}
 </style>
 <ol id="l" aria-live="polite"></ol>
 <footer><div id="v" aria-hidden="true"></div><span id="s" role="status">Listening</span></footer>
 <script>
-const list=document.getElementById('l'),bars=document.getElementById('v'),state=document.getElementById('s');
+const [list,bars,state]=['l','v','s'].map(id=>document.getElementById(id));
 let shown='',levels=Array(24).fill(0);
 for(let n=0;n<24;n++)bars.append(document.createElement('i'));
 function draw(lines){list.replaceChildren(...lines.map(x=>{
-  const li=document.createElement('li'),when=document.createElement('small');li.className=x.who;
+  const li=document.createElement('li'),when=document.createElement('small');
+  li.className=x.who;
   when.textContent=(x.who==='sage'?'Sage':'You')+', '+new Date(x.at*1000).toLocaleString([],
     {weekday:'long',hour:'numeric',minute:'2-digit'});
   li.append(when,x.text);return li}));list.scrollTop=list.scrollHeight}
 async function look(){
-  try{const now=await(await fetch('lines',{cache:'no-store'})).json(),text=JSON.stringify(now.lines);
+  try{
+    const now=await(await fetch('lines')).json(),text=JSON.stringify(now.lines);
     if(text!==shown){shown=text;draw(now.lines)}
     levels=[...levels.slice(1),now.level];state.textContent='Listening'}
   catch{levels.fill(0);state.textContent='Sage has stopped'}
@@ -84,7 +88,8 @@ class Window:
                 data = body.encode()
                 self.send_response(status)
                 for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))),
-                                    ("Cache-Control", "no-store"), ("Referrer-Policy", "no-referrer"),
+                                    ("Cache-Control", "no-store"),
+                                    ("Referrer-Policy", "no-referrer"),
                                     ("Content-Security-Policy", POLICY)):
                     self.send_header(name, value)
                 self.end_headers()

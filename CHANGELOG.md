@@ -21,6 +21,9 @@ same stories, so they are no proof for others.
 
 ### Fixed
 
+- A list said in two breaths is shown to the model in the order it was said. The second half came first, and a week later
+  the model often stopped there: from one recorded prompt it gave the whole list 5 of 20 times, and now 20 of 20
+  (2026-12-21). Only a line that stops at a comma is joined to the next.
 - "What do I like?" is answered by the kernel: with the person's own lines about what they like, or that they have not
   said yet. Told only a name, 0.5.0's model made likings up 8 of 8 times (2026-12-21). When they told one in this
   conversation, the model still answers, and it still does for "What's my favourite colour?".

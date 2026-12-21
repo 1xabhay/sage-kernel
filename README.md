@@ -35,8 +35,10 @@ GitHub's Macs, and nobody has talked to it yet.
   2026-12-20, told only a name, it made up nothing about the person in 20 replies (two runs of 10 simulated days), and had the name
   right 10 of 10 times. Asked in the morning for last night's shopping list, it gave the whole list with nothing
   added 4 of 5 times. Self-measured, on small tests. See it all with `make -C ~/sage-kernel memory`.
-- **Known faults:** a line you correct stays beside its correction, so it may use the old one. "i'm maya" in lower case
-  is not taken as a name; "My name is Maya" is. It can still make up small things: once, that snow was falling.
+- **Known faults:** a line you correct stays beside its correction, so it may use the old one: 0.5.0, told that a time
+  had changed, answered with the old time 5 of 5 times. Say something wrong about what you told it, and it may agree: 0
+  of 5 answers disagreed (2026-12-21). "i'm maya" in lower case is not taken as a name; "My name is Maya" is. It can
+  still make up small things: once, that snow was falling.
 - **Coming from 0.4.0?** Paste the install line again: your memory is kept, with anything 0.4.0 made up. How to
   remove a line: [CHANGELOG](CHANGELOG.md).
 

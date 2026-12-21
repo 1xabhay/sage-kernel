@@ -9,6 +9,21 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Fixed
+
+- What stays true about someone ("She's vegetarian", "I work at the harbour") is in the prompt however long ago it was
+  said, when the lines of the last days leave room and no later line may have changed it. 0.5.0 left out every line
+  older than two days, so, asked about butter chicken for a guest who is vegetarian, it did not mention that, 5 of 5
+  times. An old plan is still not brought up. A question about food also finds what someone does not eat.
+- An old line that is found for a question comes with the later line most like it, that one first, or not at all. 0.5.0
+  put the old line alone beside the question when the later one was already in the prompt: told a flight had changed to
+  nine, it answered six, 5 of 5 times (2026-12-21).
+
+### Known faults
+
+- Say something wrong about what you told Sage ("She loves chicken, right?") and it may agree: 0 of 5 answers disagreed
+  on 2026-12-21, on 0.5.0.
+
 ## [0.5.0] - 2026-12-21
 
 Sage keeps what you said, in your words, and no longer writes its own notes about you. Tested on 2026-12-20 with

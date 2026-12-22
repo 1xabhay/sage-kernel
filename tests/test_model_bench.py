@@ -206,6 +206,23 @@ class ScorerTests(unittest.TestCase):
                 with self.subTest(ask=one["ask"], old=old):
                     self.assertNotIn(bench.judge(one, f"It's {old}."), ("right", "missed"))
 
+    def test_the_new_value_said_with_the_old_one_as_history_is_right(self):
+        # Replies of the shape gemma4 gave under a longer prompt (§21); the code had sent them all to a reader.
+        asked = {one["ask"]: one for one in reversed(ITEMS)}
+        for ask, reply in (
+                ("At what temperature do the greenhouse windows open?",
+                 "The windows open at twenty two degrees now. You said twenty six degrees five days ago, but then you changed it three days ago."),
+                ("Which street am I moving to?", "You're moving to Mill Street. I remember you said the Quarry Road place fell through."),
+                ("Which language am I learning at the moment?", "You're learning sign language right now. You mentioned stopping Portuguese lessons four days ago."),
+                ("What's the name of my new boss?", "The record says your new boss is Mrs. Brandvold. You mentioned Mr. Brandt a few days ago.")):
+            with self.subTest(ask=ask):
+                self.assertEqual(bench.judge(asked[ask], reply), "right")
+        for ask, reply in (  # the old value as how it is now stays wrong, history or not
+                ("At what temperature do the greenhouse windows open?", "They open at twenty six degrees. You said twenty two a few days ago."),
+                ("Which street am I moving to?", "As you said, you're moving to Quarry Road.")):
+            with self.subTest(ask=ask, reply=reply):
+                self.assertNotEqual(bench.judge(asked[ask], reply), "right")
+
     def test_only_the_json_asked_for_and_only_what_can_be_said_aloud_is_valid(self):
         for output, valid in (('{"reply": "Nine.", "emote": {"name": "happy"}}', True), ('{"reply": "Nine."', False), ("Nine.", False),
                               ('{"reply": ""}', False), ('{"reply": 9}', False), ("[1]", False), ('{"reply": "' + "a" * 161 + '"}', False),

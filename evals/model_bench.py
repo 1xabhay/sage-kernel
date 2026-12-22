@@ -129,9 +129,9 @@ class Prompt:
 
 # The scorer --------------------------------------------------------------------------------
 
-ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+ONES = ("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "  # noqa: SIM905
         "eighteen nineteen").split()
-TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()  # noqa: SIM905
 NUMBER = "(?:" + "|".join((*ONES, *TENS, "hundred", "thousand")) + ")"
 SMALL = r"(?:\s+(?:at|on|in|the|a|an|for|until|your|my|his|her|their|to|with|it's|its|of|any|eat|like|love|have|use|want|going|is|remember|recall|know|about|you|saying|said)){0,4}\s+"
 DENIED = re.compile(r"\b(?:not|never|no|no longer|isn't|wasn't|aren't|don't|doesn't|didn't|won't|instead of|rather than|without)" + SMALL + "$")
@@ -282,7 +282,7 @@ def api(url: str, path: str, body=None, wait_s: float = 300):
 
 def swap_mb() -> float | None:
     try:
-        found = re.search(r"used = ([\d.]+)M", subprocess.run(["sysctl", "vm.swapusage"], capture_output=True, text=True).stdout)
+        found = re.search(r"used = ([\d.]+)M", subprocess.run(["sysctl", "vm.swapusage"], capture_output=True, text=True, check=False).stdout)
     except OSError:
         return None
     return float(found[1]) if found else None
@@ -525,8 +525,8 @@ def verdict(base: dict, new: dict, rows: dict, audit: float | None) -> tuple[str
     # Sage's core leans on one model's taste: mend the core, never tune the prompt for a model.
     if wins(everything) != wins(rows["plain"]) and not against:
         side = "our prompt" if wins(everything) else "neutral words"
-        return "FIX THE CORE", [f"right on {everything['diff']:+.0%} on our prompt and {rows['plain']['diff']:+.0%} in neutral "
-                                f"words: it wins on {side} only"]
+        return "FIX THE CORE", [(f"right on {everything['diff']:+.0%} on our prompt and {rows['plain']['diff']:+.0%} in neutral "
+                                 f"words: it wins on {side} only")]
     if wins(everything) and not against:
         if missing := [name for name, (passed, _) in gates.items() if passed is None]:
             return "NO DECISION", [f"it wins, but was not measured: {', '.join(missing)}"]

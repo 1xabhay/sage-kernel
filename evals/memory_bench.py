@@ -50,6 +50,7 @@ import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
+from typing import ClassVar
 
 from evals import test_live_conversation as live
 
@@ -198,7 +199,7 @@ def marked(case: dict) -> bool:
 class Kernel(live.Session):
     """A throwaway kernel from any checkout, on a clock this harness moves."""
     command = (sys.executable, "-c", CLOCK)
-    turns: list = []  # every turn since the case began
+    turns: ClassVar[list] = []  # every turn since the case began
 
     @classmethod
     def start(cls, root: Path, state=None) -> None:

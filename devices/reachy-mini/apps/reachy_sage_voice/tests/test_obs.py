@@ -10,11 +10,11 @@ from pathlib import Path
 
 import pytest
 from pipecat.tests.utils import SleepFrame
-from test_sage_processor import TURN, FakeSession, heard, make, reply, run
+from test_sage_processor import TURN, FakeSession, make, reply, run, voiced
 from websockets.asyncio.server import serve
 
 from reachy_sage_voice import local, obs
-from reachy_sage_voice.sage import Playback
+from reachy_sage_voice.sage import KERNEL_TURN, Playback, _Turn
 
 PACKAGE = Path(obs.__file__).parent
 ROOT = Path(__file__).resolve().parents[5]
@@ -211,7 +211,7 @@ def performed(effect, fail=None):
             raise obs.ObsError(fail)
     processor = make(session, playback=Idle())
     processor._obs = call
-    run(processor, [heard("Go to the BRB scene."), SleepFrame(0.3)])
+    run(processor, [voiced("Go to the BRB scene.", 0.9), SleepFrame(0.3)])  # the owner
     return calls, [r for r in session.results if r.get("sequence") == effect["sequence"]]
 
 
@@ -231,3 +231,41 @@ def test_a_stale_obs_effect_is_not_run():
     calls, results = performed(obs_effect(8, stale=True))
     assert calls == []
     assert results == [{"sequence": 8, "status": "failed", "reason": "stale"}]
+
+
+# --- only the owner: on a stream, a guest, an alert or a video must not run OBS -----------
+
+
+def checked(turn, unverified=False):
+    session, calls = FakeSession(), []
+
+    async def call(kind, value):
+        calls.append(kind)
+    processor = make(session, playback=Idle())
+    processor._obs, processor._obs_unverified = call, unverified
+    asyncio.run(processor._obs_tool(turn, obs_effect(8)))
+    return calls, session.results
+
+
+NOT_OWNER = [{"sequence": 8, "status": "failed", "reason": "not_owner"}]
+
+
+def test_the_owners_voice_runs_obs():
+    done = [{"sequence": 8, "status": "done"}]
+    assert checked(_Turn("t1", speaker="owner")) == (["obs_scene"], done)
+
+
+@pytest.mark.parametrize("turn", [
+    _Turn("t1", speaker="guest"),
+    _Turn("t1", speaker=""),  # no voiceprint enrolled: anyone's voice
+    _Turn("t1", speaker="owner", moment=True),  # the TV's or the stream's own audio
+    _Turn(KERNEL_TURN + "1", speaker=""),  # a turn the kernel began: nobody asked
+], ids=["guest", "unverified", "moment", "kernel"])
+def test_anyone_but_the_owner_is_refused(turn):
+    assert checked(turn) == ([], NOT_OWNER)
+
+
+def test_with_no_voiceprint_an_explicit_setting_lets_any_voice_run_obs():
+    assert checked(_Turn("t1", speaker=""), unverified=True)[0] == ["obs_scene"]
+    assert checked(_Turn("t1", speaker="guest"), unverified=True) == ([], NOT_OWNER)
+    assert checked(_Turn("t1", moment=True), unverified=True) == ([], NOT_OWNER)

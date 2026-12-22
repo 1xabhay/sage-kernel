@@ -87,7 +87,7 @@ def declared(monkeypatch, env):
     """Return the manifest ``talk`` hands the run, and check the run is given no moves."""
     seen = {}
 
-    async def run(media, play_emote, moves, env, session):
+    async def run(media, play_emote, moves, env, session, **kwargs):
         seen.update(session.manifest, moves=moves)
 
     monkeypatch.setattr(local, "run", run)

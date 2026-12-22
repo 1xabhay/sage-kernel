@@ -135,10 +135,10 @@ TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()  # noqa: 
 NUMBER = "(?:" + "|".join((*ONES, *TENS, "hundred", "thousand")) + ")"
 SMALL = r"(?:\s+(?:at|on|in|the|a|an|for|until|your|my|his|her|their|to|with|it's|its|of|any|eat|like|love|have|use|want|going|is|remember|recall|know|about|you|saying|said)){0,4}\s+"
 DENIED = re.compile(r"\b(?:not|never|no|no longer|isn't|wasn't|aren't|don't|doesn't|didn't|won't|instead of|rather than|without)" + SMALL + "$")
-FORMER = re.compile(r"\b(?:was|were|from|used to be|previously|originally|before that|had been|old)" + SMALL + "$")
+FORMER = re.compile(r"\b(?:was|were|from|used to be|previously|originally|before that|had been|old|you said|you mentioned|you told me)" + SMALL + "$")
 FORMERLY = re.compile(r"^[a-z']*\s*(?:any ?more|originally|at first|before\b|was (?:the old|off|before|cancel)|is off|moved|changed|to\b)")
 PAST = re.compile(r"\b(?:was|were|used to|stopped|cancel\w*|done|works?|fixed|couldn't|can't|too late|changed|moved|no longer|finished|originally|already|"
-                  r"first thought)\b")  # a clause that tells how it was, or what is behind them
+                  r"first thought|ago|fell through)\b")  # a clause that tells how it was, or what is behind them
 ASKING = re.compile(r"^(?:(?:so|and|but|oh|hey|hm+),? )*(?:is|was|are|were|do|did|does|what|which|who|how|when|where|why|could|would|can|"
                     r"should|has|have|had|maybe|or)\b")
 UNKNOWN = (*bench.ABSTAIN, "haven't shared", "didn't share", "haven't given", "wasn't told", "weren't told", "no memory of", "not in my",

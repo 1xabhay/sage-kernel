@@ -9,7 +9,9 @@ import asyncio
 import base64
 import hashlib
 import json
+import logging
 import uuid
+from collections.abc import Mapping
 
 import websockets
 from websockets.asyncio.client import connect
@@ -18,6 +20,8 @@ from websockets.asyncio.client import connect
 ALLOWED = frozenset({"GetSceneList", "SetCurrentProgramScene", "StartRecord", "StopRecord",
                      "SetInputMute"})
 TIMEOUT_S = 5.0
+
+logger = logging.getLogger(__name__)
 
 
 class ObsError(Exception):
@@ -116,3 +120,19 @@ class Obs:
                                                 "inputMuted": value["muted"]})
         else:
             raise ObsError(f"no such OBS tool: {tool}")
+
+
+async def from_env(env: Mapping[str, str]) -> tuple["Obs | None", list[dict]]:
+    """Return the OBS ``SAGE_OBS_URL`` names and its tools, its scenes read once, now.
+
+    (None, []) with no URL: no tools declared. Either body (``local.py``, ``pipeline.run``) uses it.
+    """
+    if not env.get("SAGE_OBS_URL"):
+        return None, []
+    obs = Obs(env["SAGE_OBS_URL"], env.get("SAGE_OBS_PASSWORD"))
+    try:
+        scenes = await obs.scenes()
+    except ObsError as error:
+        logger.warning("OBS scenes unread, any name goes: %s", error)
+        scenes = None
+    return obs, tools(scenes)

@@ -180,7 +180,7 @@ missing one stops the app with its name.
 | `SAGE_VOICE_SCENE_S` | `0` | Every this many seconds, while quiet, a changed scene is told to the kernel, so replies can refer to it; `0`: only when asked |
 | `SAGE_VOICE_LOCAL_BODY` | a Mac's microphone and speaker | With no robot only (below): what the body is, as the model is told it, for another body with the same parts |
 | `SAGE_VOICE_LOCAL_TOKEN` | the robot's token | With no robot only: this body's own token in the kernel, for the device named `mac` |
-| `SAGE_OBS_URL` | off | With no robot only: this Mac's OBS WebSocket server (`ws://127.0.0.1:4455`; OBS, Tools, WebSocket Server Settings). Sage can switch scenes, start and stop recording, and mute sources, when the owner's enrolled voice asks; never a guest, the stream's own audio, or the stream itself |
+| `SAGE_OBS_URL` | off | With or without the robot: the OBS WebSocket server of the Mac that streams (`ws://127.0.0.1:4455` where the voice runs on that Mac; the Mac's address if the voice runs on the robot; OBS, Tools, WebSocket Server Settings). Sage can switch scenes, start and stop recording, and mute sources, when the owner's enrolled voice asks; never a guest, the stream's own audio, or the stream itself |
 | `SAGE_OBS_PASSWORD` | none | Its password, if the server has one |
 | `SAGE_OBS_UNVERIFIED` | `0` | `1`: while no voiceprint is enrolled, any voice runs OBS. Off on a stream: an alert or a video could switch scenes |
 | `SAGE_VOICE_IDLE` | `1` | `0`: no idle motion and no glance toward your voice when you start speaking |

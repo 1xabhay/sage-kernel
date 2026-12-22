@@ -269,3 +269,44 @@ def test_with_no_voiceprint_an_explicit_setting_lets_any_voice_run_obs():
     assert checked(_Turn("t1", speaker=""), unverified=True)[0] == ["obs_scene"]
     assert checked(_Turn("t1", speaker="guest"), unverified=True) == ([], NOT_OWNER)
     assert checked(_Turn("t1", moment=True), unverified=True) == ([], NOT_OWNER)
+
+
+# --- the robot body ---------------------------------------------------------------
+
+
+def robot_declared(monkeypatch, env, scenes=None):
+    """Return the manifest and obs a Reachy's run hands its pipeline, stopping it there."""
+    from test_pipeline import MOVES
+
+    from reachy_sage_voice import pipeline
+
+    seen = {}
+
+    def build(*args, session, obs=None, **kwargs):
+        seen.update(session.manifest, obs=obs)
+        raise asyncio.CancelledError
+
+    async def listed(self):
+        if scenes is None:
+            raise obs.ObsError("OBS is not answering")
+        return list(scenes)
+    monkeypatch.setattr(pipeline, "build", build)
+    monkeypatch.setattr(obs.Obs, "scenes", listed)
+    env = {"SAGE_VOICE_RESEARCH_URL": "http://127.0.0.1:9", **env}
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(pipeline.run(object(), None, MOVES, env, executor=object()))
+    return seen
+
+
+def test_with_no_obs_url_the_robot_declares_no_obs_tools(monkeypatch):
+    seen = robot_declared(monkeypatch, {})
+    assert not [tool for tool in seen["tools"] if tool["name"].startswith("obs_")]
+    assert seen["obs"] is None
+
+
+def test_with_an_obs_url_the_robot_declares_the_same_obs_tools_beside_its_own(monkeypatch):
+    plain = robot_declared(monkeypatch, {})["tools"]
+    seen = robot_declared(monkeypatch, {"SAGE_OBS_URL": "ws://127.0.0.1:4455"}, scenes=["Main"])
+    assert seen["tools"] == [*plain, *obs.tools(["Main"])]
+    assert isinstance(seen["obs"], obs.Obs)
+    check_manifest({key: value for key, value in seen.items() if key != "obs"})

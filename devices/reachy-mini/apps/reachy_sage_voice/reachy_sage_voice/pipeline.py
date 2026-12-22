@@ -340,7 +340,7 @@ def build(media: ReachyMedia, play_emote: Callable, moves: Mapping,
           owner: OwnerCheck | None = None,
           link_lost: Callable[[str], None] | None = None,
           recover: Callable | None = None, executor=None,
-          session: Session | None = None) -> Pipeline:
+          session: Session | None = None, obs=None) -> Pipeline:
     """Assemble the pipeline. Connects to nothing until it runs.
 
     ``moves`` is the declared vocabulary from the moves library (``load_moves``);
@@ -349,6 +349,7 @@ def build(media: ReachyMedia, play_emote: Callable, moves: Mapping,
     ``executor`` moves the body on command (``executor.py``): with it the manifest declares the
     body and body_plan, and the executor hears the mic for the dance.
     ``session`` is this body's kernel session (``kernel_session``), made here if not given.
+    ``obs`` (``obs.Obs``) performs the obs_ tools (None: not declared).
     """
     missing = [name for name in REQUIRED if not env.get(name)]
     if missing:
@@ -423,7 +424,7 @@ def build(media: ReachyMedia, play_emote: Callable, moves: Mapping,
             int(env.get("SAGE_VOICE_TURN_TIMEOUT_MS", 1500)) / 1000))] if smart else []),
         stt,
         SageProcessor(session, play_emote, playback, play_sound=play_sound, song=song, names=known,
-                      executor=executor, finish=frozenset(
+                      executor=executor, obs=obs, finish=frozenset(
                           name for name, move in moves.items()
                           if getattr(move, "duration", math.inf) <= EMOTE_FINISH_S),
                       hold_s=int(env.get("SAGE_VOICE_HOLD_MS", 1500)) / 1000,
@@ -470,7 +471,7 @@ async def run(media: ReachyMedia, play_emote: Callable, moves: Mapping,
               env: Mapping[str, str] = os.environ, play_sound: Callable | None = None,
               presence: Callable[[], bool] | None = None, observers: list | None = None,
               recover: Callable | None = None, executor=None,
-              session: Session | None = None) -> None:
+              session: Session | None = None, obs=None) -> None:
     """Run the voice until cancelled. Always on: no idle timeout.
 
     A lost robot link (a quiet mic, or a ConnectionError from an emote or a
@@ -505,7 +506,8 @@ async def run(media: ReachyMedia, play_emote: Callable, moves: Mapping,
     # the voice's and presence's: one hello
     session = session or kernel_session(env, moves, executor)
     pipeline = build(media, play_emote, moves, env, play_sound, owner if enrolled else None,
-                     link_lost, recover, executor=executor, session=session)
+                     link_lost, recover, executor=executor, session=session,
+                     obs=obs)
     await runner.add_workers(PipelineWorker(pipeline, idle_timeout_secs=None,
                                                 observers=observers))
     if executor is not None:

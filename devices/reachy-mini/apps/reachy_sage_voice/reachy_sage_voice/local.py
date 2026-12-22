@@ -29,9 +29,12 @@ import numpy as np
 import numpy.typing as npt
 from sage_device.kernel import KernelClient, Session
 
+from reachy_sage_voice import obs as obs_
 from reachy_sage_voice.__main__ import check, load_settings
 from reachy_sage_voice.pipeline import REQUIRED, RobotLinkLostError, run
 from reachy_sage_voice.transport import to_float32, to_pcm16
+
+logger = logging.getLogger(__name__)
 
 #: What this body declares to the kernel (protocol §2): it hears and speaks, and nothing else.
 #: SAGE_VOICE_LOCAL_BODY replaces the description, for another body with the same parts.
@@ -166,13 +169,23 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     """Run the voice on ``media`` as this body, until cancelled."""
     token = env.get("SAGE_VOICE_LOCAL_TOKEN") or env.get("SAGE_VOICE_KERNEL_TOKEN", "")
     client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""), token)
-    session = Session(client, {**MANIFEST,
+    # SAGE_OBS_URL: Sage runs this Mac's OBS (obs.py); its scenes are read once, now.
+    obs, tools = None, []
+    if env.get("SAGE_OBS_URL"):
+        obs = obs_.Obs(env["SAGE_OBS_URL"], env.get("SAGE_OBS_PASSWORD"))
+        try:
+            scenes = await obs.scenes()
+        except obs_.ObsError as error:
+            logger.warning("OBS scenes unread, any name goes: %s", error)
+            scenes = None
+        tools = obs_.tools(scenes)
+    session = Session(client, {**MANIFEST, "tools": tools,
                                "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]})
     # Whoever it hears is in front of it: with no camera and no head to tilt, the gate's look at a
     # first line it is unsure of would be silence.
     # ponytail: so a TV is answered too; a voiceprint or a camera is what tells them apart.
     env = {**env, "SAGE_VOICE_FACE_S": "inf"}
-    await run(media, lambda name, sound: None, {}, env, session=session)
+    await run(media, lambda name, sound: None, {}, env, session=session, obs=obs)
 
 
 def main(argv: list[str] | None = None) -> None:

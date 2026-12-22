@@ -86,6 +86,7 @@ from sage_device.gate import LOW_CONFIDENCE
 from sage_device.kernel import KernelClient, KernelUnavailableError, Session
 
 from reachy_sage_voice import clause, health, turn_end
+from reachy_sage_voice import obs as obs_
 from reachy_sage_voice.interruption import InterruptionTracker
 from reachy_sage_voice.manifest import manifest
 from reachy_sage_voice.onset import (
@@ -447,17 +448,19 @@ def _music_present() -> Callable[[bytes], bool] | None:
     return music_present
 
 
-def kernel_session(env: Mapping[str, str], moves: Mapping, executor=None) -> Session:
+def kernel_session(env: Mapping[str, str], moves: Mapping, executor=None,
+                   tools: list[dict] = ()) -> Session:
     """Open this body's one kernel session: one hello, one set of features, for all it sends.
+
+    ``tools`` are declared after the body's own (the obs_ tools, ``obs.from_env``).
 
     Unset settings make an unusable client; ``build`` refuses them first (``REQUIRED``).
     """
     client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""),
                           env.get("SAGE_VOICE_KERNEL_TOKEN", ""))
-    return Session(client,
-                   manifest(moves, song=bool(env.get("SAGE_VOICE_RESEARCH_URL")),
-                            body=executor is not None,
-                            sight=bool(env.get("SAGE_VOICE_VISION_MODEL"))))
+    declared = manifest(moves, song=bool(env.get("SAGE_VOICE_RESEARCH_URL")),
+                        body=executor is not None, sight=bool(env.get("SAGE_VOICE_VISION_MODEL")))
+    return Session(client, {**declared, "tools": [*declared["tools"], *tools]})
 
 
 async def report_presence(session, event: dict) -> None:
@@ -505,7 +508,9 @@ async def run(media: ReachyMedia, play_emote: Callable, moves: Mapping,
     if env.get("SAGE_VOICE_MIC_RECOVERY", "1") == "0":
         recover = None
     # the voice's and presence's: one hello
-    session = session or kernel_session(env, moves, executor)
+    if session is None:  # a Reachy; SAGE_OBS_URL: it runs the OBS of the Mac it is linked to
+        obs, tools = await obs_.from_env(env)
+        session = kernel_session(env, moves, executor, tools)
     pipeline = build(media, play_emote, moves, env, play_sound, owner if enrolled else None,
                      link_lost, recover, executor=executor, session=session,
                      obs=obs)

@@ -180,6 +180,9 @@ once 0.5.0 has used it: going back needs the backup (docs/DEPLOYING.md).
 
 ### Added
 
+- `python3 -m evals.model_bench`: should Sage switch to another small model? 117 invented questions, scored by code, put
+  to the model alone and to the whole Sage, two models compared in pairs, and a switch rule written before any model was
+  run. No model has been run on it yet. [evals/README.md](evals/README.md#switch-should-sage-use-another-small-model).
 - `python3 -m evals.noise compare BASE.jsonl CHANGE.jsonl`: per metric, whether a change made an eval better, worse
   or showed no difference, from two sets of records. A PR that changes talking or memory carries its output.
 - `python -m sage memory list | forget ID | edit ID "text" | add "text"`: what Sage remembers, each

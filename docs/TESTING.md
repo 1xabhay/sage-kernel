@@ -27,6 +27,8 @@ make hygiene        # what CI runs: source, docs, lint, vuln, secrets, test
   through the kernel against the host's Ollama. `SAGE_MODEL=phi4-mini make eval` picks the model.
 - `python3 -m evals.noise` (serial lane, Sage stopped): the same evals K times, for their run-to-run noise
   ([evals/README.md](../evals/README.md)).
+- `python3 -m evals.model_bench` (serial lane, Sage stopped): should Sage switch to another small model
+  ([evals/README.md](../evals/README.md#switch-should-sage-use-another-small-model)).
 
 ## Reachy Mini (devices/reachy-mini)
 

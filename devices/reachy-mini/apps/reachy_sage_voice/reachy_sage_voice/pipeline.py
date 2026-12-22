@@ -424,7 +424,8 @@ def build(media: ReachyMedia, play_emote: Callable, moves: Mapping,
             int(env.get("SAGE_VOICE_TURN_TIMEOUT_MS", 1500)) / 1000))] if smart else []),
         stt,
         SageProcessor(session, play_emote, playback, play_sound=play_sound, song=song, names=known,
-                      executor=executor, obs=obs, finish=frozenset(
+                      executor=executor, obs=obs,
+                      obs_unverified=env.get("SAGE_OBS_UNVERIFIED") == "1", finish=frozenset(
                           name for name, move in moves.items()
                           if getattr(move, "duration", math.inf) <= EMOTE_FINISH_S),
                       hold_s=int(env.get("SAGE_VOICE_HOLD_MS", 1500)) / 1000,

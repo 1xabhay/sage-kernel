@@ -4,6 +4,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import urllib.request
 from pathlib import Path
 
 SAY = Path(__file__).resolve().parent / "say.py"
@@ -48,6 +49,10 @@ class Line(unittest.TestCase):
         with self.assertRaises(ValueError):
             say.local("https://example.com")
         self.assertEqual(say.local("http://127.0.0.1:8782"), "http://127.0.0.1:8782")
+
+    def test_the_line_never_goes_through_a_proxy(self):
+        proxies = [h.proxies for h in say.OPENER.handlers if isinstance(h, urllib.request.ProxyHandler)]
+        self.assertEqual(proxies, [{}])
 
 
 if __name__ == "__main__":

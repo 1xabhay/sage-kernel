@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/1xabhay/sage-kernel/actions/workflows/ci.yml/badge.svg)](https://github.com/1xabhay/sage-kernel/actions/workflows/ci.yml)
 
-Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say leaves the machine.
+Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say leaves the machine. **A research preview,** built by one person: free, open, and honest about what it cannot do yet (known faults below).
 **English only.** It does not understand or speak any other language yet.
 
 ```sh
@@ -23,6 +23,31 @@ sh ~/sage-kernel/install.sh
 - **New to this, or it stopped?** [Your first day with Sage](docs/START.md): no code needed. Run it again: what is done is kept.
 - **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
 - **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
+
+<details><summary><b>Assumptions and constants</b>: what Sage takes as given, and its fixed numbers</summary>
+
+**Assumed** (if one is false, Sage may not work as described):
+- An Apple Silicon Mac; 16 GB of memory recommended, not checked.
+- One owner per Sage, speaking English.
+- The model runs locally in Ollama (`qwen3:4b-instruct` by default). A hosted model is off unless `SAGE_HOSTED=anthropic` is set.
+- Nothing leaves the Mac, except web search and song research, both off until you set them.
+- Memory keeps your own words, word for word; no model writes notes about you.
+- A model's behaviour is measured, never proved: every claim about it below is a dated, self-run test.
+
+**Constants** (in the code; changing one is a reviewed change):
+
+| What | Value | Where |
+|---|---|---|
+| Model context | 5,120 tokens | `sage/adapters/model.py` |
+| Model call timeout | 30 s | `sage/adapters/model.py` |
+| Reply length | 160 characters (a body may ask for up to 4,000) | `sage/manifest.py` |
+| Memory block in the prompt | 600 characters | `sage/policy.py` `RECALL_CHARS` |
+| What counts as "lately" | 2 days | `sage/policy.py` `FRONT_DAYS` |
+| Records kept | 20,000 | `sage/policy.py` `MAX_RECORDS` |
+| A record typed by the owner | 120 characters | `sage/policy.py` `MAX_FACT` |
+| Tools a body may declare | 64 | `sage/manifest.py` |
+
+</details>
 
 **Status:** on 2026-12-19 the install ran end to end on the author's Mac, with a robot and with none, over an
 existing install in Docker, and Sage answered on both. The install without Docker is newer: it is tested on

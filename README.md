@@ -3,6 +3,7 @@
 [![CI](https://github.com/1xabhay/sage-kernel/actions/workflows/ci.yml/badge.svg)](https://github.com/1xabhay/sage-kernel/actions/workflows/ci.yml)
 
 Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say leaves the machine.
+**A research preview,** built by one person: free, open, and honest about what it cannot do yet (known faults below).
 **English only.** It does not understand or speak any other language yet.
 
 ```sh

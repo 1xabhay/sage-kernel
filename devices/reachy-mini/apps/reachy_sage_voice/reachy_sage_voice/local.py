@@ -22,6 +22,7 @@ import os
 import sys
 import time
 import wave
+import webbrowser
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
@@ -33,6 +34,7 @@ from reachy_sage_voice import obs as obs_
 from reachy_sage_voice.__main__ import check, load_settings
 from reachy_sage_voice.pipeline import REQUIRED, RobotLinkLostError, run
 from reachy_sage_voice.transport import to_float32, to_pcm16
+from reachy_sage_voice.window import Shown, Window
 
 #: What this body declares to the kernel (protocol §2): it hears and speaks, and nothing else.
 #: SAGE_VOICE_LOCAL_BODY replaces the description, for another body with the same parts.
@@ -134,6 +136,7 @@ class DeviceMedia:
         """Wrap ``audio``, a ``reachy_mini.media.audio_gstreamer.GStreamerAudio``."""
         self._audio = audio
         self._zeros = 0  # samples of exactly zero in a row
+        self.level = 0.0  # how loud the last samples were, 0 to 1 (window.py)
 
     def __getattr__(self, name: str):
         """Hand every other call to the SDK's audio."""
@@ -143,6 +146,7 @@ class DeviceMedia:
         """Return what the microphone has; say it once when that has been nothing but zeros."""
         samples = self._audio.get_audio_sample()
         if samples is not None:
+            self.level = float(np.sqrt(np.mean(np.square(samples)))) if len(samples) else 0.0
             before = self._zeros
             self._zeros = 0 if samples.any() else before + len(samples)
             if before < ZEROS_S * IN_RATE <= self._zeros:
@@ -169,8 +173,14 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""), token)
     # SAGE_OBS_URL: Sage runs this Mac's OBS (obs.py); its scenes are read once, now.
     obs, tools = await obs_.from_env(env)
-    session = Session(client, {**MANIFEST, "tools": tools,
-                               "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]})
+    manifest = {**MANIFEST, "tools": tools,
+                "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]}
+    if isinstance(media, DeviceMedia):  # someone is there to look; files have no one
+        window = Window(lambda: media.level)
+        webbrowser.open(window.url)
+        session: Session = Shown(client, manifest, window)
+    else:
+        session = Session(client, manifest)
     # Whoever it hears is in front of it: with no camera and no head to tilt, the gate's look at a
     # first line it is unsure of would be silence.
     # ponytail: so a TV is answered too; a voiceprint or a camera is what tells them apart.

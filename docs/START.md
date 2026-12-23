@@ -29,7 +29,10 @@ Put on headphones for the first try. Then paste this in Terminal:
 make -C ~/sage-kernel/devices/reachy-mini/apps/reachy_sage_voice talk
 ```
 
-Your Mac asks once if Terminal may use the microphone. Say yes. Text keeps appearing while it runs; you can ignore it.
+Your Mac asks once if Terminal may use the microphone. Say yes.
+
+A window opens in your browser. It shows what Sage heard and what it said, and the bars move when it hears you. You
+can ignore the text in Terminal. The window keeps its lines only while Sage runs, and only your Mac can open it.
 
 There is no button and no "Hey Sage". Just talk, then stop and give it a second or two. Try:
 

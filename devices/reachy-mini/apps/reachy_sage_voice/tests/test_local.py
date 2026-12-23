@@ -338,3 +338,29 @@ def test_a_quiet_but_live_microphone_is_never_called_silent(capsys):
     noise = np.random.default_rng(0).integers(-1, 2, (60 * SECOND, 320, 2)) / 32768
     assert printed(list(noise.astype(np.float32)), capsys) == []
 
+
+
+def test_the_microphone_adapter_knows_how_loud_it_is_now():
+    audio = Microphone([np.full(320, 0.5, dtype=np.float32), np.zeros(320, dtype=np.float32)])
+    media = local.DeviceMedia(audio)
+    assert media.level == 0.0
+    media.get_audio_sample()
+    assert media.level == pytest.approx(0.5)
+    media.get_audio_sample()
+    assert media.level == 0.0
+
+
+@pytest.mark.parametrize("on_devices", [True, False])
+def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
+        monkeypatch, tmp_path, on_devices):
+    opened, sessions = [], []
+
+    async def run(media, *args, session=None, **kwargs):
+        sessions.append(session)
+
+    monkeypatch.setattr(local, "run", run)
+    monkeypatch.setattr(local.webbrowser, "open", opened.append)
+    media = local.DeviceMedia(FakeAudio()) if on_devices else FileMedia([], tmp_path / "out.wav")
+    asyncio.run(local.talk(media, {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:1",
+                                   "SAGE_VOICE_LOCAL_TOKEN": "t"}))
+    assert len(opened) == on_devices and isinstance(sessions[0], local.Shown) == on_devices

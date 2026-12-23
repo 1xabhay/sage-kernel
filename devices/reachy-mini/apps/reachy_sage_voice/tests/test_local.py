@@ -364,3 +364,15 @@ def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
     asyncio.run(local.talk(media, {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:1",
                                    "SAGE_VOICE_LOCAL_TOKEN": "t"}))
     assert len(opened) == on_devices and isinstance(sessions[0], local.Shown) == on_devices
+
+
+def test_the_slow_first_open_of_the_microphone_says_so_before_it_starts(monkeypatch, capsys):
+    """The first open scans GStreamer's plugins for about a minute, silent: a stranger would think it hung."""
+    import types
+
+    seen = []
+    fake = types.ModuleType("reachy_mini.media.audio_gstreamer")
+    fake.GStreamerAudio = lambda: seen.append(capsys.readouterr().out) or "audio"
+    monkeypatch.setitem(sys.modules, "reachy_mini.media.audio_gstreamer", fake)
+    assert local.sdk_audio() == "audio"
+    assert seen == [local.STARTING_LINE + "\n"]

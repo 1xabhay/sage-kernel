@@ -50,6 +50,7 @@ import tempfile
 import time
 from contextlib import closing
 from pathlib import Path
+from typing import ClassVar
 
 from evals import test_live_conversation as live
 
@@ -157,6 +158,13 @@ def checkpoint(state: str) -> dict:
     return json.loads(row[0]) if row else {}
 
 
+def prompts(state: str) -> dict:
+    """What the model was shown at each turn it was asked, by turn; a turn the kernel answered itself is not here."""
+    with closing(sqlite3.connect(f"file:{Path(state) / 'kernel.sqlite3'}?mode=ro", uri=True, timeout=5)) as journal:
+        return {turn: json.dumps(json.loads(body)["prompt"], ensure_ascii=False) for turn, body in
+                journal.execute("SELECT turn_id, body FROM journal WHERE kind = 'decided' ORDER BY sequence")}
+
+
 def protocol(state: dict) -> str:
     """"records": conversations that end and are then read into memory, and the body's marks on each line (it keeps a
     cursor of what was read). "facts": one window that never ends, and what the model chose to remember."""
@@ -191,6 +199,7 @@ def marked(case: dict) -> bool:
 class Kernel(live.Session):
     """A throwaway kernel from any checkout, on a clock this harness moves."""
     command = (sys.executable, "-c", CLOCK)
+    turns: ClassVar[list] = []  # every turn since the case began
 
     @classmethod
     def start(cls, root: Path, state=None) -> None:
@@ -231,8 +240,9 @@ class Kernel(live.Session):
         sent = line if isinstance(line, dict) else {}
         since = cls.call("GET", "/v1/effects?since=0")[1]["sequence"]
         heard = {"medium": "speech", "confidence": sent.get("confidence", CONFIDENCE)}
-        return cls.turn(f"memory{cls.port}-{cls.said}", text(line), since, input=heard,
-                        marks=marks(line, missed))["reply"]
+        turn = cls.turn(id := f"memory{cls.port}-{cls.said}", text(line), since, input=heard, marks=marks(line, missed))
+        cls.turns.append({**turn, "turn_id": id})
+        return turn["reply"]
 
 
 def replay(cases, off: bool = False, kernel=None, wait_s: float = 120.0) -> list[dict | None]:
@@ -243,7 +253,7 @@ def replay(cases, off: bool = False, kernel=None, wait_s: float = 120.0) -> list
     root, out = Path(kernel or live.ROOT).resolve(), []
     for case in cases:
         folder = tempfile.mkdtemp()
-        Kernel.clock, Kernel.said = str(Path(folder) / "clock"), 0
+        Kernel.clock, Kernel.said, Kernel.turns = str(Path(folder) / "clock"), 0, []
         Path(Kernel.clock).write_text("0")
         Kernel.start(root, str(Path(folder) / "state"))
         records = protocol(checkpoint(Kernel.state)) == "records"
@@ -270,7 +280,9 @@ def replay(cases, off: bool = False, kernel=None, wait_s: float = 120.0) -> list
                     memory = remembered(checkpoint(Kernel.state))
                 asked.append((probe, Kernel.say(probe["text"]), at))
         Kernel.stop()
-        out.append(None if asked is None else {"case": case, "asked": asked, "remembered": memory})
+        shown = prompts(Kernel.state)
+        turns = [{**turn, "shown": shown.get(turn["turn_id"])} for turn in Kernel.turns]
+        out.append(None if asked is None else {"case": case, "asked": asked, "remembered": memory, "turns": turns})
         shutil.rmtree(folder)  # the throwaway journals hold the lines and replies
     return out
 

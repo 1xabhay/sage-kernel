@@ -1,6 +1,7 @@
 """The hosted brain: only an addressed turn's prompt text leaves, a slow or absent network costs a bounded
 wait and never the turn, and the key is never shown. Every network call here is to a fake on this machine."""
 
+import contextlib
 import json
 import re
 import socket
@@ -307,6 +308,10 @@ class Wire:
 
     def close(self):
         self.done.set()
+        # Wakes the thread in accept() on Linux: a plain close leaves it there, and it takes the connections of the next
+        # server this process opens on the same file number (test_model_bench's, in the full suite).
+        with contextlib.suppress(OSError):
+            self.listener.shutdown(socket.SHUT_RDWR)
         self.listener.close()
 
 

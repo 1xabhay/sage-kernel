@@ -173,7 +173,8 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""), token)
     # SAGE_OBS_URL: Sage runs this Mac's OBS (obs.py); its scenes are read once, now.
     obs, tools = await obs_.from_env(env)
-    manifest = {**MANIFEST, "tools": tools, "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]}
+    manifest = {**MANIFEST, "tools": tools,
+                "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]}
     if isinstance(media, DeviceMedia):  # someone is there to look; files have no one
         window = Window(lambda: media.level)
         webbrowser.open(window.url)

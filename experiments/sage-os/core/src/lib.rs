@@ -48,6 +48,7 @@ pub const TIMING: [&str; 3] = ["stt_ms", "ttft_ms", "first_audio_ms"];
 
 /// Who may let an effect happen. Ordered from least to most risk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[serde(rename_all = "lowercase")]
 pub enum Tier {
     /// Search, fetch, read a file: automatic.
@@ -1474,4 +1475,22 @@ fn check_manifest(manifest: &Manifest) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Proofs, checked by Kani for every value (`cargo kani -p sage-core`), not by examples.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Claim `outside_needs_owner`: an Outside tool never runs without the owner, and a Change
+    /// tool does only on a sandboxed device.
+    #[kani::proof]
+    fn claim_outside_needs_owner() {
+        let tier: Tier = kani::any();
+        let sandbox: bool = kani::any();
+        if runs_without_owner(tier, sandbox) {
+            assert!(tier != Tier::Outside);
+            assert!(tier != Tier::Change || sandbox);
+        }
+    }
 }

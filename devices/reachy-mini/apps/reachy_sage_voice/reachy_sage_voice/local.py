@@ -46,6 +46,8 @@ MANIFEST = {
 }
 
 IN_RATE, OUT_RATE = 16000, 24000
+#: Printed before the microphone opens: the first time takes a minute, with nothing on screen.
+STARTING_LINE = "Starting the microphone and speaker. The first time takes about a minute."
 #: Printed when this Mac's microphone gives nothing: no audio at all, or ``ZEROS_S`` of exact zeros.
 NO_SOUND_LINE = ("I hear nothing from the microphone. Open System Settings, Privacy & Security, "
                  "Microphone, and turn on Terminal (or the app you typed this in). "
@@ -162,6 +164,7 @@ class DeviceMedia:
 
 def sdk_audio():
     """Open the default microphone and speaker. Imported here: files need no GStreamer."""
+    print(STARTING_LINE, flush=True)  # the first time, GStreamer scans its plugins in silence
     from reachy_mini.media.audio_gstreamer import GStreamerAudio
 
     return GStreamerAudio()

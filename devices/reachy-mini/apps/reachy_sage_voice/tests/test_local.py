@@ -367,7 +367,7 @@ def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
 
 
 def test_the_slow_first_open_of_the_microphone_says_so_before_it_starts(monkeypatch, capsys):
-    """The first open scans GStreamer's plugins for about a minute, silent: a stranger would think it hung."""
+    """The first open scans GStreamer's plugins for a minute in silence: it looks hung."""
     import types
 
     seen = []

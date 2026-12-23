@@ -23,6 +23,8 @@ MAX_LINE = 160  # characters said: a glance, not a report
 RATE = 24000
 TIMEOUT_S = 10
 LOCAL = ("127.0.0.1", "localhost", "::1")
+# No proxy, ever: http_proxy in the environment would carry the line off the machine.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def local(url):
@@ -80,7 +82,7 @@ def line(event):
 def speak(text, url):
     body = json.dumps({"input": text, "response_format": "pcm"}).encode()
     request = urllib.request.Request(url + "/v1/audio/speech", body, {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+    with OPENER.open(request, timeout=TIMEOUT_S) as response:
         pcm = response.read()
     with tempfile.NamedTemporaryFile(suffix=".wav") as f:
         with wave.open(f.name, "wb") as w:

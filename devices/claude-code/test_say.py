@@ -4,6 +4,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import unittest.mock
 import urllib.request
 from pathlib import Path
 
@@ -50,9 +51,12 @@ class Line(unittest.TestCase):
             say.local("https://example.com")
         self.assertEqual(say.local("http://127.0.0.1:8782"), "http://127.0.0.1:8782")
 
-    def test_the_line_never_goes_through_a_proxy(self):
-        proxies = [h.proxies for h in say.OPENER.handlers if isinstance(h, urllib.request.ProxyHandler)]
-        self.assertEqual(proxies, [{}])
+    def test_the_line_never_goes_through_a_proxy_even_when_one_is_set(self):
+        with unittest.mock.patch.dict("os.environ", {"http_proxy": "http://192.0.2.9:3128"}):
+            fresh = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(fresh)
+        proxies = [h.proxies for h in fresh.OPENER.handlers if isinstance(h, urllib.request.ProxyHandler)]
+        self.assertFalse(any(proxies))
 
 
 if __name__ == "__main__":

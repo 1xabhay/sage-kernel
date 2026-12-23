@@ -13,6 +13,10 @@ fn only_read_body_and_sandboxed_change_run_without_the_owner() {
         (Tier::Outside, false, false),
         (Tier::Outside, true, false),
     ] {
-        assert_eq!(runs_without_owner(tier, sandbox), runs, "{tier:?} sandbox={sandbox}");
+        assert_eq!(
+            runs_without_owner(tier, sandbox),
+            runs,
+            "{tier:?} sandbox={sandbox}"
+        );
     }
 }

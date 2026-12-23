@@ -60,6 +60,13 @@ pub enum Tier {
     Outside,
 }
 
+/// Whether a tool of this tier runs without asking the owner (claim `outside_needs_owner`):
+/// Read and Body always do; Change only on a sandboxed device; Outside never.
+/// Proved for every tier and sandbox value by `proofs::claim_outside_needs_owner` (Kani).
+pub fn runs_without_owner(tier: Tier, sandbox: bool) -> bool {
+    tier <= Tier::Body || tier == Tier::Change && sandbox
+}
+
 /// A tool as MCP's `tools/list` shows it, plus the kernel's own fields.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Tool {
@@ -1331,7 +1338,7 @@ impl Tx {
                 )));
             } else if let Err(problem) = schema::check(&tool.input_schema, &call.input, "input") {
                 self.emit(refused(format!("invalid input: {problem}")));
-            } else if tool.tier <= Tier::Body || tool.tier == Tier::Change && sandbox {
+            } else if runs_without_owner(tool.tier, sandbox) {
                 let deadline = tool.max_s.map(|s| now + s + GRACE_S);
                 self.emit(Fact::Effect {
                     turn,

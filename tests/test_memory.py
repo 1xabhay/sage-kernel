@@ -616,6 +616,8 @@ class WhoSheIs(unittest.TestCase):
                 (("My sister started a new job.",), "She quit coffee."),  # no name
                 (("My brother Tom started a new job.",), "She quit coffee."),  # he, not she
                 (("My name is Maya.",), "She quit coffee."),  # their own name
+                (("I flew to Paris last week.",), "She loved the food."),  # a place
+                (("I do my shopping on Thursdays.",), "They open at nine."),  # a day
                 (("My sister Lena started a new job.",), "I quit coffee."),
                 (("My sister Lena started a new job.",), "We quit coffee."),
                 (("My sister Lena started a new job.",), "You were right about coffee."),

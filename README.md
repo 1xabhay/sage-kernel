@@ -2,9 +2,27 @@
 
 [![CI](https://github.com/1xabhay/sage-kernel/actions/workflows/ci.yml/badge.svg)](https://github.com/1xabhay/sage-kernel/actions/workflows/ci.yml)
 
-Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say leaves the machine.
-**A research preview,** built by one person: free, open, and honest about what it cannot do yet (known faults below).
+Sage is a pet that lives on your Mac: it listens, talks back and remembers you, and nothing you say leaves the machine. **A research preview,** built by one person: free, open, and honest about what it cannot do yet (known faults below).
 **English only.** It does not understand or speak any other language yet.
+
+```sh
+curl -fsSLO https://github.com/1xabhay/sage-kernel/releases/latest/download/install.sh && sh install.sh
+```
+
+No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
+`ROBOT=reachy-mini.local` before `sh`. To read [install.sh](install.sh) first, run the two halves apart. Or clone it:
+
+```sh
+git clone https://github.com/1xabhay/sage-kernel ~/sage-kernel
+sh ~/sage-kernel/install.sh
+```
+
+- **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh) and the Xcode command line tools; the
+  installer stops without them. No Docker and no virtual machine. 16 GB of memory is recommended, not checked:
+  less is not yet measured. About 6 GB on disk, most of it models. No account, no cloud, no telemetry.
+- **New to this, or it stopped?** [Your first day with Sage](docs/START.md): no code needed. Run it again: what is done is kept.
+- **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
+- **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
 
 <details><summary><b>Assumptions and constants</b>: what Sage takes as given, and its fixed numbers</summary>
 
@@ -30,25 +48,6 @@ Sage is a pet that lives on your Mac: it listens, talks back and remembers you, 
 | Tools a body may declare | 64 | `sage/manifest.py` |
 
 </details>
-
-```sh
-curl -fsSLO https://github.com/1xabhay/sage-kernel/releases/latest/download/install.sh && sh install.sh
-```
-
-No robot is needed: the Mac's own microphone and speakers are the body. With a Reachy Mini, put
-`ROBOT=reachy-mini.local` before `sh`. To read [install.sh](install.sh) first, run the two halves apart. Or clone it:
-
-```sh
-git clone https://github.com/1xabhay/sage-kernel ~/sage-kernel
-sh ~/sage-kernel/install.sh
-```
-
-- **Requirements:** an Apple Silicon Mac with [Homebrew](https://brew.sh) and the Xcode command line tools; the
-  installer stops without them. No Docker and no virtual machine. 16 GB of memory is recommended, not checked:
-  less is not yet measured. About 6 GB on disk, most of it models. No account, no cloud, no telemetry.
-- **New to this, or it stopped?** [Your first day with Sage](docs/START.md): no code needed. Run it again: what is done is kept.
-- **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
-- **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
 
 **Status:** on 2026-12-19 the install ran end to end on the author's Mac, with a robot and with none, over an
 existing install in Docker, and Sage answered on both. The install without Docker is newer: it is tested on

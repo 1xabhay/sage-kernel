@@ -35,7 +35,7 @@ KERNEL_LABEL := ai.sage.kernel
 DOCKER_ONLY = @[ -z "$(NATIVE)" ] || { echo "make $@: this Sage runs without Docker, and $@ is for the one in Docker. \
   Its deploy and rollback: make native-on SHA=<commit>; off: make sage-down" >&2; exit 1; }
 # Every project in the monorepo.
-PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
+PROJECTS := . devices/claude-code devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
 .PHONY: conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
   conformance eval source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
   prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill uninstall native-on memory

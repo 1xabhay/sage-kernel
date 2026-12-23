@@ -26,3 +26,5 @@ jobs:
           persist-credentials: false
       - name: make hygiene
         run: make hygiene
+      - name: Claude Code hook tests (devices/claude-code, stdlib)
+        run: make -C devices/claude-code test

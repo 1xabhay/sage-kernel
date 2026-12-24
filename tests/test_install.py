@@ -23,10 +23,10 @@ if SOURCE:
     import install
 
 TOOLS = {"docker", "uv", "ollama", "colima", "brew"}
-ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "daemon/start?wake_up=false",
+ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "ollama pull all-minilm", "daemon/start?wake_up=false",
          "start sage-kernel-kernel-1", "make image", "make backup", "make up-tag", "services deploy SHA=HEAD",
          "services pocket-on", "reachy_sage_voice deploy", "make sage-up")
-NO_ROBOT = ("compose version", "colima info", "ollama pull qwen3:4b-instruct", "start sage-kernel-kernel-1", "make image",
+NO_ROBOT = ("compose version", "colima info", "ollama pull qwen3:4b-instruct", "ollama pull all-minilm", "start sage-kernel-kernel-1", "make image",
             "make backup", "make up-tag", "services deploy SHA=HEAD", "services pocket-on", "uv sync --directory")
 TALK = "make -C devices/reachy-mini/apps/reachy_sage_voice talk"
 URLS = {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:8776", "SAGE_VOICE_STT_URL": "http://127.0.0.1:8781",
@@ -69,7 +69,7 @@ class Install(unittest.TestCase):
         voice = self.root / install.VOICE
         voice.mkdir(parents=True)
         (self.root / ".env.example").write_text(
-            "SAGE_DEVICES=reachy=replace-with-a-32-plus-character-token\nSAGE_MODEL=qwen3:4b-instruct\nSAGE_TZ=\n")
+            "SAGE_DEVICES=reachy=replace-with-a-32-plus-character-token\nSAGE_MODEL=qwen3:4b-instruct\nSAGE_EMBED_MODEL=all-minilm\nSAGE_TZ=\n")
         (voice / ".env.example").write_text(
             "".join(f"{key}={url}\n" for key, url in URLS.items()) + "SAGE_VOICE_KERNEL_TOKEN=\n")
 
@@ -116,6 +116,17 @@ class Install(unittest.TestCase):
         self.assertEqual(voice["SAGE_VOICE_KERNEL_TOKEN"], "r" * 40)  # an empty one is filled in
         self.assertEqual(voice["REACHY_MINI_HOST"], "my-robot.local")  # the owner's is kept
         self.assertEqual(voice["SAGE_VOICE_STYLE"], "calm")
+
+    def test_the_embedding_model_is_pulled_unless_the_owner_turned_it_off(self):
+        for kept, pulled in (("", True), ("SAGE_EMBED_MODEL=\n", False), ("SAGE_EMBED_MODEL=nomic-embed-text\n", None)):
+            with self.subTest(kept=kept):
+                (self.root / ".env").write_text(f"SAGE_DEVICES=reachy={'r' * 40}\n{kept}")
+                mac = Mac()
+                self.install(mac)
+                ran = " ".join(mac.ran)
+                self.assertEqual("ollama pull all-minilm" in ran, bool(pulled), mac.ran)
+                if pulled is None:
+                    self.assertIn("ollama pull nomic-embed-text", ran)
 
     def test_a_kernel_with_no_token_for_the_robot_is_not_edited_and_says_what_to_add(self):
         (self.root / ".env").write_text(f"SAGE_DEVICES=lamp={'l' * 40}\n")

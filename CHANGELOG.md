@@ -13,6 +13,8 @@ and every protocol change is listed under **Protocol**.
 
 - Sage.app (`app/mac`): a small native window and menu-bar icon for the voice, no browser. One Swift file, built
   and ad-hoc signed with the Xcode command line tools (`sh app/mac/build.sh`); not notarised.
+- Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
+  "Thinking" while a reply is on its way, so the first, slow reply is not silence.
 
 ### Fixed
 

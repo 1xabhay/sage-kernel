@@ -35,6 +35,20 @@ class MacAppTests(unittest.TestCase):
             self.assertTrue(os.access(app / "Contents" / "MacOS" / "Sage", os.X_OK))
             self.assertEqual((app / "Contents" / "Info.plist").read_bytes(), (APP / "Info.plist").read_bytes())
             subprocess.run(["codesign", "--verify", "--strict", str(app)], check=True, capture_output=True)
+            shown = subprocess.run(["codesign", "-dv", str(app)], capture_output=True, text=True, check=True).stderr
+            self.assertRegex(shown, r"flags=\S*\(adhoc,runtime\)")  # the hardened runtime
+            entitled = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", str(app)],
+                                      capture_output=True, text=True, check=True).stdout
+            self.assertIn("com.apple.security.device.audio-input", entitled)  # the microphone, under it
+
+    def test_the_environment_chooses_nothing_and_the_page_address_is_not_logged(self):
+        # SelfTest.swift checks the pure parts: a hostile SAGE_DIR, MAKEFLAGS, PYTHONPATH, DYLD_* or HOME never
+        # reaches the child or moves the folder, and the line with the page address is not passed on.
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run(["swiftc", "-D", "SELFTEST", "-parse-as-library", "-o", f"{out}/selftest",
+                            str(APP / "Sage.swift"), str(APP / "SelfTest.swift")], check=True, timeout=600)
+            ran = subprocess.run([f"{out}/selftest"], capture_output=True, text=True, timeout=60)
+            self.assertEqual((ran.returncode, ran.stdout), (0, "ok\n"), ran.stdout)
 
 
 if __name__ == "__main__":

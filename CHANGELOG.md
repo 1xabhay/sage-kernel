@@ -9,6 +9,11 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Fixed
+
+- install.sh finds a Homebrew that was just installed and is not on PATH yet (`/opt/homebrew/bin/brew`), uses it,
+  and adds its `shellenv` line to `~/.zprofile` once, so a second paste no longer says "Homebrew is missing".
+
 ## [0.5.3] - 2026-12-24
 
 Sage finds what you told it by meaning, not only by the same words. Asked about older and changed facts, two models were

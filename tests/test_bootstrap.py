@@ -26,6 +26,7 @@ case "${0##*/} $*" in
 "uname -s") echo "$FAKE_OS"; exit ;;
 "uname -m") echo "$FAKE_ARCH"; exit ;;
 "xcode-select -p") exit "$FAKE_XCODE" ;;
+"brew shellenv") echo "export PATH=\\"${0%/*}:\\$PATH\\""; exit ;;
 python3\\ *) exit "$FAKE_PYTHON_OLD" ;;
 git\\ *remote\\ get-url\\ origin) echo "$FAKE_ORIGIN"; exit ;;
 esac
@@ -55,7 +56,10 @@ class Bootstrap(unittest.TestCase):
         for tool in tools:
             (self.bin / tool).write_text(FAKE)
             (self.bin / tool).chmod(0o755)
-        fake = {"FAKE_OS": "Darwin", "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "FAKE_ORIGIN": ""}
+        if not (self.bin / "grep").exists():
+            (self.bin / "grep").symlink_to(shutil.which("grep"))  # the real one: install.sh reads ~/.zprofile with it
+        fake = {"FAKE_OS": "Darwin", "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "FAKE_ORIGIN": "",
+                "SAGE_BREW": str(self.home / "no-brew")}  # never this Mac's own Homebrew
         done = subprocess.run(["/bin/sh", str(self.file)], capture_output=True, text=True, check=False, cwd=self.home,
                               env={**fake, "HOME": str(self.home), "PATH": str(self.bin), "FAKE_LOG": str(self.log), **env})
         ran = self.log.read_text().splitlines() if self.log.exists() else []
@@ -84,6 +88,17 @@ class Bootstrap(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn(BREW, said)
         self.assertEqual(ran, [])
+
+    def test_a_fresh_homebrew_that_is_not_on_path_is_found_and_added_to_zprofile_once(self):
+        brew = self.home / "opt" / "homebrew" / "bin" / "brew"  # Apple Silicon's place, given as SAGE_BREW
+        brew.parent.mkdir(parents=True)
+        brew.write_text(FAKE)
+        brew.chmod(0o755)
+        for _ in range(2):
+            code, said, ran = self.sh(tools=[tool for tool in EVERY if tool != "brew"], SAGE_BREW=str(brew))
+            self.assertEqual(code, 0, said)
+            self.assertEqual(ran[-1], f"make -C {self.clone} install")
+        self.assertEqual((self.home / ".zprofile").read_text().count(f"{brew} shellenv"), 1)
 
     def test_without_the_xcode_tools_it_prints_how_to_get_them_and_runs_nothing(self):
         code, said, ran = self.sh(FAKE_XCODE="2")
@@ -129,7 +144,7 @@ class Bootstrap(unittest.TestCase):
 
     def test_it_is_short_strict_and_says_what_it_does_not_do(self):
         text = self.script()
-        self.assertLessEqual(len(text.splitlines()), 55)
+        self.assertLessEqual(len(text.splitlines()), 65)
         self.assertRegex(text, r"(?m)^set -eu$")
         self.assertNotRegex(text, r"(?m)^[^#\n]*\bsudo\b")
         header = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))
@@ -197,7 +212,7 @@ class Update(unittest.TestCase):
             (self.bin / tool).write_text(real)
             (self.bin / tool).chmod(0o755)
         self.env = {"HOME": str(self.home), "PATH": str(self.bin), "FAKE_LOG": str(top / "log"), "FAKE_OS": "Darwin",
-                    "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "GIT_CONFIG_NOSYSTEM": "1",
+                    "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "GIT_CONFIG_NOSYSTEM": "1", "SAGE_BREW": str(top / "no-brew"),
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
                     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
         # The real Makefile's own guard, in front of an install that only says which release it is.

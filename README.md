@@ -62,7 +62,7 @@ GitHub's Macs, and nobody has talked to it yet.
   2026-12-20, told only a name, it made up nothing about the person in 20 replies (two runs of 10 simulated days), and had the name
   right 10 of 10 times. Asked in the morning for last night's shopping list, it gave the whole list with nothing
   added 4 of 5 times. Self-measured, on small tests. See it all with `make -C ~/sage-kernel memory`.
-- **Finds what you told it by meaning (new).** A small local model (all-minilm, 46 MB) finds kept lines by meaning, not
+- **Finds what you told it by meaning (new in 0.5.3).** A small local model (all-minilm, 46 MB) finds kept lines by meaning, not
   only by shared words. Asked about older and changed facts, two models were right 75-77% of the time, against 33%
   without it (self-measured on blind test sets, 2026-12-23). It does not help it notice that two facts clash.
 - **Keeps up when plans change.** Told that a time had moved, 0.5.1 gave the new one 10 of 10 times; 0.5.0 gave the old one.
@@ -70,7 +70,7 @@ GitHub's Macs, and nobody has talked to it yet.
   session finishes or needs you, such as "quila: done. The tests pass.", in its own voice, on your Mac. Off until you
   add two lines to your Claude Code settings: [devices/claude-code](devices/claude-code/README.md).
 - **Shows what it hears (new in 0.5.2).** Talking on the Mac opens a page with what Sage heard and said, and a level meter.
-- **Known faults in 0.5.2** (the same as 0.5.1; memory and honesty did not change): it seldom puts two facts together: told that a guest is vegetarian, it still says yes to butter
+- **Known faults in 0.5.3** (memory by meaning helps recall, not these): it seldom puts two facts together: told that a guest is vegetarian, it still says yes to butter
   chicken. Say something wrong about what you told it, and it may agree: it corrected 15 of 18. Asked for your favourite
   colour, it may make one up. "i'm maya" in lower case is not taken as a name; "My name is Maya" is.
 - **Coming from 0.4.0?** Paste the install line again: your memory is kept, with anything 0.4.0 made up. How to

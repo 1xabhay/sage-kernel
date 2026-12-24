@@ -67,6 +67,7 @@ class Kernel:
         self.manifests: dict[str, dict] = {}  # declared again on every hello; never kept across restarts
         self.buckets: dict[str, tuple[float, float]] = {}
         self.written: dict[str, str] = {}  # per device, what may be said of its running turn's reply; never journaled
+        self.held: dict[str, str] = {}  # per device, the search offered on its last line (`policy.asked_web`); never kept
         with self.lock:
             self._commit(*policy.restarted(journal.state))
 
@@ -219,6 +220,8 @@ class Kernel:
                 web = self.search and declared.get("search", True)
                 known = tuple(record["text"] for record in state.facts)
                 query = policy.needs_search(text, data.get("input"), known, frozenset(state.hushed)) if web else ""
+                query, self.held[source] = policy.asked_web(policy.lane(state, source), query, self.held.get(source, ""))
+                prompt = policy.offering(prompt) if self.held[source] else prompt
                 threading.Thread(target=self._think, args=(source, turn_id, prompt, declared, query),
                                  daemon=True).start()
             return {"sequence": self.journal.head, **self.view(source)}

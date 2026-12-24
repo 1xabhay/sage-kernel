@@ -794,7 +794,10 @@ them. Notes never start a model call.
 (`POST /search {"q"}`, over its private SearXNG), the kernel itself asks the web
 for a line the model cannot know: a question (or "look it up") about something
 fresh (weather, news, scores, prices, "the latest", today) or a named person or
-thing ("Who is Taylor Swift?"). It never asks for a line that was only partly heard. Only
+thing ("Who is Taylor Swift?"). It never asks for a line that was only partly heard, and it asks only when it is
+sure the line asked: said to Sage (`Sage-Addressed`), and in the owner's voice (`Sage-Speaker: owner`) or typed or
+heard with confidence 0.9 or more. Otherwise the model is told to offer ("Want me to look that up?"), and a yes said
+to Sage as the body's next line asks the web for the line it offered; anything else drops it. Only
 that line leaves the Mac, never memory or history, with any name in a
 remembered fact removed: a word with a capital inside a sentence, or in any case up
 to three words after "my name is", "call me" or "I'm called" (a word that only

@@ -97,10 +97,11 @@ class Turn(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         prompts, asked = [], []
 
-        def decide(prompt, heard):
+        def decide(prompt, heard):  # offers as told: a bare yes after a reply that asked nothing needs no model
             prompts.append(prompt)
-            heard(json.dumps({"reply": "Sunny."}))
-            return json.dumps({"reply": "Sunny."})
+            said = "Want me to look that up?" if policy.OFFER_SEARCH in prompt.context[-1]["content"] else "Sunny."
+            heard(json.dumps({"reply": said}))
+            return json.dumps({"reply": said})
 
         def look(query):
             asked.append(query)
@@ -224,6 +225,7 @@ class Sure(unittest.TestCase):
                 self.assertEqual(len(asked), 1)
                 self.assertIn("web search", asked[0])
                 self.assertFalse(self.offered(prompts[-1]))
+                self.assertIn("found on the web", prompts[-1].context[-1]["content"])
 
     def test_a_no_or_anything_else_after_the_offer_searches_nothing_and_drops_it(self):
         for other in ("No.", "Never mind, how are you?"):

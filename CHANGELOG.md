@@ -59,6 +59,9 @@ microphone fix when macOS refused it, and has a Stop button. Memory and honesty 
 - Web notes no longer stick to every turn after a search. A link's "com" or one shared word ("want") counted as a
   match and kept the card on; now links are not words, and a line is about the notes only if it names the topic or
   the matched passages hold at least half its words.
+- A web search runs only when Sage is sure it was asked: the line was said to Sage, and in the owner's voice or typed
+  or heard with confidence 0.9 or more. Otherwise Sage offers to look it up, and a yes runs it. An overheard line in
+  an unknown voice no longer sends its words to the web.
 
 ## [0.5.3] - 2026-12-24
 

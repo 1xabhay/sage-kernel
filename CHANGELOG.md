@@ -30,6 +30,8 @@ and every protocol change is listed under **Protocol**.
 
 - `make install` says up front that it downloads about 6 GB (15 to 40 minutes on home Wi-Fi), then names each of
   its 4 steps with its size ("Step 1 of 4: the language models (2.4 GB, the longest wait)").
+- `make install` ends by loading the language model into Ollama (kept 30 minutes), so the first reply after an install
+  does not wait 5 to 20 s for a cold load. If Ollama is busy, the install still ends normally.
 
 ### Fixed
 

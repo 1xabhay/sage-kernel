@@ -236,6 +236,10 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
         for step in steps:
             print(f"install: {' '.join(step)}", flush=True)
             run(step)
+    # The first reply would load the model cold: 5 to 20 s of silence. Load it now and keep it 30 minutes; best effort.
+    print("install: loading the language model, so the first reply comes quickly", flush=True)
+    run(["curl", "-s", "-m", "120", "-o", "/dev/null", "http://127.0.0.1:11434/api/generate",
+         "-d", json.dumps({"model": model, "keep_alive": "30m"})], check=False)
     print("sage: installed and up. Say hello to your robot." if robot else
           f"sage: installed. To talk to it, type this, with headphones for the first try:\n  {sage} talk")
 

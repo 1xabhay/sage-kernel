@@ -9,6 +9,25 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-23
+
+Sage can tell you when Claude Code is done, and shows what it hears. Memory and honesty did not change: no measured gain
+since 0.5.1, and the same known faults.
+
+**Coming from 0.5.1:** paste the install line again. The memory is kept as it is.
+
+### Added
+
+- Claude Code: one short line in Sage's voice when a session finishes or needs you ("quila: done. The tests pass."),
+  through the local text to speech only. Off until you add the two hooks in
+  [devices/claude-code](devices/claude-code/README.md). It never holds up or fails Claude Code.
+- Talking on the Mac opens a page that shows what Sage heard and said, with a level meter.
+- The first start says "Starting the microphone and speaker. The first time takes about a minute." before the long
+  silent wait.
+- OBS control, the owner's voice only: change scene, start or stop recording, mute an input. Off until `SAGE_OBS_URL`
+  is set; it can never start a stream.
+- The README says up front that Sage is a research preview, with what it assumes and its fixed numbers.
+
 ## [0.5.1] - 2026-12-21
 
 When a plan changes, Sage gives the new one, and it no longer makes up what you like. Tested on 2026-12-21 with
@@ -431,7 +450,8 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/1xabhay/sage-kernel/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/1xabhay/sage-kernel/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/1xabhay/sage-kernel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/1xabhay/sage-kernel/compare/v0.3.0...v0.4.0

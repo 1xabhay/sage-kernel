@@ -13,7 +13,7 @@ tags:
 
 # Reachy Sage Voice
 
-Real-time voice for Reachy Mini, with a [Sage kernel](https://github.com/1xabhay/sage-kernel) (v0.5.1)
+Real-time voice for Reachy Mini, with a [Sage kernel](https://github.com/1xabhay/sage-kernel) (v0.5.2)
 as its mind. It runs on [Pipecat](https://github.com/pipecat-ai/pipecat): mic,
 barge-in on speech onset, Parakeet speech to text, the kernel, Pocket TTS speech
 one clause at a time, then the speaker, with the robot's recorded moves as

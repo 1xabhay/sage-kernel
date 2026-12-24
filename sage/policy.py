@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from difflib import SequenceMatcher
 from functools import lru_cache
-from itertools import dropwhile, groupby, takewhile
+from itertools import dropwhile, groupby, takewhile, zip_longest
 
 from sage import character, manifest, speech
 
@@ -68,6 +68,7 @@ RECALL_CHARS = 600  # the block at the end of the system prompt, and at most as 
 # What stays true (LASTING) and names no day fills the room that is left, however old.
 FRONT_DAYS = 2
 RECALL_EXTRA = 3  # records that may ride on the newest line, the best matches, each with what followed it (`_recalled`)
+MEANING_MIN = 0.5  # how near by meaning (cosine) an owner line must be to ride with no word in common. ponytail: a guess, tuned on set A (§32)
 NEAR_S = 60.0  # a line said this soon after another goes on from it: the rest of a list, "No, Saturday."
 READ_BACK = 5  # records read aloud when asked what it remembers
 # Memory is written when a conversation ends, so until then a line that left the window would be nowhere
@@ -890,10 +891,10 @@ def _earlier(state: Companion) -> str:
     return "\n\n" + EARLIER + "".join(f'\n- "{line}"' for line in found) if found else ""
 
 
-def compile_prompt(state: Companion, device: str, declared: dict, today=None) -> CompiledPrompt:
+def compile_prompt(state: Companion, device: str, declared: dict, today=None, embed=None) -> CompiledPrompt:
     """The prompt for the current turn of `device`, whose manifest is `declared`. With the time `today`, in the
     person's zone, each record says how long ago it was said (`ago`), and what is older than FRONT_DAYS shows only
-    when the newest line asks for it.
+    when the newest line asks for it. With `embed`, owner lines near the newest line by meaning ride on it too.
 
     The body's senses and tools follow the persona, the same on every turn of that device. Another
     body's exchanges are one narrated line each. This body's past answers appear as the JSON the model gave, cut to what was heard, each followed by what its
@@ -940,7 +941,7 @@ def compile_prompt(state: Companion, device: str, declared: dict, today=None) ->
                     {"role": "assistant", "content": _answer(exchange)}, *_cut(exchange), *_failures(exchange)]
     context += _acts(state.acts, device, mine)
     context.append({"role": "user", "content": framed(state.turn.text, state.turn.input, True) + _watching(state.turn.input)
-                    + _notes(state) + _recalled(state, today) + _earlier(state)
+                    + _notes(state) + _recalled(state, today, embed) + _earlier(state)
                     + reminder(declared) + "".join("\n\n" + REPAIRS[name] for name in repairs(state, device))})
     # Memory last: it changes only between conversations, and then the rest of the prefix stays cached.
     # ponytail: and at midnight, when every "today" becomes "yesterday": one re-read of the history a day.
@@ -1244,13 +1245,37 @@ def recall(facts, today=None, named: bool = False) -> str:
     return MEMORY + none + (_apart(shown, today, MEMORY).removeprefix(MEMORY) or "\n" + NOTHING_YET)
 
 
-def _recalled(state: Companion, today=None) -> str:
+def _cosine(a, b) -> float:
+    norm = math.sqrt(sum(x * x for x in a) * sum(y * y for y in b))
+    return sum(x * y for x, y in zip(a, b)) / norm if norm else 0.0
+
+
+def _by_meaning(embed, line: str, left, words: list[str]) -> list[str]:
+    """`words` (the best by word) and, by turns, the owner lines of `left` nearest `line` by meaning (at least
+    MEANING_MIN): at most RECALL_EXTRA different lines. `words` alone when `embed` gives no vectors (it failed).
+    ponytail: every line against the asking one in pure Python, about 1 s at MAX_RECORDS with 384-wide vectors;
+    a vector index if memory ever holds that much."""
+    texts = list(dict.fromkeys(r["text"] for r in left if r["who"] == "owner"))
+    vectors = embed([line, *texts]) if texts else None
+    if not vectors or vectors[0] is None:
+        return words
+    near = sorted(((_cosine(vectors[0], v), t) for t, v in zip(texts, vectors[1:]) if v is not None),
+                  key=lambda pair: -pair[0])
+    near = [t for score, t in near if score >= MEANING_MIN]
+    merged = []
+    for pair in zip_longest(dict.fromkeys(words), near):
+        merged += [t for t in pair if t is not None and t not in merged]
+    return merged[:RECALL_EXTRA]
+
+
+def _recalled(state: Companion, today=None, embed=None) -> str:
     """Records that match the newest line and are not whole in the block, on that line only (like notes), each whole:
     a list is no use cut. With each of the RECALL_EXTRA best go the line that followed it at once (the rest of a list,
     "No, Saturday."), and the newer line most like it, which may correct it: in the block or not, for beside the question
     the old one alone reads as the answer. With no room for the newer one the old one stays away too. Newest first, at
     most RECALL_CHARS.
-    They are matched by their own words and those that ask for each other (AKIN), never by the kernel's around them."""
+    They are matched by their own words and those that ask for each other (AKIN), never by the kernel's around them;
+    with `embed` (texts -> vectors, None when it fails) also by meaning, and a line said again counts once."""
     if state.turn.text.startswith("["):
         return ""
     # An older line that only fills the block still rides when it is asked for: beside the question it is used.
@@ -1262,8 +1287,13 @@ def _recalled(state: Companion, today=None) -> str:
     asked = set(_terms(line))
     query = " ".join([line, *(words for words in AKIN if asked & set(_terms(words)))])
     best = relevant(tuple(r["text"] for r in left), query, RECALL_EXTRA)
-    found, changed = [], {}
+    if embed:
+        best = _by_meaning(embed, line, left, best)
+    found, changed, once = [], {}, set()
     for record in (r for r in left if r["text"] in best):
+        if embed and record["text"] in once:
+            continue
+        once.add(record["text"])
         newer = [r for r in _newest(state.facts) if r["at"] > record["at"] and r["who"] == record["who"]]
         like = relevant(tuple(r["text"] for r in newer), record["text"], 1)
         changed[record["id"]] = next((r for r in newer if r["text"] in like), None)

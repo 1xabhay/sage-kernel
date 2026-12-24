@@ -1,0 +1,46 @@
+#!/bin/sh
+# sage: one word for each thing a person does with Sage. Each forwards to the make target that does it.
+#   SAGE_DIR: the checkout (default ~/sage-kernel).
+set -eu
+DIR=${SAGE_DIR:-$HOME/sage-kernel}
+
+usage() {
+    cat << 'EOF'
+usage: sage <command>
+  talk              talk to Sage with the Mac's microphone (Ctrl-C stops)
+  memory [args]     what Sage remembers; sage memory forget 3 | edit 3 "text" | add "text"
+  status            whether the kernel answers
+  start | stop      the whole of Sage up, or down (the memory is kept)
+  upgrade           install the latest release over this one; the memory is kept
+  version           this Sage's version and commit
+  uninstall         remove Sage's jobs; the memory, backups and settings stay
+  help              this list
+EOF
+}
+
+# One word per argument, single-quoted for the recipe's shell; $ doubled for make.
+quote() { for a; do printf " '%s'" "$(printf '%s' "$a" | sed -e "s/'/'\\\\''/g" -e 's/\$/$$/g')"; done; }
+
+verb=${1:-help}
+[ $# -eq 0 ] || shift
+case $verb in
+talk) exec make -C "$DIR/devices/reachy-mini/apps/reachy_sage_voice" talk ;;
+memory) exec make -C "$DIR" memory ARGS="$(quote "$@")" ;;
+start) exec make -C "$DIR" sage-up ;;
+stop) exec make -C "$DIR" sage-down ;;
+uninstall) exec make -C "$DIR" uninstall ;;
+status)
+    # The kernel asks every caller for a token, so 401 says it is up.
+    code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8776/v1/health || true)
+    case $code in 200 | 401) echo "sage: up" ;; *) echo "sage: down (no answer at 127.0.0.1:8776)" && exit 1 ;; esac ;;
+upgrade)
+    echo "sage: installing the latest release over this one; the memory is kept"
+    tmp=$(mktemp) && trap 'rm -f "$tmp"' EXIT
+    curl -fsSL -o "$tmp" https://github.com/1xabhay/sage-kernel/releases/latest/download/install.sh
+    sh "$tmp" ;;
+version)
+    v=$(sed -n 's/^version = "\(.*\)"/\1/p' "$DIR/pyproject.toml")
+    echo "sage $v ($(git -C "$DIR" rev-parse --short HEAD 2> /dev/null || echo 'no git'))" ;;
+help | -h | --help) usage ;;
+*) usage >&2 && exit 2 ;;
+esac

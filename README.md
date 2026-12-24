@@ -21,7 +21,7 @@ sh ~/sage-kernel/install.sh
   installer stops without them. No Docker and no virtual machine. 16 GB of memory is recommended, not checked:
   less is not yet measured. About 6 GB on disk, most of it models. No account, no cloud, no telemetry.
 - **New to this, or it stopped?** [Your first day with Sage](docs/START.md): no code needed. Run it again: what is done is kept.
-- **To remove it,** run `make -C ~/sage-kernel uninstall`. The memory, backups and settings stay; it prints where.
+- **Then:** `sage talk`, `sage memory`, `sage upgrade`, `sage uninstall`. Each keeps the memory, backups and settings.
 - **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
 
 <details><summary><b>Assumptions and constants</b>: what Sage takes as given, and its fixed numbers</summary>
@@ -61,7 +61,7 @@ GitHub's Macs, and nobody has talked to it yet.
 - **Remembers in your words.** It keeps what you tell it word for word; no model writes notes about you. In a test on
   2026-12-20, told only a name, it made up nothing about the person in 20 replies (two runs of 10 simulated days), and had the name
   right 10 of 10 times. Asked in the morning for last night's shopping list, it gave the whole list with nothing
-  added 4 of 5 times. Self-measured, on small tests. See it all with `make -C ~/sage-kernel memory`.
+  added 4 of 5 times. Self-measured, on small tests. See it all with `sage memory`.
 - **Finds what you told it by meaning (new in 0.5.3).** A small local model (all-minilm, 46 MB) finds kept lines by meaning, not
   only by shared words. Asked about older and changed facts, two models were right 75-77% of the time, against 33%
   without it (self-measured on blind test sets, 2026-12-23). It does not help it notice that two facts clash.
@@ -122,7 +122,7 @@ make install ROBOT=reachy-mini.local
 ```
 
 No robot? `make install` alone sets Sage up for the Mac itself, and
-`make -C devices/reachy-mini/apps/reachy_sage_voice talk` then talks with it on the Mac's microphone and
+`sage talk` then talks with it on the Mac's microphone and
 speaker (headphones for the first try).
 
 For the kernel alone, in a sealed container, you need Docker with Compose v2, `make`, and [Ollama](https://ollama.com) on the

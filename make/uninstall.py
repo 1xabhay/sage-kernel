@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 import updown
-from install import VOICE_SETTINGS, settings
+from install import VOICE_SETTINGS, bin_dir, settings
 from updown import DOCKER, KERNEL, KERNEL_JOB, STATE, STT_JOB
 
 # What starts Sage again goes first, and the voice before the TTS it speaks through. make install loads up, voice
@@ -53,6 +53,13 @@ def uninstall(run, root: Path, agents: Path, voice_settings: Path, uid: str, wai
         run(["ollama", "stop", model], check=False)  # out of memory, not off the disk
     volumes = [] if state else run([*DOCKER, "volume", "ls", "-q"]).stdout.split()
     print(kept(root, voice_settings, volumes, model, state))
+
+
+def unlink(script: Path, bin_dir: Path) -> None:
+    """Remove the `sage` and `sagek` links make install made; anything else by those names is another program's."""
+    for at in (bin_dir / "sage", bin_dir / "sagek"):
+        if at.is_symlink() and at.resolve() == script.resolve():
+            at.unlink()
 
 
 def containers(run) -> None:
@@ -110,3 +117,5 @@ def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
 if __name__ == "__main__":
     uninstall(_run, Path.cwd(), Path.home() / "Library" / "LaunchAgents", VOICE_SETTINGS, str(os.getuid()),
               state=STATE if STATE.exists() else None)
+    if where := bin_dir():
+        unlink(Path.cwd() / "bin" / "sage", where)

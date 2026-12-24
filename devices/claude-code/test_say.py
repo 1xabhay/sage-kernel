@@ -59,5 +59,38 @@ class Line(unittest.TestCase):
         self.assertFalse(any(proxies))
 
 
+class Play(unittest.TestCase):
+    """The player per OS; no real sound."""
+
+    def test_on_a_mac_it_plays_with_afplay(self):
+        with unittest.mock.patch.object(say.sys, "platform", "darwin"), \
+                unittest.mock.patch.object(say.subprocess, "run") as run:
+            say.play("x.wav")
+        self.assertEqual(run.call_args.args[0], ["afplay", "x.wav"])
+
+    def test_on_windows_it_plays_with_winsound_and_runs_nothing(self):
+        winsound = unittest.mock.MagicMock()
+        with unittest.mock.patch.object(say.sys, "platform", "win32"), \
+                unittest.mock.patch.dict("sys.modules", {"winsound": winsound}), \
+                unittest.mock.patch.object(say.subprocess, "run") as run:
+            say.play("x.wav")
+        winsound.PlaySound.assert_called_once_with("x.wav", winsound.SND_FILENAME)
+        run.assert_not_called()
+
+    def test_speak_hands_the_player_a_wav_that_opens(self):
+        response = unittest.mock.MagicMock()
+        response.__enter__.return_value.read.return_value = b"\x00\x01" * 2400
+        seen = {}
+
+        def play(path):  # the file must be closed and readable by name while played (Windows)
+            with say.wave.open(path, "rb") as w:
+                seen["frames"], seen["rate"] = w.getnframes(), w.getframerate()
+
+        with unittest.mock.patch.object(say.OPENER, "open", return_value=response), \
+                unittest.mock.patch.object(say, "play", play):
+            say.speak("hi", "http://127.0.0.1:8782")
+        self.assertEqual(seen, {"frames": 2400, "rate": 24000})
+
+
 if __name__ == "__main__":
     unittest.main()

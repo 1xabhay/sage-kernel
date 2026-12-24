@@ -11,6 +11,7 @@ and every protocol change is listed under **Protocol**.
 
 ### Added
 
+- The Claude Code hook (`devices/claude-code/say.py`) plays on Windows with the stdlib `winsound`; the Mac keeps `afplay`.
 - Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
   "Thinking" while a reply is on its way, so the first, slow reply is not silence.
 

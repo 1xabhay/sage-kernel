@@ -35,8 +35,8 @@ KERNEL_LABEL := ai.sage.kernel
 DOCKER_ONLY = @[ -z "$(NATIVE)" ] || { echo "make $@: this Sage runs without Docker, and $@ is for the one in Docker. \
   Its deploy and rollback: make native-on SHA=<commit>; off: make sage-down" >&2; exit 1; }
 # Every project in the monorepo.
-PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
-.PHONY: conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
+PROJECTS := . devices/claude-code devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
+.PHONY: claude-code conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
   conformance eval source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
   prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill uninstall native-on memory
 
@@ -261,6 +261,10 @@ release:
 # Unit tests, then the conformance suite, both in Docker on Python 3.12. `check` is the old name.
 test: unit conformance
 
+# The Claude Code hook (devices/claude-code): stdlib, so it runs on the host in a second.
+claude-code:
+	$(MAKE) -s -C devices/claude-code test
+
 check: test
 
 unit: test-image
@@ -329,7 +333,7 @@ secrets:
 	  && gitleaks git --redact --no-banner .'
 
 # What CI runs.
-hygiene: source docs lint vuln secrets test
+hygiene: source docs lint vuln secrets test claude-code
 
 # The same target in every project; a project with no Makefile yet is skipped, loudly.
 FAN_OUT = failed=; for p in $(PROJECTS); do [ -f $$p/Makefile ] \

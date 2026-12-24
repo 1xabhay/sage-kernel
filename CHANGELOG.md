@@ -14,6 +14,11 @@ and every protocol change is listed under **Protocol**.
 - Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
   "Thinking" while a reply is on its way, so the first, slow reply is not silence.
 
+### Fixed
+
+- install.sh finds a Homebrew that was just installed and is not on PATH yet (`/opt/homebrew/bin/brew`), uses it,
+  and adds its `shellenv` line to `~/.zprofile` once, so a second paste no longer says "Homebrew is missing".
+
 ## [0.5.3] - 2026-12-24
 
 Sage finds what you told it by meaning, not only by the same words. Asked about older and changed facts, two models were

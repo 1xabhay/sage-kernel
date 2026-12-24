@@ -56,6 +56,8 @@ class Bootstrap(unittest.TestCase):
         for tool in tools:
             (self.bin / tool).write_text(FAKE)
             (self.bin / tool).chmod(0o755)
+        if not (self.bin / "grep").exists():
+            (self.bin / "grep").symlink_to(shutil.which("grep"))  # the real one: install.sh reads ~/.zprofile with it
         fake = {"FAKE_OS": "Darwin", "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "FAKE_ORIGIN": "",
                 "SAGE_BREW": str(self.home / "no-brew")}  # never this Mac's own Homebrew
         done = subprocess.run(["/bin/sh", str(self.file)], capture_output=True, text=True, check=False, cwd=self.home,
@@ -142,7 +144,7 @@ class Bootstrap(unittest.TestCase):
 
     def test_it_is_short_strict_and_says_what_it_does_not_do(self):
         text = self.script()
-        self.assertLessEqual(len(text.splitlines()), 55)
+        self.assertLessEqual(len(text.splitlines()), 65)
         self.assertRegex(text, r"(?m)^set -eu$")
         self.assertNotRegex(text, r"(?m)^[^#\n]*\bsudo\b")
         header = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))

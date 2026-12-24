@@ -28,6 +28,14 @@ move_to_release() {
 
 main() {
     [ "$(uname -s) $(uname -m)" = "Darwin arm64" ] || stop "Sage needs macOS on Apple Silicon."
+    # A fresh Homebrew is not on PATH until its shellenv runs: run it for this install, and at each login (~/.zprofile).
+    command -v brew > /dev/null || for brew in ${SAGE_BREW:-/opt/homebrew/bin/brew /usr/local/bin/brew}; do
+        [ -x "$brew" ] || continue
+        eval "$("$brew" shellenv)"
+        grep -qsF "$brew shellenv" "$HOME/.zprofile" || { echo "eval \"\$($brew shellenv)\"" >> "$HOME/.zprofile" &&
+            echo "install.sh: Homebrew is now set up for new Terminal windows too (one line added to ~/.zprofile)"; }
+        break
+    done
     command -v brew > /dev/null || stop "Homebrew is missing. Install it with the line below, then run this again:
   /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
     # git and make come with the Xcode command line tools.

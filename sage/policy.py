@@ -810,13 +810,22 @@ def relevant(passages: tuple[str, ...], query: str, k: int = NOTES_SHOWN) -> lis
     return [passages[i] for i in sorted(i for i in ranked if scores[i] > 0)]  # never pad with what matched nothing
 
 
+LINK = re.compile(r"\S+://\S+|\b(?:[\w-]+\.)+[a-z]{2,}\b\S*", re.IGNORECASE)  # a URL or bare domain, no words
+
+
 def _notes_match(state: Companion) -> tuple[list[str], bool]:
-    """The passages after the card that match the newest line, and whether the line names the topic."""
+    """The passages after the card that match the newest line, and whether the line is about them: it names
+    the topic, or the matched passages hold at least half its words. Live (2026-12-24): one shared word ("want",
+    or "coming" ~ the "com" of a link) matched, so the card never stopped lingering after a web search."""
     query = state.turn.text  # a line with no words of its own, "Where?", is read with the one before it
     if not _terms(query):
         query = state.exchanges[-1].user if state.exchanges else ""
-    matched = relevant(state.notes[1:], query)
-    return matched, bool(matched) or bool(set(_terms(state.topic)) & set(_terms(query)))
+    passages = state.notes[1:]
+    plain = tuple(LINK.sub(" ", p) for p in passages)
+    found = relevant(plain, query)
+    matched = [passages[plain.index(p)] for p in found]
+    words, held = set(_terms(query)), {t for p in found for t in _terms(p)}
+    return matched, 2 * len(words & held) >= len(words) > 0 or bool(set(_terms(state.topic)) & words)
 
 
 def _notes(state: Companion) -> str:

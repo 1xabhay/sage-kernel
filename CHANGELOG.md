@@ -56,6 +56,9 @@ microphone fix when macOS refused it, and has a Stop button. Memory and honesty 
 
 - install.sh finds a Homebrew that was just installed and is not on PATH yet (`/opt/homebrew/bin/brew`), uses it,
   and adds its `shellenv` line to `~/.zprofile` once, so a second paste no longer says "Homebrew is missing".
+- Web notes no longer stick to every turn after a search. A link's "com" or one shared word ("want") counted as a
+  match and kept the card on; now links are not words, and a line is about the notes only if it names the topic or
+  the matched passages hold at least half its words.
 
 ## [0.5.3] - 2026-12-24
 

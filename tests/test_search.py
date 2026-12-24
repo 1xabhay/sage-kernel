@@ -109,8 +109,9 @@ class Turn(unittest.TestCase):
         kernel.hello("reachy", {"protocols": [1], "manifest": {"senses": ["speech"], "tools": []}})
         return kernel, prompts, asked
 
-    def ask(self, kernel, text, turn_id="r1"):
-        kernel.event("reachy", {"kind": "submitted", "turn_id": turn_id, "text": text, "input": SURE})
+    def ask(self, kernel, text, turn_id="r1", input=SURE, addressed=True, speaker="unknown"):
+        kernel.event("reachy", {"kind": "submitted", "turn_id": turn_id, "text": text, "input": input},
+                     addressed=addressed, speaker=speaker)
         deadline = time.monotonic() + 5
         while kernel.state.turn.status == "active" and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -170,12 +171,68 @@ class Turn(unittest.TestCase):
             return ["bbc.co.uk: a score."]
         kernel, prompts, _ = self.kernel(slow)
         kernel.event("reachy", {"kind": "submitted", "turn_id": "r1", "text": "Who won the game last night?",
-                                "input": SURE})
+                                "input": SURE}, addressed=True)
         self.assertTrue(started.wait(5))
         kernel.event("reachy", {"kind": "stop", "turn_id": "r1"})
         release.set()
         searching[0].join(5)  # the turn's own thread: it ends once the kernel has dropped what came back
         self.assertEqual((prompts, kernel.state.topic), ([], ""))  # the stopped turn kept no notes either
+
+
+VOICE = {"medium": "speech"}  # as the robot sends a line: no confidence
+INCIDENT = "Yeah, kind of. Can you a web search and find me everything about that recently happened?"
+
+
+class Sure(unittest.TestCase):
+    """A search runs only when Sage is sure the line asked it: said to Sage, and in the owner's voice or heard
+    SURE. Otherwise the model is told to offer, and a yes on the next line runs the held query (§36)."""
+
+    kernel, ask = Turn.kernel, Turn.ask
+
+    def offered(self, prompt):
+        return policy.OFFER_SEARCH in prompt.context[-1]["content"]
+
+    def test_the_overheard_incident_line_is_not_searched_and_sage_offers(self):  # robot, 2026-12-24
+        kernel, prompts, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, INCIDENT, input=VOICE)
+        self.assertEqual(asked, [])
+        self.assertTrue(self.offered(prompts[-1]))
+
+    def test_the_same_line_in_the_owners_voice_said_to_sage_is_searched(self):
+        kernel, prompts, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, INCIDENT, input=VOICE, speaker="owner")
+        self.assertEqual(len(asked), 1)
+        self.assertFalse(self.offered(prompts[-1]))
+
+    def test_an_owner_line_not_said_to_sage_is_not_searched(self):
+        kernel, _, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, INCIDENT, input=VOICE, speaker="owner", addressed=False)
+        self.assertEqual(asked, [])
+
+    def test_a_line_heard_sure_and_said_to_sage_is_searched_with_no_voiceprint(self):
+        """A Mac has no voiceprint: every line is `unknown`. Heard SURE (or typed) and said to Sage, it searches."""
+        kernel, _, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, "Can you look up the weather in Lisbon tomorrow?", input={"medium": "speech", "confidence": 0.95})
+        self.assertEqual(len(asked), 1)
+
+    def test_a_yes_after_the_offer_searches_the_held_query(self):
+        for yes in ("Yes.", "yeah please", "Sure, go ahead."):
+            with self.subTest(yes):
+                kernel, prompts, asked = self.kernel(lambda q: ["x"])
+                self.ask(kernel, INCIDENT, input=VOICE)
+                self.ask(kernel, yes, turn_id="r2", input=VOICE)
+                self.assertEqual(len(asked), 1)
+                self.assertIn("web search", asked[0])
+                self.assertFalse(self.offered(prompts[-1]))
+
+    def test_a_no_or_anything_else_after_the_offer_searches_nothing_and_drops_it(self):
+        for other in ("No.", "Never mind, how are you?"):
+            with self.subTest(other):
+                kernel, _, asked = self.kernel(lambda q: ["x"])
+                self.ask(kernel, INCIDENT, input=VOICE)
+                self.ask(kernel, other, turn_id="r2", input=VOICE)
+                self.ask(kernel, "Yes.", turn_id="r3", input=VOICE)  # dropped: a later yes runs nothing
+                self.assertEqual(asked, [])
 
 
 class Adapter(unittest.TestCase):

@@ -1,0 +1,60 @@
+# Windows truth (plans: windows-support T0): what of Sage runs on Windows today, red or green.
+# Informational, not a required check. A step that is red today is `continue-on-error` and names
+# the task that will make it green; when that task lands, it removes the flag.
+name: Windows
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # The kernel is stdlib only, so no sync: Python 3.12 and the whole suite.
+      # Expected red: tz, chmod, fcntl and launchd paths (T1 makes it green).
+      - name: Kernel unit tests (T1)
+        continue-on-error: true
+        run: uv run --no-project --python 3.12 python -m unittest discover -s tests
+
+      # The Claude Code hook plays with winsound on Windows (T4): green.
+      - name: Claude Code hook tests
+        working-directory: devices/claude-code
+        run: uv run --no-project --python 3.12 python -m unittest test_say -v
+
+      # The pinned GStreamer wheels (the voice's constraints) load the elements the voice needs:
+      # echo cancellation, the Windows audio API, and the auto source/sink. No audio device opens.
+      - name: GStreamer wheels load webrtcdsp, wasapi2, autodetect
+        shell: bash
+        run: |
+          uv run --no-project --python 3.12 \
+            --with gstreamer-bundle==1.28.3 --with gstreamer-cli==1.28.6 \
+            --with gstreamer-ext-runtime==1.28.6 --with gstreamer-gtk==1.28.6 \
+            --with gstreamer-libs==1.28.6 --with gstreamer-plugins==1.28.6 \
+            --with gstreamer-plugins-gpl==1.28.6 --with gstreamer-plugins-gpl-restricted==1.28.6 \
+            --with gstreamer-plugins-libs==1.28.6 --with gstreamer-plugins-restricted==1.28.6 \
+            --with gstreamer-python==1.28.6 \
+            python -c "
+          import gi
+          gi.require_version('Gst', '1.0')
+          from gi.repository import Gst
+          Gst.init(None)
+          names = ['webrtcdsp', 'webrtcechoprobe', 'wasapi2src', 'wasapi2sink', 'autoaudiosrc', 'autoaudiosink',
+                   'audioconvert', 'audioresample', 'appsrc', 'appsink']
+          missing = [n for n in names if Gst.ElementFactory.find(n) is None]
+          print(Gst.version_string(), 'missing:', missing or 'none')
+          raise SystemExit(bool(missing))
+          "

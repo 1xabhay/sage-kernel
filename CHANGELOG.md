@@ -9,6 +9,15 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Added
+
+- Recall by meaning: a local embedding model (`all-minilm`, 46 MB) finds what you told Sage by meaning, not only by
+  shared words. The lines stay word for word; only vectors are made, no notes. On by default: `make install` pulls
+  the model, and `SAGE_EMBED_MODEL=` (empty) in `.env` turns it off. If the model is missing or Ollama does not
+  answer, the turn goes on with the word match. Old and changed facts: right 75-77% against 33% on two models
+  (qwen3:4b-instruct, gemma4:e4b-it-qat), self-measured on blind test sets, 2026-12-23. It does not help with facts
+  that clash or with summaries across topics.
+
 ## [0.5.2] - 2026-12-23
 
 Sage can tell you when Claude Code is done, and shows what it hears. Memory and honesty did not change: no measured gain

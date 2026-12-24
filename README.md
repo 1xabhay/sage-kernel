@@ -42,6 +42,8 @@ sh ~/sage-kernel/install.sh
 | Model call timeout | 30 s | `sage/adapters/model.py` |
 | Reply length | 160 characters (a body may ask for up to 4,000) | `sage/manifest.py` |
 | Memory block in the prompt | 600 characters | `sage/policy.py` `RECALL_CHARS` |
+| Embedding model for recall by meaning | `all-minilm`, 46 MB, local | `SAGE_EMBED_MODEL` (empty: off) |
+| How near in meaning a kept line must be to ride | 0.25 (cosine) | `sage/policy.py` `MEANING_MIN` |
 | What counts as "lately" | 2 days | `sage/policy.py` `FRONT_DAYS` |
 | Records kept | 20,000 | `sage/policy.py` `MAX_RECORDS` |
 | A record typed by the owner | 120 characters | `sage/policy.py` `MAX_FACT` |
@@ -60,6 +62,9 @@ GitHub's Macs, and nobody has talked to it yet.
   2026-12-20, told only a name, it made up nothing about the person in 20 replies (two runs of 10 simulated days), and had the name
   right 10 of 10 times. Asked in the morning for last night's shopping list, it gave the whole list with nothing
   added 4 of 5 times. Self-measured, on small tests. See it all with `make -C ~/sage-kernel memory`.
+- **Finds what you told it by meaning (new).** A small local model (all-minilm, 46 MB) finds kept lines by meaning, not
+  only by shared words. Asked about older and changed facts, two models were right 75-77% of the time, against 33%
+  without it (self-measured on blind test sets, 2026-12-23). It does not help it notice that two facts clash.
 - **Keeps up when plans change.** Told that a time had moved, 0.5.1 gave the new one 10 of 10 times; 0.5.0 gave the old one.
 - **Tells you when Claude Code is done (new in 0.5.2).** If you use Claude Code, Sage can say one short line when a
   session finishes or needs you, such as "quila: done. The tests pass.", in its own voice, on your Mac. Off until you
@@ -125,6 +130,7 @@ same machine. No GPU is needed for the tests.
 
 ```sh
 ollama pull qwen3:4b-instruct              # the default live-turn model (SAGE_MODEL)
+ollama pull all-minilm                     # recall by meaning (SAGE_EMBED_MODEL; empty in .env for off)
 cp .env.example .env && chmod 600 .env     # then set SAGE_DEVICES, see below
 python3 -c "import secrets; print(secrets.token_urlsafe(32))"   # a token for your device
 make up                                    # the kernel, on 127.0.0.1:8776 only

@@ -16,6 +16,9 @@ and every protocol change is listed under **Protocol**.
   "Thinking" while a reply is on its way, so the first, slow reply is not silence.
 - Talking on the Mac: when the microphone gives only silence (macOS refused it), the window shows the same fix as
   Terminal: System Settings, Privacy & Security, Microphone, turn on Terminal. It goes away when sound comes.
+- Talking on the Mac: a Stop button in the window ends talking as Control-C does. Only the window's own page can press
+  it (a secret address on 127.0.0.1, and its Origin is checked). Closing the tab does not stop Sage; the window and
+  Terminal say so.
 
 ### Fixed
 

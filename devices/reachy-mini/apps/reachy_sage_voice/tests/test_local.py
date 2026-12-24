@@ -329,6 +329,20 @@ def test_ten_seconds_of_exact_zeros_print_the_line_once_and_go_on(capsys):
     assert printed([ZEROS] * 60 * SECOND, capsys) == [local.NO_SOUND_LINE]
 
 
+def test_a_silent_microphone_shows_the_same_fix_in_the_window_until_sound_comes(capsys):
+    media = local.DeviceMedia(Microphone([ZEROS] * 10 * SECOND + [ZEROS + 0.1]))
+    window = local.Window(lambda: media.level, note=lambda: media.note)
+    try:
+        for _ in range(10 * SECOND):
+            media.get_audio_sample()
+        assert window.status() == local.NO_SOUND_LINE
+        assert "System Settings, Privacy & Security, Microphone" in window.status()
+        media.get_audio_sample()  # the person turned it on
+        assert window.status() == local.READY
+    finally:
+        window.close()
+
+
 def test_a_quiet_but_live_microphone_is_never_called_silent(capsys):
     # The least a 16-bit microphone can say: one sample one step from zero, every 5 s.
     faint = ZEROS.copy()

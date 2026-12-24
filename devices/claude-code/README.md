@@ -17,4 +17,6 @@ To turn it on, add this to `~/.claude/settings.json` (merge with any `hooks` you
 }
 ```
 
+On Windows it plays with the stdlib `winsound` in place of `afplay` (the rest of Sage does not run on Windows yet).
+
 To turn it off, remove those two entries.

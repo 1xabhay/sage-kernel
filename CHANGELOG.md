@@ -15,8 +15,11 @@ and every protocol change is listed under **Protocol**.
   release's installer; the memory is kept), `sage version`, `sage uninstall`. Each forwards to the make target that
   does it (bin/sage). `make install` links it into Homebrew's bin; if another program's `sage` is there or on PATH
   (SageMath), it is kept and this one is `sagek`. `make uninstall` removes only its own link.
+- The Claude Code hook (`devices/claude-code/say.py`) plays on Windows with the stdlib `winsound`; the Mac keeps `afplay`.
 - Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
   "Thinking" while a reply is on its way, so the first, slow reply is not silence.
+- Talking on the Mac: when the microphone gives only silence (macOS refused it), the window shows the same fix as
+  Terminal: System Settings, Privacy & Security, Microphone, turn on Terminal. It goes away when sound comes.
 
 ### Fixed
 

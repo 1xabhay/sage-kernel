@@ -62,7 +62,7 @@ async function look(){
     const now=await(await fetch('lines')).json(),text=JSON.stringify(now.lines);
     if(text!==shown){shown=text;draw(now.lines)}
     levels=[...levels.slice(1),now.level];state.textContent=now.status}
-  catch{levels.fill(0);state.textContent='Sage has stopped'}
+  catch{levels.fill(0);state.textContent='Sage has stopped. Terminal says why.'}
   [...bars.children].forEach((b,n)=>b.style.height=4+Math.min(1,levels[n]*8)*30+'px');
   setTimeout(look,100)}
 look();
@@ -77,7 +77,8 @@ class Window:
                  note: Callable[[], str] = lambda: READY) -> None:
         """Serve at once, on a free port; ``level`` says how loud the microphone is, 0 to 1.
 
-        ``note`` is the microphone's word: "" before it is read, ``READY`` once it is.
+        ``note`` is the microphone's word: "" before it is read, ``READY`` once it is, or what is
+        wrong with it, shown as it is.
         """
         self.level, self._clock, self.note = level, clock, note
         self.lines: deque[dict] = deque(maxlen=KEPT)

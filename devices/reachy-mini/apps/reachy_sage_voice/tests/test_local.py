@@ -340,6 +340,14 @@ def test_a_quiet_but_live_microphone_is_never_called_silent(capsys):
 
 
 
+def test_the_first_sound_read_says_ready_once_in_terminal_and_to_the_window(capsys):
+    media = local.DeviceMedia(Microphone([ZEROS, ZEROS]))
+    assert media.note == ""  # nothing read yet: the window says it is starting
+    media.get_audio_sample()
+    media.get_audio_sample()
+    assert capsys.readouterr().out.splitlines() == [local.READY] and media.note == local.READY
+
+
 def test_the_microphone_adapter_knows_how_loud_it_is_now():
     audio = Microphone([np.full(320, 0.5, dtype=np.float32), np.zeros(320, dtype=np.float32)])
     media = local.DeviceMedia(audio)
@@ -364,6 +372,9 @@ def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
     asyncio.run(local.talk(media, {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:1",
                                    "SAGE_VOICE_LOCAL_TOKEN": "t"}))
     assert len(opened) == on_devices and isinstance(sessions[0], local.Shown) == on_devices
+    if on_devices:
+        media.note = local.READY
+        assert sessions[0]._window.status() == local.READY
 
 
 def test_the_slow_first_open_of_the_microphone_says_so_before_it_starts(monkeypatch, capsys):

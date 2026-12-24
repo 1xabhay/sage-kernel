@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from reachy_sage_voice.window import Shown, Window
+from reachy_sage_voice.window import READY, Shown, Window
 
 
 class FakeClient:
@@ -119,3 +119,27 @@ def test_it_keeps_the_newest_lines_and_never_grows_without_end(window):
     for n in range(300):
         window.add("you", str(n))
     assert len(window.lines) == 200 and window.lines[-1]["text"] == "299"
+
+
+def status(window):
+    return json.loads(fetch(window.url + "lines")[0])["status"]
+
+
+def test_it_says_ready_once_the_microphone_is_read_and_not_before(window):
+    note = [""]
+    window.note = lambda: note[0]
+    assert status(window) == "Starting"
+    note[0] = READY
+    assert status(window) == "Ready. Say hello." == READY
+
+
+def test_while_a_reply_is_coming_it_says_sage_is_thinking_and_then_listening(window):
+    now = [1000.0]
+    window._clock, window.note = (lambda: now[0]), (lambda: READY)
+    window.add("you", "When does my mom land?")
+    assert status(window) == "Thinking"
+    window.add("sage", "Nine, not six.")
+    assert status(window) == "Listening"
+    window.add("you", "Thanks")  # a line with no reply does not think for ever
+    now[0] += 60
+    assert status(window) == "Listening"

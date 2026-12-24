@@ -20,13 +20,16 @@ STAMP = ROOT / "make" / "stamp.py"
 RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 URL = "https://github.com/1xabhay/sage-kernel"
 BREW = "raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
-EVERY = ("uname", "xcode-select", "brew", "git", "make", "python3", "uv", "ollama")
+EVERY = ("uname", "xcode-select", "df", "sysctl", "brew", "git", "make", "python3", "uv", "ollama")
+GB = 1024 ** 3
 FAKE = """#!/bin/sh
 case "${0##*/} $*" in
 "uname -s") echo "$FAKE_OS"; exit ;;
 "uname -m") echo "$FAKE_ARCH"; exit ;;
 "xcode-select -p") exit "$FAKE_XCODE" ;;
 "brew shellenv") echo "export PATH=\\"${0%/*}:\\$PATH\\""; exit ;;
+"df -Pk "*) printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/disk3s5 1 1 %s 1%%%% /\\n' "$FAKE_FREE_KB"; exit ;;
+"sysctl -n hw.memsize") echo "$FAKE_MEMORY"; exit ;;
 python3\\ *) exit "$FAKE_PYTHON_OLD" ;;
 git\\ *remote\\ get-url\\ origin) echo "$FAKE_ORIGIN"; exit ;;
 esac
@@ -59,6 +62,7 @@ class Bootstrap(unittest.TestCase):
         if not (self.bin / "grep").exists():
             (self.bin / "grep").symlink_to(shutil.which("grep"))  # the real one: install.sh reads ~/.zprofile with it
         fake = {"FAKE_OS": "Darwin", "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "FAKE_ORIGIN": "",
+                "FAKE_FREE_KB": str(100 * GB // 1024), "FAKE_MEMORY": str(16 * GB),
                 "SAGE_BREW": str(self.home / "no-brew")}  # never this Mac's own Homebrew
         done = subprocess.run(["/bin/sh", str(self.file)], capture_output=True, text=True, check=False, cwd=self.home,
                               env={**fake, "HOME": str(self.home), "PATH": str(self.bin), "FAKE_LOG": str(self.log), **env})
@@ -105,6 +109,20 @@ class Bootstrap(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("xcode-select --install", said)
         self.assertEqual(ran, [])
+
+    def test_too_little_free_disk_stops_it_before_anything_is_downloaded_and_says_how_much(self):
+        code, said, ran = self.sh(FAKE_PYTHON_OLD="1", FAKE_FREE_KB=str(4 * GB // 1024))  # brew install would run
+        self.assertNotEqual(code, 0)
+        self.assertEqual(ran, [])
+        self.assertIn("about 6 GB", said)
+        self.assertIn("4 GB free", said)
+
+    def test_less_than_16_gb_of_memory_is_said_once_and_the_install_goes_on(self):
+        code, said, ran = self.sh(FAKE_MEMORY=str(8 * GB))
+        self.assertEqual(code, 0, said)
+        self.assertIn("16 GB", said)
+        self.assertEqual(ran[-1], f"make -C {self.clone} install")
+        self.assertNotIn("16 GB", self.sh()[1])  # a 16 GB Mac hears nothing about it
 
     def test_only_the_missing_tools_go_to_brew_install(self):
         code, said, ran = self.sh(tools=[tool for tool in EVERY if tool != "ollama"], FAKE_PYTHON_OLD="1")
@@ -213,6 +231,7 @@ class Update(unittest.TestCase):
             (self.bin / tool).chmod(0o755)
         self.env = {"HOME": str(self.home), "PATH": str(self.bin), "FAKE_LOG": str(top / "log"), "FAKE_OS": "Darwin",
                     "FAKE_ARCH": "arm64", "FAKE_XCODE": "0", "FAKE_PYTHON_OLD": "0", "GIT_CONFIG_NOSYSTEM": "1", "SAGE_BREW": str(top / "no-brew"),
+                    "FAKE_FREE_KB": str(100 * GB // 1024), "FAKE_MEMORY": str(16 * GB),
                     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
                     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
         # The real Makefile's own guard, in front of an install that only says which release it is.

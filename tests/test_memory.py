@@ -561,6 +561,32 @@ class WhatStaysTrue(unittest.TestCase):
             self.assertIn(text, block)
         self.assertNotIn("Fishtown", block)
 
+    def test_the_shelf_reads_allergy_and_diet_first_then_home_work_people_likes_oldest_first_within_each(self):
+        """S2 (preregistered.md §31): newest first, the shelf filled with later small likes and lost the day-0 allergy."""
+        facts = self.facts((50, "I love jazz on the radio."), (48, "My sister Odile works nights."), (40, "I live in Fishtown."),
+                           (30, "I'm allergic to peanuts."), (45, "I'm allergic to cats."), (35, "I work at the library."),
+                           (20, "I'm vegetarian."), (25, "I like rye bread."))
+        self.assertEqual([r["text"] for r in policy._standing(facts)],
+                         ["I'm allergic to cats.", "I'm allergic to peanuts.", "I'm vegetarian.", "I live in Fishtown.",
+                          "I work at the library.", "My sister Odile works nights.", "I love jazz on the radio.", "I like rye bread."])
+
+    def test_newer_likes_never_push_an_old_allergy_or_diet_off_the_shelf(self):
+        likes = [(30 - n, f"I like {thing} a great deal, really.") for n, thing in
+                 enumerate(("oolong", "jazz", "walks", "swimming", "bread", "chess", "films"))]
+        block = policy.recall(self.facts((56, "I'm allergic to peanuts."), (55, "I'm vegetarian."), *likes, (1, "I watched the rain.")),
+                              self.NOON)
+        for text in ("I'm allergic to peanuts.", "I'm vegetarian.", "I watched the rain."):
+            self.assertIn(text, block)
+
+    def test_what_was_said_lately_keeps_two_places_however_full_the_shelf(self):
+        told = [(40 + n, text) for n, text in enumerate(("I'm allergic to peanuts and to tree nuts.", "I'm vegetarian, no meat or fish.",
+                                                          "I live in Fishtown near the river.", "I work at the city library.",
+                                                          "My sister Odile works nights at the hospital."))]
+        lately = [(1, f"I fixed shelf number {n} and it is straight again, though it took most of the long afternoon.") for n in range(3)]
+        block = policy.recall(self.facts(*told, *lately), self.NOON)
+        self.assertGreaterEqual(sum(f"shelf number {n} " in block for n in range(3)), 2, block)
+        self.assertLessEqual(len(block), policy.RECALL_CHARS)
+
     def test_food_asks_for_what_someone_does_not_eat_however_much_else_is_kept(self):
         lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]
         for text in ("My aunt is vegan.", "Our guest is allergic to walnuts.", "He's vegetarian."):

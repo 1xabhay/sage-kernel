@@ -13,6 +13,8 @@ and every protocol change is listed under **Protocol**.
 
 - Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
   "Thinking" while a reply is on its way, so the first, slow reply is not silence.
+- Talking on the Mac: when the microphone gives only silence (macOS refused it), the window shows the same fix as
+  Terminal: System Settings, Privacy & Security, Microphone, turn on Terminal. It goes away when sound comes.
 
 ### Fixed
 

@@ -139,7 +139,9 @@ class DeviceMedia:
         self._audio = audio
         self._zeros = 0  # samples of exactly zero in a row
         self.level = 0.0  # how loud the last samples were, 0 to 1 (window.py)
-        self.note = ""  # READY once the microphone is read: what the window says (window.py)
+        # What the window says (window.py): READY once the microphone is read, NO_SOUND_LINE while
+        # it gives nothing but zeros.
+        self.note = ""
 
     def __getattr__(self, name: str):
         """Hand every other call to the SDK's audio."""
@@ -157,6 +159,9 @@ class DeviceMedia:
             self._zeros = 0 if samples.any() else before + len(samples)
             if before < ZEROS_S * IN_RATE <= self._zeros:
                 print(NO_SOUND_LINE, flush=True)
+                self.note = NO_SOUND_LINE  # the window shows it too: the person is looking there
+            elif not self._zeros:
+                self.note = READY
         return samples
 
     def push_audio_sample(self, data: npt.NDArray[np.float32]) -> None:

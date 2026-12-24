@@ -30,6 +30,10 @@ with `--model <name>` it answers the lines again and holds the result to the des
 `memory.py` scores memory: `python3 evals/memory.py sessions <journal.sqlite3>` counts the conversations
 the kernel's rule makes of a journal's lines, and the share that is remembered (no model, counts only).
 
+`long_horizon.py` is the long-horizon code gate (`python3 -m evals.long_horizon [-v]`, no model, under a second): eight
+invented people over eight weeks (`long_horizon.json`), and per kind of question the share whose needed quote is in the
+prompt the kernel builds on day 56. Its pass line is in the plan it was written for, before any code.
+
 Never run `evals/` with a model, or `bench/`, while Sage is live: they load a model into the same Ollama.
 
 ## Noise: how far an eval moves by itself

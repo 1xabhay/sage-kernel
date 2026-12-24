@@ -28,7 +28,7 @@ ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "ollama pull al
          "services pocket-on", "reachy_sage_voice deploy", "make sage-up")
 NO_ROBOT = ("compose version", "colima info", "ollama pull qwen3:4b-instruct", "ollama pull all-minilm", "start sage-kernel-kernel-1", "make image",
             "make backup", "make up-tag", "services deploy SHA=HEAD", "services pocket-on", "uv sync --directory")
-TALK = "make -C devices/reachy-mini/apps/reachy_sage_voice talk"
+TALK = "sage talk"  # bin/sage, linked by make/install.py link()
 URLS = {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:8776", "SAGE_VOICE_STT_URL": "http://127.0.0.1:8781",
         "SAGE_VOICE_TTS_URL": "http://127.0.0.1:8782"}
 

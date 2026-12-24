@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import json
 import os
+import plistlib
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -45,6 +47,8 @@ SKIP = "SAGE_INSTALL=1"
 VM = ("colima", "start", "--cpu", "4", "--memory", "8")
 DOCKER_CONFIG = Path.home() / ".docker" / "config.json"
 VOICE_SETTINGS = Path.home() / "Library" / "Application Support" / "reachy_mini" / "sage_voice" / ".env"
+APPS = Path.home() / "Applications"  # Sage.app goes here: no admin needed, and Spotlight and Launchpad find it
+APP_ID = "ai.sage.app"  # app/mac/Info.plist: a Sage.app with another id is someone else's and is never replaced
 PLUGINS = Path("/opt/homebrew/lib/docker/cli-plugins")  # where Homebrew puts compose; Docker does not look there
 
 # The journal is copied before its kernel is replaced, and a copy that fails stops the install. With no kernel
@@ -165,6 +169,33 @@ def link(script: Path, bin_dir: Path, which=shutil.which) -> str:
     return str(script)
 
 
+def bundle_id(app: Path) -> str:
+    """The app's CFBundleIdentifier, or "" when it has none that can be read."""
+    try:
+        with (app / "Contents" / "Info.plist").open("rb") as file:
+            return str(plistlib.load(file).get("CFBundleIdentifier", ""))
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return ""
+
+
+def mac_app(root: Path, sage: str = "sage", apps: Path | None = None) -> bool:
+    """Build Sage.app here (app/mac/build.sh: swiftc and an ad-hoc signature, no download, so no quarantine) and put
+    it in ~/Applications, over an older one of ours only. True when it is there; a build that fails stops nothing."""
+    target = (apps or APPS) / "Sage.app"
+    if os.path.lexists(target) and (target.is_symlink() or bundle_id(target) != APP_ID):
+        print(f"install: {target} is another app, so it is kept and Sage's app was not put there")
+        return False
+    with tempfile.TemporaryDirectory() as build:
+        if subprocess.run(["sh", str(root / "app" / "mac" / "build.sh"), build], capture_output=True,
+                          check=False).returncode:
+            print(f"install: the Sage app could not be built; talk with `{sage} talk` instead")
+            return False
+        shutil.rmtree(target, ignore_errors=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(Path(build) / "Sage.app", target, symlinks=True)
+    return True
+
+
 def bin_dir() -> Path | None:
     """Homebrew's bin, on every Homebrew user's PATH; SAGE_BIN_DIR overrides it. None with neither."""
     if os.environ.get("SAGE_BIN_DIR"):
@@ -240,8 +271,10 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
     print("install: loading the language model, so the first reply comes quickly", flush=True)
     run(["curl", "-s", "-m", "120", "-o", "/dev/null", "http://127.0.0.1:11434/api/generate",
          "-d", json.dumps({"model": model, "keep_alive": "30m"})], check=False)
+    app = not robot and sys.platform == "darwin" and mac_app(root, sage)  # the voice on this Mac: not for a robot
     print("sage: installed and up. Say hello to your robot." if robot else
-          f"sage: installed. To talk to it, type this, with headphones for the first try:\n  {sage} talk")
+          f"sage: installed. {'Open Sage from Applications, or type' if app else 'To talk to it, type'} this, "
+          f"with headphones for the first try:\n  {sage} talk")
 
 
 def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:

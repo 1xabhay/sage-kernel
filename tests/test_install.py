@@ -7,6 +7,7 @@ or a robot: every command goes to a fake runner that records it and answers from
 import contextlib
 import io
 import json
+import plistlib
 import re
 import stat
 import subprocess
@@ -63,7 +64,8 @@ class Install(unittest.TestCase):
         self.root, self.settings = Path(folder.name) / "sage-kernel", Path(folder.name) / "home" / "sage_voice" / ".env"
         self.docker, self.plugins = Path(folder.name) / "home" / ".docker" / "config.json", Path(folder.name) / "plugins"
         for name, value in (("DOCKER_CONFIG", self.docker), ("PLUGINS", self.plugins),
-                            ("STATE", Path(folder.name) / "state")):  # never the real home's
+                            ("STATE", Path(folder.name) / "state"),
+                            ("APPS", Path(folder.name) / "home" / "Applications")):  # never the real home's
             patch = mock.patch.object(install, name, value, create=True)
             patch.start()
             self.addCleanup(patch.stop)
@@ -424,6 +426,83 @@ class Install(unittest.TestCase):
                                 check=False)
         self.assertIn('make/install.py ""', recipe.stdout, recipe.stderr)
         self.assertNotIn("usage", recipe.stdout)
+
+
+def app_plist(bundle: Path, ident: str) -> None:
+    """A Sage.app as far as the installer looks: its Info.plist with this bundle id."""
+    (bundle / "Contents").mkdir(parents=True)
+    (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": ident}))
+
+
+@unittest.skipUnless(SOURCE, "checks the source tree; the image ships without make/")
+class MacApp(unittest.TestCase):
+    """Sage.app: built here by a fake app/mac/build.sh (never swiftc), put in a temporary home's Applications."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root, self.apps = Path(folder.name) / "sage-kernel", Path(folder.name) / "home" / "Applications"
+        (self.root / "app" / "mac").mkdir(parents=True)
+        self.build("ai.sage.app")
+
+    def build(self, ident, code=0):
+        """The fake build script: writes <folder>/Sage.app with this bundle id, and exits with code."""
+        (self.root / "app" / "mac" / "build.sh").write_text(
+            f'mkdir -p "$1/Sage.app/Contents" && echo built > "$1/Sage.app/Contents/new"\n'
+            f'python3 -c "import plistlib,sys; sys.stdout.buffer.write(plistlib.dumps({{\'CFBundleIdentifier\': \'{ident}\'}}))" '
+            f'> "$1/Sage.app/Contents/Info.plist"\nexit {code}\n')
+
+    def app(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            done = install.mac_app(self.root, "sage", self.apps)
+        return done, said.getvalue()
+
+    def test_the_app_is_built_and_put_in_applications(self):
+        done, _ = self.app()
+        self.assertTrue(done)
+        self.assertEqual((self.apps / "Sage.app" / "Contents" / "new").read_text(), "built\n")
+
+    def test_an_older_sage_app_of_ours_is_replaced(self):
+        app_plist(self.apps / "Sage.app", "ai.sage.app")
+        (self.apps / "Sage.app" / "Contents" / "old").write_text("")
+        self.assertTrue(self.app()[0])
+        self.assertTrue((self.apps / "Sage.app" / "Contents" / "new").exists())
+        self.assertFalse((self.apps / "Sage.app" / "Contents" / "old").exists())
+
+    def test_a_build_that_fails_installs_nothing_and_says_to_talk_with_sage_talk_in_one_line(self):
+        self.build("ai.sage.app", code=1)
+        done, said = self.app()
+        self.assertFalse(done)
+        self.assertFalse((self.apps / "Sage.app").exists())
+        self.assertEqual(len(said.splitlines()), 1, said)
+        self.assertIn("sage talk", said)
+
+    def test_another_sage_app_is_kept_and_said_so(self):
+        app_plist(self.apps / "Sage.app", "local.sage.talk")
+        done, said = self.app()
+        self.assertFalse(done)
+        self.assertEqual(install.bundle_id(self.apps / "Sage.app"), "local.sage.talk")
+        self.assertFalse((self.apps / "Sage.app" / "Contents" / "new").exists())
+        self.assertIn("kept", said)
+
+    def test_the_install_ends_with_the_app_when_it_is_there_and_with_sage_talk_either_way(self):
+        for there in (True, False):
+            with self.subTest(app=there), mock.patch.object(install, "mac_app", return_value=there), \
+                    mock.patch.object(install.sys, "platform", "darwin"):
+                case = Install("test_a_step_that_fails_stops_the_rest_and_says_which")
+                case.setUp()
+                self.addCleanup(case.doCleanups)
+                end = case.install(Mac(), robot="").splitlines()[-2:]
+                self.assertIn(TALK, "\n".join(end))
+                self.assertEqual("Open Sage from Applications" in end[0], there, end)
+
+    def test_with_a_robot_no_app_is_built(self):
+        with mock.patch.object(install, "mac_app") as app, mock.patch.object(install.sys, "platform", "darwin"):
+            case = Install("test_a_step_that_fails_stops_the_rest_and_says_which")
+            case.setUp()
+            self.addCleanup(case.doCleanups)
+            case.install(Mac())
+        app.assert_not_called()
 
 
 if __name__ == "__main__":

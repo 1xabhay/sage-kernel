@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 import updown
-from install import VOICE_SETTINGS, bin_dir, settings
+from install import APP_ID, APPS, VOICE_SETTINGS, bin_dir, bundle_id, settings
 from updown import DOCKER, KERNEL, KERNEL_JOB, STATE, STT_JOB
 
 # What starts Sage again goes first, and the voice before the TTS it speaks through. make install loads up, voice
@@ -60,6 +61,14 @@ def unlink(script: Path, bin_dir: Path) -> None:
     for at in (bin_dir / "sage", bin_dir / "sagek"):
         if at.is_symlink() and at.resolve() == script.resolve():
             at.unlink()
+
+
+def remove_app(apps: Path) -> None:
+    """Remove ~/Applications/Sage.app if it is ours (its bundle id); a Sage.app with another id is someone else's."""
+    app = apps / "Sage.app"
+    if not app.is_symlink() and bundle_id(app) == APP_ID:
+        shutil.rmtree(app)
+        print(f"uninstall: {app} removed")
 
 
 def containers(run) -> None:
@@ -117,5 +126,6 @@ def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
 if __name__ == "__main__":
     uninstall(_run, Path.cwd(), Path.home() / "Library" / "LaunchAgents", VOICE_SETTINGS, str(os.getuid()),
               state=STATE if STATE.exists() else None)
+    remove_app(APPS)
     if where := bin_dir():
         unlink(Path.cwd() / "bin" / "sage", where)

@@ -328,6 +328,18 @@
     ],
     "lasting": [
       "\\b(?:i|we|you|he|she|they|my|our|his|her|their|mom|mum|dad)\\b.*\\b(?:likes?|loves?|hates?|prefers?|enjoys?|can't|cannot|never|always|don't|doesn't|lives?|works? (?:at|as|in|for)|allerg\\w+|vegetarian|vegan|afraid of|birthday)\\b"
+    ],
+    "slots": {
+      "person": ["(?:^|[.!?] )\\W*my (sister|brother|mom|mum|mother|dad|father|wife|husband|partner|son|daughter|grandma|grandmother|grandpa|grandfather|aunt|uncle|cousin|niece|nephew)\\b"],
+      "diet": ["\\b(?:vegetarian|vegan|pescatarian|halal|kosher|gluten-free|coeliac|celiac)\\b", "\\b(?:i|we) (?:don't|do not|never) (?:eat|drink)\\b"],
+      "allergy": ["\\ballergic to (?:all |most )?(\\w+)"],
+      "home": ["\\b(?:i|we)(?:'ve| have)? (?:live|moved)\\b"],
+      "work": ["\\b(?:i|we) work\\b"],
+      "birthday": ["\\bmy birthday\\b"],
+      "like": ["\\b(?:i|we) (?:really )?(?:like|love|enjoy|adore|prefer|hate|dislike) (?:the |a |an |my |to |going |doing )?(\\w+)"]
+    },
+    "changes": [
+      "\\b(?:gave up|give up|giving up|stopped|quit|no longer|not any ?more|anymore|let \\w+ go)\\b"
     ]
   },
   "words": {

@@ -95,6 +95,15 @@ TOMORROW, TOMORROW_IS = re.compile(_RULES["tomorrow"], re.IGNORECASE), _PROMPT["
 TIMELY = re.compile(_RULES["timely"], re.IGNORECASE)  # what is worth asking after: a day, a duty
 # What stays true: a taste, a diet, a home. ponytail: a list of English forms; "she is a nurse" is missed, and still found when asked for.
 LASTING = re.compile(_RULES["lasting"], re.IGNORECASE)
+# What stays true, by topic (2026-12-23, Arm S of the long-horizon plan): the owner's newest line on each (`_slot`) has
+# a shelf in the block, however old and however much small talk shares its words; an older one on the same topic is
+# its history, shown only when asked for. ponytail: English patterns, the first topic that matches, one a line; a
+# person is keyed by the kin word that opens a sentence ("My sister Odile ..."), so two sisters share a key and a
+# friend named alone has none, and "My sister called." takes the shelf of what she does. A model-written key only if
+# the owner changes the rule and a replay shows real misses.
+SLOTS = {topic: re.compile(pattern, re.IGNORECASE) for topic, pattern in _RULES["slots"].items()}
+CHANGES = re.compile(_RULES["changes"], re.IGNORECASE)  # "I gave up running": a later line that ends one it shares a word with
+STANDING_CHARS = 220  # of RECALL_CHARS, at most, for the shelf; lately keeps the rest. ponytail: a guess; 2-3 dated quotes
 AKIN = tuple(_WORDS["akin"])  # words that ask for each other: "What is on my list?" for "I need onions."
 FORGETS, ASKS_MEMORY = re.compile(_RULES["forgets"]), re.compile(_RULES["asks_memory"])
 ASKS_LIKES, LIKES = re.compile(_RULES["asks_likes"]), re.compile(_RULES["likes"], re.IGNORECASE)
@@ -1218,20 +1227,52 @@ def _lasting(facts) -> list[dict]:
     return _newest(out)
 
 
+def _slot(text: str) -> str | None:
+    """The topic a line that stays true is about: "diet", "home", "work", "birthday", "allergy:peanuts", "like:jazz",
+    "person:sister"; None for any other line, and for one that names a day or a duty (TIMELY)."""
+    if TIMELY.search(text):
+        return None
+    for topic, pattern in SLOTS.items():
+        if found := pattern.search(text):
+            word = next(filter(None, found.groups()), "")
+            return f"{topic}:{word.lower()}" if word else topic
+    return None
+
+
+def _standing(facts) -> list[dict]:
+    """The owner's newest line on each topic (`_slot`), newest first, unless a later line that shares a word with it
+    says something ended ("I gave up running"). A later line that only shares a word ("Odile came over") hides none."""
+    out, seen, ended = [], set(), set()
+    for record in _newest(facts):
+        if record["who"] != "owner" or record["kind"] != "said":
+            continue
+        words, key = set(_terms(record["text"])), _slot(record["text"])
+        if key and key not in seen and not words & ended:
+            out.append(record)
+        seen.add(key)
+        if CHANGES.search(record["text"]):
+            ended |= words
+    return out
+
+
 def _front(facts, today) -> list[dict]:
     """The records in the system prompt's block: the person's name, then what they said lately (FRONT_DAYS), newest
-    first, then what an earlier kernel or the owner wrote down about them, then older lines that stay true (LASTING).
-    With no room for all, a line that names a day or a duty (TIMELY) is kept before small talk."""
+    first, then the newest line on each topic that stays true (`_standing`, at most STANDING_CHARS of it), then what
+    an earlier kernel or the owner wrote down about them, then older lines that stay true (LASTING) and have no topic.
+    With no room for all, the shelf is kept first, then a line that names a day or a duty (TIMELY) before small talk."""
     named = next((r for r in _newest(facts) if _name_in(r)), None)
     name = [{**named, "kind": "name", "text": NAME_LINE.format(name=_name_in(named))}] if named else []
     rest = [r for r in _newest(facts) if not name or r["text"] != name[0]["text"]]
     noted = [r for r in rest if r["kind"] in ("person", "like")]
+    shelf = _fitting(_standing(rest), today, "", STANDING_CHARS)
     lately = [r for r in rest if r not in noted and _recent(r, today)]
-    lasting = _lasting(r for r in rest if not _recent(r, today))
-    wanted = [*name, *sorted(lately, key=lambda r: not TIMELY.search(r["text"])), *noted, *lasting]
+    lasting = [r for r in _lasting(r for r in rest if not _recent(r, today)) if not _slot(r["text"])]
+    on_shelf = {r["id"] for r in shelf}  # a line said lately is shown in its place there, its room kept first all the same
+    wanted = [*name, *shelf, *(r for r in sorted(lately, key=lambda r: not TIMELY.search(r["text"])) if r["id"] not in on_shelf),
+              *noted, *lasting]
     shown = _fitting(sorted(wanted, key=lambda r: r["who"] != "owner"), today, MEMORY,
                      RECALL_CHARS - (0 if name else len(NO_NAME) + 1))
-    order = [r["id"] for r in (*lately, *noted, *lasting)]
+    order = [r["id"] for r in (*lately, *shelf, *noted, *lasting)]
     return sorted(shown, key=lambda r: (r["kind"] != "name", r["kind"] != "name" and order.index(r["id"])))
 
 

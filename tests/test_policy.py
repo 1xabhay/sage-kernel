@@ -954,6 +954,13 @@ SONG = ("Pulse", ("Pulse: a 2026 single by Mira Vale featuring Odo, from the alb
                   "Web, example.net: the video was filmed in one take on a rooftop."))
 
 
+# A web search's notes as a body sends them: sources carry links and domains.
+WEB = ("what happened recently", ("Web search: what happened recently.",
+                                  "news.example.com: the league opens its winter schedule.",
+                                  "Fans want answers after the trade, https://www.example.com/sports/coming-soon",
+                                  "Web, sports.example.org/teams: the coach returns next season."))
+
+
 def noted(state=None, topic=SONG[0], passages=SONG[1], source="reachy"):
     return policy.take_notes(state or Companion(), source, topic, passages)
 
@@ -1040,6 +1047,23 @@ class NotesTests(unittest.TestCase):
         state, _ = answered(asked("Is she touring?", state=noted()[0]))
         self.assertIn(SONG[1][3], newest(state, "Where?"))
         self.assertNotIn(SONG[1][3], newest(state, "I had such a long day."))  # its own words decide
+
+    def test_one_shared_word_does_not_keep_web_notes_on_every_turn(self):
+        """Live (2026-12-24): after one web search the card stayed on every turn, and the model answered the
+        search line, not the person. "coming" ~ "com" of a URL and "want" each matched a passage, and each
+        match started the linger again. A link is no word, and one word in six is no follow-up."""
+        state = noted(topic=WEB[0], passages=WEB[1])[0]
+        for n, line in enumerate(("coming on Saturday.", "When is Odile coming?",
+                                  "I want to finish the project report before lunch")):
+            with self.subTest(line=line):
+                self.assertFalse(any(p in newest(state, line) for p in WEB[1][1:]))
+            state, _ = answered(asked(line, turn_id=f"w{n}", state=state))
+        self.assertGreaterEqual(3, policy.NOTES_LINGER)
+        self.assertNotIn("[Notes on", newest(state, "When is Odile coming?"))
+
+    def test_a_follow_up_that_shares_the_notes_words_still_gets_them(self):
+        state = idle(noted(topic=WEB[0], passages=WEB[1])[0], policy.NOTES_LINGER)
+        self.assertIn(WEB[1][2], newest(state, "Why do the fans want answers about the trade?"))
 
     def test_notes_never_touch_the_cached_start_or_the_history(self):
         state, _ = noted()

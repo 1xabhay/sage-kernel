@@ -9,6 +9,12 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Added
+
+- `make install` (no robot) builds Sage.app on the Mac with `app/mac/build.sh` and puts it in `~/Applications`: open
+  Sage from Applications, or type `sage talk`. It replaces only a Sage.app of its own (bundle id `ai.sage.app`), and
+  a build that fails stops nothing. `make uninstall` removes only that app.
+
 ## [0.5.4] - 2026-12-24
 
 The first install, made easier. One command, `sage`, for everything after it (`sage talk`, `sage upgrade`,

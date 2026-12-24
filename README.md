@@ -21,7 +21,7 @@ sh ~/sage-kernel/install.sh
   installer stops without them. No Docker and no virtual machine. 16 GB of memory is recommended, not checked:
   less is not yet measured. About 6 GB on disk, most of it models. No account, no cloud, no telemetry.
 - **New to this, or it stopped?** [Your first day with Sage](docs/START.md): no code needed. Run it again: what is done is kept.
-- **Then:** `sage talk`, `sage memory`, `sage upgrade`, `sage uninstall`. Each keeps the memory, backups and settings.
+- **Then:** open Sage from Applications (the install builds the app on your Mac), or `sage talk`. Also `sage memory`, `sage upgrade`, `sage uninstall`. Each keeps the memory, backups and settings.
 - **Help is welcome:** pick or open [an issue](https://github.com/1xabhay/sage-kernel/issues).
 
 <details><summary><b>Assumptions and constants</b>: what Sage takes as given, and its fixed numbers</summary>

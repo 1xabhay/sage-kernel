@@ -9,6 +9,11 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Added
+
+- Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
+  "Thinking" while a reply is on its way, so the first, slow reply is not silence.
+
 ## [0.5.3] - 2026-12-24
 
 Sage finds what you told it by meaning, not only by the same words. Asked about older and changed facts, two models were

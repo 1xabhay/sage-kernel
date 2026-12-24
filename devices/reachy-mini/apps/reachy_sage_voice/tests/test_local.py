@@ -317,7 +317,7 @@ def printed(chunks, capsys):
     while (chunk := media.get_audio_sample()) is not None:
         heard.append(chunk)
     assert len(heard) == len(chunks)  # every sample still goes to the pipeline
-    return capsys.readouterr().out.splitlines()
+    return [line for line in capsys.readouterr().out.splitlines() if line != local.READY]
 
 
 ZEROS = np.zeros((320, 2), dtype=np.float32)  # 20 ms

@@ -104,6 +104,8 @@ LASTING = re.compile(_RULES["lasting"], re.IGNORECASE)
 SLOTS = {topic: re.compile(pattern, re.IGNORECASE) for topic, pattern in _RULES["slots"].items()}
 CHANGES = re.compile(_RULES["changes"], re.IGNORECASE)  # "I gave up running": a later line that ends one it shares a word with
 STANDING_CHARS = 220  # of RECALL_CHARS, at most, for the shelf; lately keeps the rest. ponytail: a guess; 2-3 dated quotes
+SHELF_ORDER = ("allergy", "diet", "home", "work", "person", "like")  # the shelf's kinds, first kept first; any other last
+LATELY_FLOOR = 2  # lines said lately that are kept before the shelf, however full it is
 AKIN = tuple(_WORDS["akin"])  # words that ask for each other: "What is on my list?" for "I need onions."
 FORGETS, ASKS_MEMORY = re.compile(_RULES["forgets"]), re.compile(_RULES["asks_memory"])
 ASKS_LIKES, LIKES = re.compile(_RULES["asks_likes"]), re.compile(_RULES["likes"], re.IGNORECASE)
@@ -1240,8 +1242,9 @@ def _slot(text: str) -> str | None:
 
 
 def _standing(facts) -> list[dict]:
-    """The owner's newest line on each topic (`_slot`), newest first, unless a later line that shares a word with it
-    says something ended ("I gave up running"). A later line that only shares a word ("Odile came over") hides none."""
+    """The owner's newest line on each topic (`_slot`), unless a later line that shares a word with it says something
+    ended ("I gave up running"). A later line that only shares a word ("Odile came over") hides none. Read by kind
+    (SHELF_ORDER: what keeps someone safe first), the oldest standing first within a kind (S2, preregistered.md §31)."""
     out, seen, ended = [], set(), set()
     for record in _newest(facts):
         if record["who"] != "owner" or record["kind"] != "said":
@@ -1252,14 +1255,16 @@ def _standing(facts) -> list[dict]:
         seen.add(key)
         if CHANGES.search(record["text"]):
             ended |= words
-    return out
+    rank = {kind: n for n, kind in enumerate(SHELF_ORDER)}
+    return sorted(out, key=lambda r: (rank.get(_slot(r["text"]).split(":")[0], len(rank)), r["at"], r["id"]))
 
 
 def _front(facts, today) -> list[dict]:
     """The records in the system prompt's block: the person's name, then what they said lately (FRONT_DAYS), newest
     first, then the newest line on each topic that stays true (`_standing`, at most STANDING_CHARS of it), then what
     an earlier kernel or the owner wrote down about them, then older lines that stay true (LASTING) and have no topic.
-    With no room for all, the shelf is kept first, then a line that names a day or a duty (TIMELY) before small talk."""
+    With no room for all, the newest LATELY_FLOOR lines said lately are kept first, then the shelf, then a line that
+    names a day or a duty (TIMELY) before small talk."""
     named = next((r for r in _newest(facts) if _name_in(r)), None)
     name = [{**named, "kind": "name", "text": NAME_LINE.format(name=_name_in(named))}] if named else []
     rest = [r for r in _newest(facts) if not name or r["text"] != name[0]["text"]]
@@ -1268,7 +1273,8 @@ def _front(facts, today) -> list[dict]:
     lately = [r for r in rest if r not in noted and _recent(r, today)]
     lasting = [r for r in _lasting(r for r in rest if not _recent(r, today)) if not _slot(r["text"])]
     on_shelf = {r["id"] for r in shelf}  # a line said lately is shown in its place there, its room kept first all the same
-    wanted = [*name, *shelf, *(r for r in sorted(lately, key=lambda r: not TIMELY.search(r["text"])) if r["id"] not in on_shelf),
+    said = [r for r in lately if r["id"] not in on_shelf]  # newest first: the floor is the newest, the rest by TIMELY
+    wanted = [*name, *said[:LATELY_FLOOR], *shelf, *sorted(said[LATELY_FLOOR:], key=lambda r: not TIMELY.search(r["text"])),
               *noted, *lasting]
     shown = _fitting(sorted(wanted, key=lambda r: r["who"] != "owner"), today, MEMORY,
                      RECALL_CHARS - (0 if name else len(NO_NAME) + 1))

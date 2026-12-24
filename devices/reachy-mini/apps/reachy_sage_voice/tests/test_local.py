@@ -317,7 +317,7 @@ def printed(chunks, capsys):
     while (chunk := media.get_audio_sample()) is not None:
         heard.append(chunk)
     assert len(heard) == len(chunks)  # every sample still goes to the pipeline
-    return capsys.readouterr().out.splitlines()
+    return [line for line in capsys.readouterr().out.splitlines() if line != local.READY]
 
 
 ZEROS = np.zeros((320, 2), dtype=np.float32)  # 20 ms
@@ -338,6 +338,14 @@ def test_a_quiet_but_live_microphone_is_never_called_silent(capsys):
     noise = np.random.default_rng(0).integers(-1, 2, (60 * SECOND, 320, 2)) / 32768
     assert printed(list(noise.astype(np.float32)), capsys) == []
 
+
+
+def test_the_first_sound_read_says_ready_once_in_terminal_and_to_the_window(capsys):
+    media = local.DeviceMedia(Microphone([ZEROS, ZEROS]))
+    assert media.note == ""  # nothing read yet: the window says it is starting
+    media.get_audio_sample()
+    media.get_audio_sample()
+    assert capsys.readouterr().out.splitlines() == [local.READY] and media.note == local.READY
 
 
 def test_the_microphone_adapter_knows_how_loud_it_is_now():
@@ -364,6 +372,9 @@ def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
     asyncio.run(local.talk(media, {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:1",
                                    "SAGE_VOICE_LOCAL_TOKEN": "t"}))
     assert len(opened) == on_devices and isinstance(sessions[0], local.Shown) == on_devices
+    if on_devices:
+        media.note = local.READY
+        assert sessions[0]._window.status() == local.READY
 
 
 def test_the_slow_first_open_of_the_microphone_says_so_before_it_starts(monkeypatch, capsys):

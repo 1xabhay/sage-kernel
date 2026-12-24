@@ -21,6 +21,10 @@ KEPT = 200
 #: A line that asks Sage to forget. Wider than the kernel's rule: a line too many leaves this
 #: window, never the memory, and one too few would show what the person wanted gone.
 FORGET = re.compile("(?<!don't )(?<!don\u2019t )(?<!not )(?<!never )\\bforget\\b", re.IGNORECASE)
+#: What the page says once the microphone is read: everything is up.
+READY = "Ready. Say hello."
+#: A line heard this recently with no reply yet shows "Thinking"; after it, a reply is not coming.
+THINKING_S = 30
 POLICY = ("default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; "
           "connect-src 'self'")
 
@@ -57,7 +61,7 @@ async function look(){
   try{
     const now=await(await fetch('lines')).json(),text=JSON.stringify(now.lines);
     if(text!==shown){shown=text;draw(now.lines)}
-    levels=[...levels.slice(1),now.level];state.textContent='Listening'}
+    levels=[...levels.slice(1),now.level];state.textContent=now.status}
   catch{levels.fill(0);state.textContent='Sage has stopped'}
   [...bars.children].forEach((b,n)=>b.style.height=4+Math.min(1,levels[n]*8)*30+'px');
   setTimeout(look,100)}
@@ -69,9 +73,13 @@ class Window:
     """The lines on show, and the page that shows them."""
 
     def __init__(self, level: Callable[[], float] = lambda: 0.0,
-                 clock: Callable[[], float] = time.time) -> None:
-        """Serve at once, on a free port; ``level`` says how loud the microphone is, 0 to 1."""
-        self.level, self._clock = level, clock
+                 clock: Callable[[], float] = time.time,
+                 note: Callable[[], str] = lambda: READY) -> None:
+        """Serve at once, on a free port; ``level`` says how loud the microphone is, 0 to 1.
+
+        ``note`` is the microphone's word: "" before it is read, ``READY`` once it is.
+        """
+        self.level, self._clock, self.note = level, clock, note
         self.lines: deque[dict] = deque(maxlen=KEPT)
         path = f"/{secrets.token_urlsafe(16)}/"
         window = self
@@ -82,7 +90,8 @@ class Window:
                     status, kind, body = 200, "text/html; charset=utf-8", PAGE
                 elif self.path == path + "lines":
                     status, kind = 200, "application/json"
-                    body = json.dumps({"level": window.level(), "lines": list(window.lines)})
+                    body = json.dumps({"level": window.level(), "status": window.status(),
+                                       "lines": list(window.lines)})
                 else:
                     status, kind, body = 404, "text/plain", "not here"
                 data = body.encode()
@@ -108,6 +117,17 @@ class Window:
         line = {"who": who, "text": text, "at": self._clock()}
         self.lines.append(line)
         return line
+
+    def status(self) -> str:
+        """Say what Sage is doing: starting, ready, thinking of a reply, or listening."""
+        note = self.note()
+        if note != READY:
+            return note or "Starting"
+        if not self.lines:
+            return READY
+        last = self.lines[-1]
+        return "Thinking" if last["who"] == "you" and self._clock() - last["at"] < THINKING_S \
+            else "Listening"
 
     def close(self) -> None:
         """Stop serving."""

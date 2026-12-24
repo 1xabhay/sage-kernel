@@ -9,6 +9,11 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Added
+
+- Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
+  "Thinking" while a reply is on its way, so the first, slow reply is not silence.
+
 ### Fixed
 
 - install.sh finds a Homebrew that was just installed and is not on PATH yet (`/opt/homebrew/bin/brew`), uses it,

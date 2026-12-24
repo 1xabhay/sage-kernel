@@ -1,6 +1,6 @@
 """Long-horizon memory, the P0 code gate: is the quote a question needs in the prompt the kernel builds, eight weeks on?
 
-    python3 -m evals.long_horizon [-v]
+    python3 -m evals.long_horizon [-v] [--set stories.json]   # default: evals/long_horizon.json
 
 No model. Each story of evals/long_horizon.json is replayed into records (said to Sage by the owner, at its day), and on
 day 56 each question is put to `policy.submit`; the prompt's memory is the block (`recall`) and what rides on the line
@@ -71,7 +71,8 @@ def run(stories, verbose: bool = False) -> dict:
 
 
 def main(argv) -> None:
-    stories = json.loads((Path(__file__).parent / "long_horizon.json").read_text())["stories"]
+    path = Path(argv[argv.index("--set") + 1]) if "--set" in argv else Path(__file__).parent / "long_horizon.json"
+    stories = json.loads(path.read_text())["stories"]
     scores = run(stories, "-v" in argv)
     for kind, results in scores.items():
         print(f"{kind:12} {sum(results)}/{len(results)} = {100 * sum(results) / len(results):.0f}%")

@@ -158,7 +158,8 @@ def test_stop_ends_talking_only_from_its_own_page():
     try:
         root = "/".join(window.url.split("/")[:3])
         page, _ = fetch(window.url)
-        assert "Stop" in page and "Close this tab and Sage keeps listening; press Stop to end." in page
+        assert ">Stop<" in page
+        assert "Close this tab and Sage keeps listening; press Stop to end." in page
         for url, origin in ((window.url + "stop", "http://evil.example"),  # another site
                             (window.url + "stop", "null"), (window.url + "stop", None),
                             (root + "/stop", root), (root + "/guess/stop", root)):

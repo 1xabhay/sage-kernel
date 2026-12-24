@@ -48,7 +48,7 @@ class Cli(unittest.TestCase):
                     "PATH": f"{fakes}{os.pathsep}{os.environ['PATH']}"}
 
     def sage(self, *args):
-        return subprocess.run(["sh", str(SAGE), *args], env=self.env, capture_output=True, text=True, timeout=30)
+        return subprocess.run(["sh", str(SAGE), *args], env=self.env, capture_output=True, text=True, timeout=30, check=False)
 
     def calls(self):
         return [line.split("\x1f") for line in self.log.read_text().splitlines()] if self.log.exists() else []
@@ -75,7 +75,7 @@ class Cli(unittest.TestCase):
         # make expands $$ to $, then its shell splits the words: run that same shell on what make would hand it.
         args = call[4].removeprefix("ARGS=").replace("$$", "$")
         words = subprocess.run(["sh", "-c", f'for a in {args}; do printf "%s\\n" "$a"; done'],
-                               capture_output=True, text=True).stdout.splitlines()
+                               capture_output=True, text=True, check=True).stdout.splitlines()
         self.assertEqual(words, ["edit", "3", "it's my $HOME, two  spaces"])
 
     def test_status_asks_the_kernel_s_health_and_a_401_is_up(self):

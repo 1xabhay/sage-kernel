@@ -20,6 +20,7 @@ same network, and allow "Local Network" for Python when macOS asks.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import shutil
 import subprocess
@@ -148,8 +149,33 @@ def docker_ready(run, which) -> None:
             sys.exit(f"make install: Docker does not answer at `{' '.join(DOCKER)}`. Start it, or: brew install colima")
         run(list(VM))
 
+def link(script: Path, bin_dir: Path, which=shutil.which) -> str:
+    """Link bin/sage into bin_dir as `sage`, or as `sagek` when another program's sage is there or on PATH
+    (SageMath): never over it. Returns the command to type; with both names taken, the script's full path."""
+    for name in ("sage", "sagek"):
+        at, found = bin_dir / name, which(name)
+        if at.is_symlink() and at.resolve() == script.resolve():
+            return name  # ours already
+        if not os.path.lexists(at) and not (found and Path(found).resolve() != script.resolve()):
+            at.symlink_to(script)
+            if name != "sage":
+                print(f"install: another `sage` is on this Mac and is kept; this one is `{name}`")
+            return name
+    print(f"install: `sage` and `sagek` are both taken, so nothing was linked; the command is {script}")
+    return str(script)
+
+
+def bin_dir() -> Path | None:
+    """Homebrew's bin, on every Homebrew user's PATH; SAGE_BIN_DIR overrides it. None with neither."""
+    if os.environ.get("SAGE_BIN_DIR"):
+        return Path(os.environ["SAGE_BIN_DIR"])
+    brew = shutil.which("brew")
+    prefix = subprocess.run([brew, "--prefix"], capture_output=True, text=True, check=False).stdout.strip() if brew else ""
+    return Path(prefix) / "bin" if prefix else None
+
+
 def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.which, zone: str = "",
-            wait=time.sleep) -> None:
+            wait=time.sleep, sage: str = "sage") -> None:
     """Check, write the settings, then deploy each part in order; stop at the first step that fails."""
     missing = [tool for tool in TOOLS if not which(tool)]
     if missing:
@@ -202,7 +228,7 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
         print(f"install: {' '.join(step)}", flush=True)
         run(step)
     print("sage: installed and up. Say hello to your robot." if robot else
-          f"sage: installed. To talk to it, type this, with headphones for the first try:\n  make -C {VOICE} talk")
+          f"sage: installed. To talk to it, type this, with headphones for the first try:\n  {sage} talk")
 
 
 def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -223,7 +249,10 @@ def _zone() -> str:
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         sys.exit("usage: make install, or with a robot: make install ROBOT=<its host name or address>")
+    where = bin_dir()
+    script = Path.cwd() / "bin" / "sage"
     try:
-        install(_run, Path.cwd(), VOICE_SETTINGS, "".join(sys.argv[1:]), zone=_zone())
+        install(_run, Path.cwd(), VOICE_SETTINGS, "".join(sys.argv[1:]), zone=_zone(),
+                sage=link(script, where) if where else str(script))
     except SystemExit as stop:
         sys.exit(f"{stop.code}\n{REPORT}" if isinstance(stop.code, str) else stop.code)

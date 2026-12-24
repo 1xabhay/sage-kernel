@@ -9,6 +9,13 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Added
+
+- `sage`, one command: `sage talk`, `sage memory`, `sage status`, `sage start` / `stop`, `sage upgrade` (the latest
+  release's installer; the memory is kept), `sage version`, `sage uninstall`. Each forwards to the make target that
+  does it (bin/sage). `make install` links it into Homebrew's bin; if another program's `sage` is there or on PATH
+  (SageMath), it is kept and this one is `sagek`. `make uninstall` removes only its own link.
+
 ## [0.5.3] - 2026-12-24
 
 Sage finds what you told it by meaning, not only by the same words. Asked about older and changed facts, two models were

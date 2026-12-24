@@ -68,7 +68,10 @@ RECALL_CHARS = 600  # the block at the end of the system prompt, and at most as 
 # What stays true (LASTING) and names no day fills the room that is left, however old.
 FRONT_DAYS = 2
 RECALL_EXTRA = 3  # records that may ride on the newest line, the best matches, each with what followed it (`_recalled`)
-MEANING_MIN = 0.5  # how near by meaning (cosine) an owner line must be to ride with no word in common. ponytail: a guess, tuned on set A (§32)
+# How near by meaning (cosine) an owner line must be to ride with no word in common. Tuned on set A (§32) for
+# all-minilm: 0.2-0.3 all score the same there; 0.5 lets almost nothing by. nomic-embed-text with no prefixes rates
+# every pair higher: on set A it scores best from 0.45 to 0.5. ponytail: one value; per model if nomic is chosen.
+MEANING_MIN = 0.25
 NEAR_S = 60.0  # a line said this soon after another goes on from it: the rest of a list, "No, Saturday."
 READ_BACK = 5  # records read aloud when asked what it remembers
 # Memory is written when a conversation ends, so until then a line that left the window would be nowhere

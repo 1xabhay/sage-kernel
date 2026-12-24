@@ -208,7 +208,14 @@ class Native(unittest.TestCase):
             native.settings(self.root / ".env")
             self.assertEqual(dict(os.environ), {
                 "SAGE_PLACE": "New York", "SAGE_DEVICE_BIND": "127.0.0.1", "SAGE_MODEL": "qwen3:4b-instruct",
-                "SAGE_MODEL_URL": "http://127.0.0.1:11434"})
+                "SAGE_MODEL_URL": "http://127.0.0.1:11434", "SAGE_EMBED_MODEL": "all-minilm"})
+
+    def test_recall_by_meaning_is_on_unless_the_owner_set_the_embedding_model_even_to_empty(self):
+        for line, want in (("SAGE_EMBED_MODEL=\n", ""), ("SAGE_EMBED_MODEL=nomic-embed-text\n", "nomic-embed-text")):
+            (self.root / ".env").write_text(line)
+            with self.subTest(line=line), mock.patch.dict(os.environ, {}, clear=True):
+                native.settings(self.root / ".env")
+                self.assertEqual(os.environ.get("SAGE_EMBED_MODEL", ""), want)
 
     def test_the_log_is_cut_at_its_limit_and_one_older_part_is_kept(self):
         log = self.home / "kernel.log"

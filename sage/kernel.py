@@ -50,12 +50,13 @@ class Kernel:
                  timings: disposition.Timings = disposition.DEFAULT, warm: Decide | None = None,
                  tz: tzinfo | None = None, place: str = "",
                  search: Callable[[str], list[str]] | None = None, idle_s: float = policy.SESSION_IDLE_S,
-                 remembers: bool = True):
+                 remembers: bool = True, embed: Callable | None = None):
         self.journal, self.decide, self.fresh_s, self.clock = journal, decide, fresh_s, clock
         self.tz, self.place = tz, place  # the person's zone (None: this machine's) and where they are, if said
         self.warm = warm  # a one-token call that fills the model server's prompt cache; None: never warm
         self.search = search  # query -> passages, bounded by its own timeout; None: the web is never asked
         self.idle_s, self.remembers = idle_s, remembers
+        self.embed = embed  # texts -> vectors, for lines that ride by meaning; None: by word alone
         # Presence is not kept across restarts, so the first seen after one is an arrival; quiet is kept.
         self.timings = timings
         self.disposition = disposition.Disposition(quiet_until=journal.state.quiet_until)
@@ -142,7 +143,7 @@ class Kernel:
         with self.lock:
             if self._running():
                 return
-            prompt = policy.compile_prompt(self.state, source, self.manifests[source], self.local())
+            prompt = policy.compile_prompt(self.state, source, self.manifests[source], self.local(), self.embed)
         started = time.monotonic()
         try:
             self.warm(prompt, heard)
@@ -213,7 +214,7 @@ class Kernel:
                 self._presence(source, data["state"], data["confidence"])
             if kind == "submitted" and more:
                 declared = self.manifests.get(source, NOTHING)
-                prompt = policy.compile_prompt(state, source, declared, self.local())
+                prompt = policy.compile_prompt(state, source, declared, self.local(), self.embed)
                 # A body may say its lines never go to the web (manifest.search false): a notebook's file stays.
                 web = self.search and declared.get("search", True)
                 known = tuple(record["text"] for record in state.facts)
@@ -260,7 +261,7 @@ class Kernel:
             state, rows = policy.start_proactive(state, device, turn_id, reason, when=self._when())
             self._commit(state, rows)
             declared = self.manifests.get(device, NOTHING)
-            prompt = policy.compile_prompt(state, device, declared, self.local())
+            prompt = policy.compile_prompt(state, device, declared, self.local(), self.embed)
             threading.Thread(target=self._think, args=(device, turn_id, prompt, declared), daemon=True).start()
 
     def ticking(self, every: float = 0.25) -> None:
@@ -340,7 +341,7 @@ class Kernel:
             state, rows = policy.take_notes(policy.focus(self.state, source), source, query[:200],
                                             [p[:600] for p in passages], guest=turn.speaker == "guest")
             self._commit(state, rows)
-            return policy.compile_prompt(self.state, source, declared, self.local())
+            return policy.compile_prompt(self.state, source, declared, self.local(), self.embed)
 
     def _think(self, source: str, turn_id: str, prompt: CompiledPrompt, declared: dict, query: str = "") -> None:
         senses = declared["senses"]

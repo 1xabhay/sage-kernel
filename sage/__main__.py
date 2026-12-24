@@ -73,6 +73,7 @@ def main() -> None:
         idle_s = float(os.environ.get("SAGE_SESSION_IDLE_S") or policy.SESSION_IDLE_S)
         # SAGE_HOSTED: a hosted model for the lines a device marks as addressed; unset, nothing leaves (SECURITY.md).
         decide, addressed = model.from_env(os.environ, decide)
+        embed = model.embedder(os.environ)  # SAGE_EMBED_MODEL: lines ride by meaning too; unset, by word alone
         # The web, through the voice's research service; empty: never (the query is the one line that leaves).
         search_url = os.environ.get("SAGE_SEARCH_URL", "")
         look = search.provider(search_url) if search_url else None
@@ -95,7 +96,7 @@ def main() -> None:
     journal = Journal(Path(os.environ.get("SAGE_STATE_DIR", ".local/state")) / "kernel.sqlite3")
     kernel = Kernel(journal, decide, fresh_s, timings=timings, warm=warm, tz=tz,
                     place=os.environ.get("SAGE_PLACE", ""), search=look, idle_s=idle_s,
-                    remembers=remembers(os.environ))
+                    remembers=remembers(os.environ), embed=embed)
     threading.Thread(target=kernel.ticking, daemon=True).start()
     server = http.serve(kernel, devices, host, port, origins, addressed)
     print(f"sage: devices on {host}:{port}", file=sys.stderr)

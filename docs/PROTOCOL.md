@@ -441,6 +441,13 @@ after a conversation, never during a turn:
   conversation read a `written` row. A conversation is read once, so a
   forgotten line never comes back from the journal. Past 20,000 records the
   oldest line that tells no name goes, with a `forget` row (`why`: `full`).
+- Recall by meaning: the kept lines stay word for word. A local embedding
+  model (`SAGE_EMBED_MODEL`, default `all-minilm`, through Ollama's
+  `/api/embed`) finds the ones nearest the line by meaning (cosine at least
+  `MEANING_MIN`, 0.25), beside the lines that share its words, within the same
+  limits. Only vectors are made, kept in memory by the sha256 of the text; no
+  note is written. An embedding that fails leaves the turn to the word match.
+  Off when `SAGE_EMBED_MODEL` is empty.
 - Memory is read only by its owner. The prompt of a line marked
   `Sage-Speaker: guest` holds no record at all, so no wording reads one
   back, and "what do you remember?" from a guest is answered by the kernel

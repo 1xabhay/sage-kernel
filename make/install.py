@@ -178,6 +178,8 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
          else {"SAGE_VOICE_LOCAL_TOKEN": token, **{key: example[key] for key in URLS}})
     (root / ".deploy" / "hf").mkdir(parents=True, exist_ok=True)  # pocket-on refuses without the shared cache
     model = settings(env).get("SAGE_MODEL") or settings(root / ".env.example")["SAGE_MODEL"]
+    # Recall by meaning: the owner's SAGE_EMBED_MODEL, empty for off; an .env from before it has the default.
+    embed = settings(env).get("SAGE_EMBED_MODEL", settings(root / ".env.example")["SAGE_EMBED_MODEL"]).strip()
     answers = ["sh", "-c", "ollama list > /dev/null 2>&1"]
     if run(answers, check=False).returncode:  # Homebrew's Ollama does not run until it is started
         if which("brew"):
@@ -191,6 +193,7 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
                      "(or open the Ollama app), then run make install again: what is done is kept.")
     body = [["make", "-C", VOICE, "deploy", SKIP], ["make", "sage-up"]] if robot else [["uv", "sync", "--directory", VOICE]]
     for step in (["ollama", "pull", model],
+                 *([["ollama", "pull", embed]] if embed else []),
                  *([["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"]]
                    if robot else []),  # the voice wakes it
                  *(DOCKER_STEPS if docker else NATIVE_STEPS),

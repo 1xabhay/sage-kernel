@@ -9,6 +9,14 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-24
+
+Sage finds what you told it by meaning, not only by the same words. Asked about older and changed facts, two models were
+right 75-77% of the time, against 33% without it (self-measured on blind test sets, preregistered pass lines, 2026-12-23).
+It does not help Sage notice that two facts clash, and the other known faults are the same as 0.5.2.
+
+**Coming from 0.5.2:** paste the install line again; it downloads one more small model (46 MB). The memory is kept as it is.
+
 ### Added
 
 - Recall by meaning: a local embedding model (`all-minilm`, 46 MB) finds what you told Sage by meaning, not only by
@@ -459,7 +467,8 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/1xabhay/sage-kernel/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/1xabhay/sage-kernel/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/1xabhay/sage-kernel/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/1xabhay/sage-kernel/compare/v0.4.0...v0.5.0

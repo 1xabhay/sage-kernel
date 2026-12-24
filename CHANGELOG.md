@@ -15,6 +15,13 @@ and every protocol change is listed under **Protocol**.
   release's installer; the memory is kept), `sage version`, `sage uninstall`. Each forwards to the make target that
   does it (bin/sage). `make install` links it into Homebrew's bin; if another program's `sage` is there or on PATH
   (SageMath), it is kept and this one is `sagek`. `make uninstall` removes only its own link.
+- Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
+  "Thinking" while a reply is on its way, so the first, slow reply is not silence.
+
+### Fixed
+
+- install.sh finds a Homebrew that was just installed and is not on PATH yet (`/opt/homebrew/bin/brew`), uses it,
+  and adds its `shellenv` line to `~/.zprofile` once, so a second paste no longer says "Homebrew is missing".
 
 ## [0.5.3] - 2026-12-24
 

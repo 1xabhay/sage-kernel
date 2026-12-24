@@ -237,6 +237,15 @@ class Sure(unittest.TestCase):
                 self.assertEqual(asked, [])
 
 
+    def test_an_offer_after_an_offer_is_not_told_to_ask_no_question(self):
+        """Its last reply asked (the offer): the asked_last note would forbid the next offer's question."""
+        kernel, prompts, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, INCIDENT, input=VOICE)
+        self.ask(kernel, "What's the latest news about the Mars mission?", turn_id="r2", input=VOICE)
+        self.assertEqual(asked, [])
+        self.assertTrue(self.offered(prompts[-1]))
+        self.assertNotIn(policy.REPAIRS["asked_last"], prompts[-1].context[-1]["content"])
+
 class Adapter(unittest.TestCase):
     def serve(self, reply, delay=0.0):
         seen = []

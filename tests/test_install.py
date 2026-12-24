@@ -235,6 +235,20 @@ class Install(unittest.TestCase):
         self.install(Watching())
         self.assertEqual(seen, [True])
 
+    def test_the_language_model_is_loaded_last_so_the_first_reply_is_not_the_slow_one(self):
+        for robot in ("", "reachy-mini.local"):
+            with self.subTest(robot=robot):
+                (self.root / ".env").unlink(missing_ok=True)  # each case is another Mac
+                self.settings.unlink(missing_ok=True)
+                mac = Mac()
+                self.install(mac, robot=robot)
+                last = mac.ran[-1]  # never a real model: the fake runner answers
+                self.assertIn("127.0.0.1:11434/api/generate", last)
+                self.assertIn('"model": "qwen3:4b-instruct"', last)
+                self.assertIn('"keep_alive"', last)
+        busy = Mac(fails=("api/generate",))
+        self.assertIn("sage: installed", self.install(busy, robot=""))  # a warm-up that fails stops nothing
+
     def test_a_step_that_fails_stops_the_rest_and_says_which(self):
         mac = Mac(fails=("pocket-on",))
         with self.assertRaises(SystemExit) as stop:
@@ -252,7 +266,7 @@ class Install(unittest.TestCase):
         mac = Mac()
         self.install(mac, robot="")
         ran = "\n".join(mac.ran)
-        for piece in ("curl", "daemon", "reachy_sage_voice deploy", "sage-up", "launchctl"):
+        for piece in ("8000/api/daemon", "reachy_sage_voice deploy", "sage-up", "launchctl"):  # the robot's daemon
             self.assertNotIn(piece, ran)
 
     def test_with_no_robot_the_kernel_and_the_mac_s_body_get_one_new_token_and_the_body_its_addresses(self):

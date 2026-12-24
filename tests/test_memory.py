@@ -571,7 +571,10 @@ class WhatStaysTrue(unittest.TestCase):
         self.assertNotIn("Fishtown", ride)
         ride = self.line(facts, "Shall I cook beef stew tonight?")
         self.assertIn("I eat fish now", ride)
-        self.assertNotIn("no meat at all", ride)
+        if "no meat at all" in ride:  # the line it changed rides too when the words ask for it (AKIN), after it
+            self.assertLess(ride.index("I eat fish now"), ride.index("no meat at all"))
+        self.assertIn("My mom moved to Lisbon.", self.line(self.chat("My mom lives in Porto.", "My mom moved to Lisbon."),
+                                                           "Where does my mom live?"))
 
     def test_food_asks_for_what_someone_does_not_eat_however_much_else_is_kept(self):
         lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]

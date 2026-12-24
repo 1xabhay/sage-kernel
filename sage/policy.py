@@ -95,15 +95,18 @@ TOMORROW, TOMORROW_IS = re.compile(_RULES["tomorrow"], re.IGNORECASE), _PROMPT["
 TIMELY = re.compile(_RULES["timely"], re.IGNORECASE)  # what is worth asking after: a day, a duty
 # What stays true: a taste, a diet, a home. ponytail: a list of English forms; "she is a nurse" is missed, and still found when asked for.
 LASTING = re.compile(_RULES["lasting"], re.IGNORECASE)
-# What stays true, by topic (2026-12-23, Arm S of the long-horizon plan): the owner's newest line on each (`_slot`) has
-# a shelf in the block, however old and however much small talk shares its words; an older one on the same topic is
-# its history, shown only when asked for. ponytail: English patterns, the first topic that matches, one a line; a
+# What stays true, by topic (2026-12-23, Arms S and S3 of the long-horizon plan): the owner's newest line on each
+# (`_slot`) rides on a line that asks about its topic (TOPICS), however old and however much small talk shares its
+# words; an older one on the same topic is its history, shown only when asked for. ponytail: English patterns, the first topic that matches, one a line; a
 # person is keyed by the kin word that opens a sentence ("My sister Odile ..."), so two sisters share a key and a
-# friend named alone has none, and "My sister called." takes the shelf of what she does. A model-written key only if
+# friend named alone has none, and "My sister called." takes the place of what she does. A model-written key only if
 # the owner changes the rule and a replay shows real misses.
 SLOTS = {topic: re.compile(pattern, re.IGNORECASE) for topic, pattern in _RULES["slots"].items()}
 CHANGES = re.compile(_RULES["changes"], re.IGNORECASE)  # "I gave up running": a later line that ends one it shares a word with
-STANDING_CHARS = 220  # of RECALL_CHARS, at most, for the shelf; lately keeps the rest. ponytail: a guess; 2-3 dated quotes
+# What a line asks about, by the topic (SLOTS) of what stays true that goes with it: "I'll cook beef stew" with "I'm vegetarian".
+# ponytail: English word lists; a dish or a place they do not name is missed ("the usual from Luigi's"), and the line
+# still rides when it shares a word. A model-written topic only if a replay shows real misses.
+TOPICS = {topic: re.compile(pattern, re.IGNORECASE) for topic, pattern in _RULES["topics"].items()}
 AKIN = tuple(_WORDS["akin"])  # words that ask for each other: "What is on my list?" for "I need onions."
 FORGETS, ASKS_MEMORY = re.compile(_RULES["forgets"]), re.compile(_RULES["asks_memory"])
 ASKS_LIKES, LIKES = re.compile(_RULES["asks_likes"]), re.compile(_RULES["likes"], re.IGNORECASE)
@@ -1257,22 +1260,18 @@ def _standing(facts) -> list[dict]:
 
 def _front(facts, today) -> list[dict]:
     """The records in the system prompt's block: the person's name, then what they said lately (FRONT_DAYS), newest
-    first, then the newest line on each topic that stays true (`_standing`, at most STANDING_CHARS of it), then what
-    an earlier kernel or the owner wrote down about them, then older lines that stay true (LASTING) and have no topic.
-    With no room for all, the shelf is kept first, then a line that names a day or a duty (TIMELY) before small talk."""
+    first, then what an earlier kernel or the owner wrote down about them, then older lines that stay true (LASTING).
+    With no room for all, a line that names a day or a duty (TIMELY) is kept before small talk."""
     named = next((r for r in _newest(facts) if _name_in(r)), None)
     name = [{**named, "kind": "name", "text": NAME_LINE.format(name=_name_in(named))}] if named else []
     rest = [r for r in _newest(facts) if not name or r["text"] != name[0]["text"]]
     noted = [r for r in rest if r["kind"] in ("person", "like")]
-    shelf = _fitting(_standing(rest), today, "", STANDING_CHARS)
     lately = [r for r in rest if r not in noted and _recent(r, today)]
-    lasting = [r for r in _lasting(r for r in rest if not _recent(r, today)) if not _slot(r["text"])]
-    on_shelf = {r["id"] for r in shelf}  # a line said lately is shown in its place there, its room kept first all the same
-    wanted = [*name, *shelf, *(r for r in sorted(lately, key=lambda r: not TIMELY.search(r["text"])) if r["id"] not in on_shelf),
-              *noted, *lasting]
+    lasting = _lasting(r for r in rest if not _recent(r, today))
+    wanted = [*name, *sorted(lately, key=lambda r: not TIMELY.search(r["text"])), *noted, *lasting]
     shown = _fitting(sorted(wanted, key=lambda r: r["who"] != "owner"), today, MEMORY,
                      RECALL_CHARS - (0 if name else len(NO_NAME) + 1))
-    order = [r["id"] for r in (*lately, *shelf, *noted, *lasting)]
+    order = [r["id"] for r in (*lately, *noted, *lasting)]
     return sorted(shown, key=lambda r: (r["kind"] != "name", r["kind"] != "name" and order.index(r["id"])))
 
 
@@ -1291,7 +1290,9 @@ def _recalled(state: Companion, today=None) -> str:
     "No, Saturday."), and the newer line most like it, which may correct it: in the block or not, for beside the question
     the old one alone reads as the answer. With no room for the newer one the old one stays away too. Newest first, at
     most RECALL_CHARS.
-    They are matched by their own words and those that ask for each other (AKIN), never by the kernel's around them."""
+    They are matched by their own words and those that ask for each other (AKIN), never by the kernel's around them, and
+    by topic: the newest line that stays true on what the line asks about (TOPICS), or on whom ("my mom": "person:mom"),
+    comes first, word shared or not."""
     if state.turn.text.startswith("["):
         return ""
     # An older line that only fills the block still rides when it is asked for: beside the question it is used.
@@ -1302,8 +1303,12 @@ def _recalled(state: Companion, today=None) -> str:
         return ""
     asked = set(_terms(line))
     query = " ".join([line, *(words for words in AKIN if asked & set(_terms(words)))])
-    best = relevant(tuple(r["text"] for r in left), query, RECALL_EXTRA)
-    found, changed = [], {}
+    keys = [key for key, pattern in TOPICS.items() if pattern.search(line)]
+    topical = [r for r in _standing(state.facts) if r in left and (any(SLOTS[key].search(r["text"]) for key in keys)
+                                                                   or asked & set(_terms(_slot(r["text"]).partition(":")[2])))]
+    topical = topical[:RECALL_EXTRA - 1]  # one place at least is kept for the best match by words
+    best = relevant(tuple(r["text"] for r in left), query, RECALL_EXTRA - len(topical))
+    found, changed = topical, {}
     for record in (r for r in left if r["text"] in best):
         newer = [r for r in _newest(state.facts) if r["at"] > record["at"] and r["who"] == record["who"]]
         like = relevant(tuple(r["text"] for r in newer), record["text"], 1)

@@ -338,6 +338,15 @@
       "birthday": ["\\bmy birthday\\b"],
       "like": ["\\b(?:i|we) (?:really )?(?:like|love|enjoy|adore|prefer|hate|dislike) (?:the |a |an |my |to |going |doing )?(\\w+)"]
     },
+    "topics": {
+      "diet": ["\\b(?:eat\\w*|ate|food|cook\\w*|bak\\w+|meals?|breakfast|brunch|lunch|dinner|supper|snacks?|picnic|barbecue|bbq|restaurants?|caf[eé]s?|takeaway|order|menu|recipes?|dish|stew|soup|curry|pizza|pasta|paella|omelet\\w*|sandwich\\w*|burgers?|bagels?|croissants?|cakes?|bread|toast|cheese|eggs?|milk|beef|pork|bacon|ham|chicken|lamb|fish|prawns?|shrimp|nuts?|drinks?|wine|beer|cocktails?|pub|bar)\\b"],
+      "allergy": ["\\b(?:eat\\w*|ate|food|cook\\w*|bak\\w+|meals?|breakfast|brunch|lunch|dinner|supper|snacks?|picnic|barbecue|bbq|restaurants?|caf[eé]s?|takeaway|order|menu|recipes?|dish|stew|soup|curry|pizza|pasta|paella|omelet\\w*|sandwich\\w*|burgers?|bagels?|croissants?|cakes?|bread|toast|cheese|eggs?|milk|beef|pork|bacon|ham|chicken|lamb|fish|prawns?|shrimp|nuts?|drinks?|wine|beer|cocktails?|pub|bar)\\b", "\\b(?:party|guests?|hosting|visit\\w*|trips?|travel\\w*|holiday|vacation|flights?|hotel|camping|hik\\w+|garden\\w*|park|farm|beach|outdoors?|hives?|bees?|pets?|animals?|wear|gloves?|clean\\w*|medicine|pills?|doctor|vet)\\b"],
+      "home": ["\\bwhere (?:do|did) (?:i|we) live\\b", "\\b(?:move|moving|trips?|travel\\w*|holiday|vacation|visit\\w*|plans?|weekend|commute|neighbou?r\\w*)\\b"],
+      "work": ["\\b(?:work\\w*|jobs?|shifts?|office|boss|colleagues?|schedule|commute|plans?|weekend)\\b"],
+      "birthday": ["\\b(?:gifts?|presents?|birthday|celebrat\\w+|surprise)\\b"],
+      "like": ["\\b(?:gifts?|presents?|birthday|celebrat\\w+|surprise)\\b"],
+      "person": ["\\b(?:gifts?|presents?|visit\\w*|family)\\b"]
+    },
     "changes": [
       "\\b(?:gave up|give up|giving up|stopped|quit|no longer|not any ?more|anymore|let \\w+ go)\\b"
     ]

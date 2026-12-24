@@ -70,7 +70,7 @@ class Bootstrap(unittest.TestCase):
         return done.returncode, done.stdout + done.stderr, ran
 
     def test_a_mac_with_only_homebrew_installs_the_tools_then_clones_then_runs_make_install(self):
-        code, said, ran = self.sh(tools=("uname", "xcode-select", "brew", "git", "make"))
+        code, said, ran = self.sh(tools=("uname", "xcode-select", "df", "sysctl", "brew", "git", "make"))
         self.assertEqual(code, 0, said)
         self.assertEqual(ran, ["brew install python uv ollama",
                                f"git clone --branch {self.ref} {URL} {self.clone}",
@@ -162,7 +162,7 @@ class Bootstrap(unittest.TestCase):
 
     def test_it_is_short_strict_and_says_what_it_does_not_do(self):
         text = self.script()
-        self.assertLessEqual(len(text.splitlines()), 65)
+        self.assertLessEqual(len(text.splitlines()), 70)
         self.assertRegex(text, r"(?m)^set -eu$")
         self.assertNotRegex(text, r"(?m)^[^#\n]*\bsudo\b")
         header = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))

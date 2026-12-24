@@ -32,6 +32,8 @@ and every protocol change is listed under **Protocol**.
   its 4 steps with its size ("Step 1 of 4: the language models (2.4 GB, the longest wait)").
 - `make install` ends by loading the language model into Ollama (kept 30 minutes), so the first reply after an install
   does not wait 5 to 20 s for a cold load. If Ollama is busy, the install still ends normally.
+- install.sh checks free disk before any download: with less than 8 GB free it stops and says how much there is
+  (Sage downloads about 6 GB). A Mac with less than 16 GB of memory gets one line of warning, and the install goes on.
 
 ### Fixed
 

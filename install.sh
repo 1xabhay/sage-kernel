@@ -40,6 +40,11 @@ main() {
   /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
     # git and make come with the Xcode command line tools.
     xcode-select -p > /dev/null 2>&1 || stop "The Xcode command line tools are missing. Run: xcode-select --install"
+    # About 6 GB comes down (CI's clean Mac, 2026-12-24): stop before any of it if that does not fit, with room to spare.
+    free=$(df -Pk "$HOME" | { read -r _ && read -r _ _ _ kb _ && echo $((kb / 1048576)); })
+    [ "$free" -ge 8 ] || stop "Sage needs about 6 GB free, and 8 GB to be safe. This Mac has $free GB free. Make room, then run this again."
+    [ "$(sysctl -n hw.memsize)" -ge 17179869184 ] ||
+        echo "install.sh: this Mac has less than 16 GB of memory. Sage will run, but its replies may be slow."
 
     need=
     python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null || need=" python"

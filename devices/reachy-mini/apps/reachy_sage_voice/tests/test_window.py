@@ -143,3 +143,32 @@ def test_while_a_reply_is_coming_it_says_sage_is_thinking_and_then_listening(win
     window.add("you", "Thanks")  # a line with no reply does not think for ever
     now[0] += 60
     assert status(window) == "Listening"
+
+
+def post(url, origin):
+    headers = {"Origin": origin} if origin else {}
+    request = urllib.request.Request(url, data=b"", method="POST", headers=headers)
+    with urllib.request.urlopen(request, timeout=5) as answer:
+        return answer.status
+
+
+def test_stop_ends_talking_only_from_its_own_page():
+    stopped = []
+    window = Window(stop=lambda: stopped.append("stop"))
+    try:
+        root = "/".join(window.url.split("/")[:3])
+        page, _ = fetch(window.url)
+        assert "Stop" in page and "Close this tab and Sage keeps listening; press Stop to end." in page
+        for url, origin in ((window.url + "stop", "http://evil.example"),  # another site
+                            (window.url + "stop", "null"), (window.url + "stop", None),
+                            (root + "/stop", root), (root + "/guess/stop", root)):
+            with pytest.raises(urllib.error.HTTPError) as refused:
+                post(url, origin)
+            assert refused.value.code in (403, 404), (url, origin)
+        with pytest.raises(urllib.error.HTTPError):
+            fetch(window.url + "stop")  # a GET stops nothing
+        assert stopped == []
+        assert post(window.url + "stop", root) == 204
+        assert stopped == ["stop"]
+    finally:
+        window.close()

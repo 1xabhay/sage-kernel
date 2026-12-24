@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 import subprocess
 import sys
 import wave
@@ -374,8 +375,9 @@ def test_the_microphone_adapter_knows_how_loud_it_is_now():
 
 @pytest.mark.parametrize("on_devices", [True, False])
 def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
-        monkeypatch, tmp_path, on_devices):
-    opened, sessions = [], []
+        monkeypatch, tmp_path, capsys, on_devices):
+    opened, sessions, kills = [], [], []
+    monkeypatch.setattr(local.os, "kill", lambda pid, sig: kills.append((pid, sig)))
 
     async def run(media, *args, session=None, **kwargs):
         sessions.append(session)
@@ -389,6 +391,9 @@ def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
     if on_devices:
         media.note = local.READY
         assert sessions[0]._window.status() == local.READY
+        assert local.STOP_LINE in capsys.readouterr().out
+        sessions[0]._window.stop()  # Stop in the window is Control-C: the same clean end
+        assert kills == [(os.getpid(), signal.SIGINT)]
 
 
 def test_the_slow_first_open_of_the_microphone_says_so_before_it_starts(monkeypatch, capsys):

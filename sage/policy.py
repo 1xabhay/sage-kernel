@@ -739,9 +739,11 @@ def asked_web(turn: Turn, query: str, held: str = "") -> tuple[str, str]:
 
 
 def offering(prompt: CompiledPrompt) -> CompiledPrompt:
-    """`prompt` with its newest line telling the model to offer the search it did not run (`asked_web`)."""
+    """`prompt` with its newest line telling the model to offer the search it did not run (`asked_web`), and not
+    to end on no question: the offer is one, even after the last reply asked (an offer too, as often as not)."""
     *before, newest = prompt.context
-    return replace(prompt, context=(*before, {**newest, "content": newest["content"] + "\n\n" + OFFER_SEARCH}))
+    content = newest["content"].replace("\n\n" + REPAIRS["asked_last"], "") + "\n\n" + OFFER_SEARCH
+    return replace(prompt, context=(*before, {**newest, "content": content}))
 
 
 def _heard(line: str, input: dict | None = None) -> str:

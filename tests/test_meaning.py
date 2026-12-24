@@ -6,6 +6,7 @@ import io
 import json
 import math
 import unittest
+import urllib.error
 from contextlib import redirect_stderr
 from datetime import UTC, datetime
 
@@ -148,6 +149,11 @@ class Embedder(unittest.TestCase):
             self.assertIsNone(made(["Hi"]))
             self.assertIsNone(made(["Hi"]))
         self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+
+    def test_a_model_that_is_not_pulled_gives_none(self):
+        missing = urllib.error.HTTPError("http://localhost:11434/api/embed", 404, "model not found", {}, None)
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(embedder(missing)(["Hi"]))
 
     def test_cosine(self):
         self.assertAlmostEqual(policy._cosine([1.0, 0.0], [1.0, 1.0]), 1 / math.sqrt(2))

@@ -1,0 +1,29 @@
+# Sage.app
+
+A small Mac app around Sage's voice: a window, a menu-bar icon, no browser.
+
+- It starts the voice (`make talk` in the voice folder of `SAGE_DIR`, default `~/sage-kernel`) as its own child
+  process, so macOS asks for the microphone in Sage's name.
+- The window shows the voice's own page: what Sage heard and what it said.
+- The menu-bar icon has **Open Sage** and **Quit Sage**. Quitting the app stops the voice.
+- It is a regular app with a Dock icon (not menu-bar only), Apple silicon, macOS 13 or later.
+
+## Build
+
+Needs only the Xcode command line tools (`xcode-select --install`), which Sage already needs.
+
+```sh
+sh app/mac/build.sh            # makes app/mac/build/Sage.app
+open app/mac/build/Sage.app    # starts the voice: the microphone opens
+```
+
+`sh app/mac/build.sh <folder>` builds into another folder. The tests: `python3 -m unittest tests.test_mac_app`.
+
+## Unsigned: what that means
+
+The app is ad-hoc signed only, not signed with an Apple Developer ID and not notarised (that costs $99 a year).
+
+- Built on your Mac, or fetched with `curl`, it opens with no warning.
+- Downloaded in a browser, macOS says it "could not verify" Sage. To open it anyway: System Settings → Privacy &
+  Security → **Open Anyway**, once.
+- Each new build has a new identity, so macOS may ask for the microphone again after an update.

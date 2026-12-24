@@ -357,7 +357,7 @@ class Install(unittest.TestCase):
                     self.assertEqual([(n, of) for n, of, _ in steps], [(str(i), "4") for i in range(1, 5)], said)
                     self.assertIn("2.4 GB", steps[0][2])
                     self.assertIn("1.8 GB", steps[2][2])
-                    self.assertIn("about 6 GB", said.splitlines()[0])  # the whole wait, said before any of it
+                    self.assertLess(said.index("about 6 GB"), said.index("Step 1 of"))  # the whole wait, said before any of it
                     self.assertLess(said.index("Step 1 of"), said.index("ollama pull"))
                     self.assertLess(said.index("Step 3 of"), said.index("pocket-on"))
                     self.assertLess(said.index("Step 4 of"), said.index(last))

@@ -2,7 +2,7 @@
 
 A small Mac app around Sage's voice: a window, a menu-bar icon, no browser.
 
-- It starts the voice (`make talk` in the voice folder of `SAGE_DIR`, default `~/sage-kernel`) as its own child
+- It starts the voice (`make -C devices/reachy-mini/apps/reachy_sage_voice talk` in `SAGE_DIR`, default `~/sage-kernel`) as its own child
   process, so macOS asks for the microphone in Sage's name.
 - The window shows the voice's own page: what Sage heard and what it said.
 - The menu-bar icon has **Open Sage** and **Quit Sage**. Quitting the app stops the voice.

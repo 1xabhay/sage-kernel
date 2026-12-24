@@ -7,5 +7,6 @@ app=${1:-$here/build}/Sage.app
 rm -rf "$app" && mkdir -p "$app/Contents/MacOS"
 cp "$here/Info.plist" "$app/Contents/"
 swiftc -O -parse-as-library -target arm64-apple-macos13 -o "$app/Contents/MacOS/Sage" "$here/Sage.swift"
-codesign --force -s - "$app"
+# The hardened runtime: no injected libraries; the microphone is allowed by the entitlement.
+codesign --force --options runtime --entitlements "$here/Sage.entitlements" -s - "$app"
 echo "built: $app"

@@ -47,7 +47,7 @@ class MacAppTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as out:
             subprocess.run(["swiftc", "-D", "SELFTEST", "-parse-as-library", "-o", f"{out}/selftest",
                             str(APP / "Sage.swift"), str(APP / "SelfTest.swift")], check=True, timeout=600)
-            ran = subprocess.run([f"{out}/selftest"], capture_output=True, text=True, timeout=60)
+            ran = subprocess.run([f"{out}/selftest"], check=False, capture_output=True, text=True, timeout=60)
             self.assertEqual((ran.returncode, ran.stdout), (0, "ok\n"), ran.stdout)
 
 

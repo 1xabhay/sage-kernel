@@ -192,15 +192,24 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
             sys.exit("make install: Ollama does not answer. Start it in another terminal with: ollama serve "
                      "(or open the Ollama app), then run make install again: what is done is kept.")
     body = [["make", "-C", VOICE, "deploy", SKIP], ["make", "sage-up"]] if robot else [["uv", "sync", "--directory", VOICE]]
-    for step in (["ollama", "pull", model],
-                 *([["ollama", "pull", embed]] if embed else []),
-                 *([["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"]]
-                   if robot else []),  # the voice wakes it
-                 *(DOCKER_STEPS if docker else NATIVE_STEPS),
-                 ["make", "-C", f"{VOICE}/services", "pocket-on", SKIP],
-                 *body):
-        print(f"install: {' '.join(step)}", flush=True)
-        run(step)
+    kernel = DOCKER_STEPS if docker else NATIVE_STEPS  # its last step is the speech to text
+    # Sizes: what CI's clean Mac downloaded (install.yml, 2026-12-24).
+    parts = (("the language models (2.4 GB, the longest wait)",
+              [["ollama", "pull", model], *([["ollama", "pull", embed]] if embed else [])]),
+             ("Sage's memory (a few MB)",
+              [*([["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"]]
+                 if robot else []),  # the voice wakes it
+               *kernel[:-1]]),
+             (("hearing and speaking (1.8 GB). A line that says tests are not run is expected: they ran before "
+               "this version was published"), [kernel[-1], ["make", "-C", f"{VOICE}/services", "pocket-on", SKIP]]),
+             ("the voice (1.5 GB)" if not robot else "the robot's voice", body))
+    print(f"Sage downloads about 6 GB in {len(parts)} steps: 15 to 40 minutes on home Wi-Fi. "
+          "If it stops, run it again: what is done is kept.", flush=True)
+    for number, (name, steps) in enumerate(parts, 1):
+        print(f"\nStep {number} of {len(parts)}: {name}", flush=True)
+        for step in steps:
+            print(f"install: {' '.join(step)}", flush=True)
+            run(step)
     print("sage: installed and up. Say hello to your robot." if robot else
           f"sage: installed. To talk to it, type this, with headphones for the first try:\n  make -C {VOICE} talk")
 

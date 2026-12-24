@@ -20,6 +20,11 @@ and every protocol change is listed under **Protocol**.
   it (a secret address on 127.0.0.1, and its Origin is checked). Closing the tab does not stop Sage; the window and
   Terminal say so.
 
+### Changed
+
+- `make install` says up front that it downloads about 6 GB (15 to 40 minutes on home Wi-Fi), then names each of
+  its 4 steps with its size ("Step 1 of 4: the language models (2.4 GB, the longest wait)").
+
 ### Fixed
 
 - install.sh finds a Homebrew that was just installed and is not on PATH yet (`/opt/homebrew/bin/brew`), uses it,

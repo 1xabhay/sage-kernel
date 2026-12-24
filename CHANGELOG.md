@@ -9,6 +9,15 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-24
+
+The first install, made easier. One command, `sage`, for everything after it (`sage talk`, `sage upgrade`,
+`sage memory`). The installer says how long it will take, checks the disk first, finds a Homebrew that was just
+installed, and warms the model so the first reply is quick. The talk window says when it is ready, shows the
+microphone fix when macOS refused it, and has a Stop button. Memory and honesty did not change.
+
+**Coming from 0.5.3:** paste the install line again; the memory is kept. After that, `sage upgrade` does it.
+
 ### Added
 
 - `sage`, one command: `sage talk`, `sage memory`, `sage status`, `sage start` / `stop`, `sage upgrade` (the latest
@@ -498,7 +507,8 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/1xabhay/sage-kernel/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/1xabhay/sage-kernel/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/1xabhay/sage-kernel/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/1xabhay/sage-kernel/compare/v0.5.0...v0.5.1

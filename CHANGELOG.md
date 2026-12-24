@@ -9,6 +9,10 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Added
+
+- The Claude Code hook (`devices/claude-code/say.py`) plays on Windows with the stdlib `winsound`; the Mac keeps `afplay`.
+
 ## [0.5.3] - 2026-12-24
 
 Sage finds what you told it by meaning, not only by the same words. Asked about older and changed facts, two models were

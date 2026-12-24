@@ -26,8 +26,10 @@ from where it was.
 Put on headphones for the first try. Then paste this in Terminal:
 
 ```sh
-make -C ~/sage-kernel/devices/reachy-mini/apps/reachy_sage_voice talk
+sage talk
 ```
+
+(If the installer said `sagek`, another program on your Mac is called `sage`: type `sagek` in place of `sage` here.)
 
 Your Mac asks once if Terminal may use the microphone. Say yes.
 
@@ -53,10 +55,10 @@ Sage comes back by itself when you log in. Wait a minute, then use the talk line
 To give your Mac its memory back when you are not using Sage, turn it off. What Sage remembers is kept.
 
 ```sh
-make -C ~/sage-kernel sage-down
+sage stop
 ```
 
-To turn it on again, use the same line with `sage-up` at the end.
+To turn it on again: `sage start`.
 
 (Did you install Sage before 2026-12-20? Then it runs in Docker and stays there: after a restart, run `colima start`.)
 
@@ -68,7 +70,7 @@ To turn it on again, use the same line with `sage-up` at the end.
 | It says its model is not answering | `brew services start ollama`, wait a minute, and talk to it again. |
 | It hears the wrong microphone | System Settings, Sound, Input: choose the one you want. Then stop Sage and start it again. |
 | It answers itself | Use headphones. |
-| It says a service does not answer | `make -C ~/sage-kernel sage-up`, then start it again. |
+| It says a service does not answer | `sage start`, then start it again. |
 | It is very slow | Close big apps. The first answer is the slowest. |
 | It uses something you corrected | Say "Forget about ..." and tell it again: it keeps the old line beside the new one. |
 | Anything else | [Tell us here](https://github.com/1xabhay/sage-kernel/issues/104), with the last lines you see. Remove anything private first. |
@@ -77,7 +79,7 @@ To turn it on again, use the same line with `sage-up` at the end.
 
 What you say is turned into text, answered and spoken on your Mac. There is no account, and nothing is sent to us.
 Web search is off unless you turn it on. Sage keeps what it remembers in a file on your Mac, so anyone who can use
-your Mac could read it. It keeps what you tell it in your own words. To see it: `make -C ~/sage-kernel memory`. It is always listening while it runs, so tell the people around you.
+your Mac could read it. It keeps what you tell it in your own words. To see it: `sage memory`. It is always listening while it runs, so tell the people around you.
 
 Sage is a computer program. It can mishear you, and it can be wrong. Do not use it for medical or other
 urgent help.
@@ -85,7 +87,7 @@ urgent help.
 ## Remove it
 
 ```sh
-make -C ~/sage-kernel uninstall
+sage uninstall
 ```
 
 This stops Sage and keeps its memory. At the end it prints how to delete the memory too.

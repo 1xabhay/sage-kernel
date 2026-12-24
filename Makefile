@@ -289,7 +289,7 @@ eval: test-image
 # Source-tree checks on the host (sealed containers, ignore files, hooks, no machine names, the core's
 # imports); they need the checkout, so they skip inside the image.
 source:
-	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_uninstall tests.test_bootstrap tests.test_native tests.test_incidents tests.test_mac_app $(if $(wildcard tests/test_docs.py),tests.test_docs)
+	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_uninstall tests.test_bootstrap tests.test_native tests.test_incidents tests.test_cli tests.test_mac_app $(if $(wildcard tests/test_docs.py),tests.test_docs)
 	$(MAKE) conformance-device
 
 # A body against this kernel: the text body, or SAGE_DEVICE_CMD="<command>" for another (conformance/test_device.py).

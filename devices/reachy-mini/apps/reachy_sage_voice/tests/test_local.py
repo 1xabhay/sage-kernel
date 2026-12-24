@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 import subprocess
 import sys
 import wave
@@ -329,6 +330,20 @@ def test_ten_seconds_of_exact_zeros_print_the_line_once_and_go_on(capsys):
     assert printed([ZEROS] * 60 * SECOND, capsys) == [local.NO_SOUND_LINE]
 
 
+def test_a_silent_microphone_shows_the_same_fix_in_the_window_until_sound_comes(capsys):
+    media = local.DeviceMedia(Microphone([ZEROS] * 10 * SECOND + [ZEROS + 0.1]))
+    window = local.Window(lambda: media.level, note=lambda: media.note)
+    try:
+        for _ in range(10 * SECOND):
+            media.get_audio_sample()
+        assert window.status() == local.NO_SOUND_LINE
+        assert "System Settings, Privacy & Security, Microphone" in window.status()
+        media.get_audio_sample()  # the person turned it on
+        assert window.status() == local.READY
+    finally:
+        window.close()
+
+
 def test_a_quiet_but_live_microphone_is_never_called_silent(capsys):
     # The least a 16-bit microphone can say: one sample one step from zero, every 5 s.
     faint = ZEROS.copy()
@@ -360,8 +375,9 @@ def test_the_microphone_adapter_knows_how_loud_it_is_now():
 
 @pytest.mark.parametrize("on_devices", [True, False])
 def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
-        monkeypatch, tmp_path, on_devices):
-    opened, sessions = [], []
+        monkeypatch, tmp_path, capsys, on_devices):
+    opened, sessions, kills = [], [], []
+    monkeypatch.setattr(local.os, "kill", lambda pid, sig: kills.append((pid, sig)))
 
     async def run(media, *args, session=None, **kwargs):
         sessions.append(session)
@@ -375,6 +391,9 @@ def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
     if on_devices:
         media.note = local.READY
         assert sessions[0]._window.status() == local.READY
+        assert local.STOP_LINE in capsys.readouterr().out
+        sessions[0]._window.stop()  # Stop in the window is Control-C: the same clean end
+        assert kills == [(os.getpid(), signal.SIGINT)]
 
 
 def test_the_slow_first_open_of_the_microphone_says_so_before_it_starts(monkeypatch, capsys):

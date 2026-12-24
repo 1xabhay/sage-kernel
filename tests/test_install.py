@@ -7,6 +7,7 @@ or a robot: every command goes to a fake runner that records it and answers from
 import contextlib
 import io
 import json
+import re
 import stat
 import subprocess
 import sys
@@ -28,7 +29,7 @@ ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "ollama pull al
          "services pocket-on", "reachy_sage_voice deploy", "make sage-up")
 NO_ROBOT = ("compose version", "colima info", "ollama pull qwen3:4b-instruct", "ollama pull all-minilm", "start sage-kernel-kernel-1", "make image",
             "make backup", "make up-tag", "services deploy SHA=HEAD", "services pocket-on", "uv sync --directory")
-TALK = "make -C devices/reachy-mini/apps/reachy_sage_voice talk"
+TALK = "sage talk"  # bin/sage, linked by make/install.py link()
 URLS = {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:8776", "SAGE_VOICE_STT_URL": "http://127.0.0.1:8781",
         "SAGE_VOICE_TTS_URL": "http://127.0.0.1:8782"}
 
@@ -344,6 +345,22 @@ class Install(unittest.TestCase):
         self.assertIn("brew install", why)
         self.assertIn("https://github.com/1xabhay/sage-kernel/issues/new?template=install.yml", where)
         self.assertTrue((ROOT / ".github" / "ISSUE_TEMPLATE" / "install.yml").exists())
+
+    def test_each_part_starts_with_a_plain_step_header_that_counts_and_says_how_big_it_is(self):
+        for robot, last in (("", "uv sync"), ("reachy-mini.local", "make sage-up")):
+            for tools in (TOOLS, TOOLS - {"docker"}):  # in Docker, and native
+                with self.subTest(robot=robot, docker="docker" in tools):
+                    (self.root / ".env").unlink(missing_ok=True)  # each case is another Mac
+                    self.settings.unlink(missing_ok=True)
+                    said = self.install(Mac(tools=tools), robot=robot)
+                    steps = re.findall(r"(?m)^Step (\d) of (\d): (.+)$", said)
+                    self.assertEqual([(n, of) for n, of, _ in steps], [(str(i), "4") for i in range(1, 5)], said)
+                    self.assertIn("2.4 GB", steps[0][2])
+                    self.assertIn("1.8 GB", steps[2][2])
+                    self.assertLess(said.index("about 6 GB"), said.index("Step 1 of"))  # the whole wait, said before any of it
+                    self.assertLess(said.index("Step 1 of"), said.index("ollama pull"))
+                    self.assertLess(said.index("Step 3 of"), said.index("pocket-on"))
+                    self.assertLess(said.index("Step 4 of"), said.index(last))
 
     def test_an_install_runs_no_test_suite_on_this_mac_ci_ran_them_at_the_commit(self):
         for robot, deploys in (("reachy-mini.local", 3), ("", 2)):

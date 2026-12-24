@@ -11,10 +11,25 @@ and every protocol change is listed under **Protocol**.
 
 ### Added
 
+- `sage`, one command: `sage talk`, `sage memory`, `sage status`, `sage start` / `stop`, `sage upgrade` (the latest
+  release's installer; the memory is kept), `sage version`, `sage uninstall`. Each forwards to the make target that
+  does it (bin/sage). `make install` links it into Homebrew's bin; if another program's `sage` is there or on PATH
+  (SageMath), it is kept and this one is `sagek`. `make uninstall` removes only its own link.
+- The Claude Code hook (`devices/claude-code/say.py`) plays on Windows with the stdlib `winsound`; the Mac keeps `afplay`.
 - Sage.app (`app/mac`): a small native window and menu-bar icon for the voice, no browser. One Swift file, built
   and ad-hoc signed with the Xcode command line tools (`sh app/mac/build.sh`); not notarised.
 - Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
   "Thinking" while a reply is on its way, so the first, slow reply is not silence.
+- Talking on the Mac: when the microphone gives only silence (macOS refused it), the window shows the same fix as
+  Terminal: System Settings, Privacy & Security, Microphone, turn on Terminal. It goes away when sound comes.
+- Talking on the Mac: a Stop button in the window ends talking as Control-C does. Only the window's own page can press
+  it (a secret address on 127.0.0.1, and its Origin is checked). Closing the tab does not stop Sage; the window and
+  Terminal say so.
+
+### Changed
+
+- `make install` says up front that it downloads about 6 GB (15 to 40 minutes on home Wi-Fi), then names each of
+  its 4 steps with its size ("Step 1 of 4: the language models (2.4 GB, the longest wait)").
 
 ### Fixed
 

@@ -40,13 +40,18 @@ ol{list-style:none;padding:2rem 0;flex:1;overflow-y:auto}
 li{margin-bottom:1.4rem;overflow-wrap:anywhere}
 li.sage{color:var(--red)}
 small{display:block;font-size:.875rem;color:var(--dim)}
-footer{display:flex;align-items:center;gap:1rem;padding:1.2rem 0 1.6rem;font-size:1rem;
+footer{display:flex;align-items:center;gap:1rem;padding:1.2rem 0 .4rem;font-size:1rem;
 color:var(--dim)}
+button{margin-left:auto;font:inherit;color:var(--red);background:none;border:1px solid;
+border-radius:.5rem;padding:.2rem 1rem;cursor:pointer}
+p{font-size:.875rem;color:var(--dim);padding-bottom:1.2rem}
 #v{display:flex;align-items:center;gap:4px;height:2.2rem}
 #v i{width:4px;height:4px;border-radius:2px;background:var(--red)}
 </style>
 <ol id="l" aria-live="polite"></ol>
-<footer><div id="v" aria-hidden="true"></div><span id="s" role="status">Listening</span></footer>
+<footer><div id="v" aria-hidden="true"></div><span id="s" role="status">Listening</span>
+<button id="x" type="button">Stop</button></footer>
+<p>Close this tab and Sage keeps listening; press Stop to end.</p>
 <script>
 const [list,bars,state]=['l','v','s'].map(id=>document.getElementById(id));
 let shown='',levels=Array(24).fill(0);
@@ -62,10 +67,12 @@ async function look(){
     const now=await(await fetch('lines')).json(),text=JSON.stringify(now.lines);
     if(text!==shown){shown=text;draw(now.lines)}
     levels=[...levels.slice(1),now.level];state.textContent=now.status}
-  catch{levels.fill(0);state.textContent='Sage has stopped'}
+  catch{levels.fill(0);state.textContent='Sage has stopped. Terminal says why.'}
   [...bars.children].forEach((b,n)=>b.style.height=4+Math.min(1,levels[n]*8)*30+'px');
   setTimeout(look,100)}
 look();
+// same-origin: the page's no-referrer policy would otherwise send "Origin: null", which is refused.
+document.getElementById('x').onclick=()=>fetch('stop',{method:'POST',referrerPolicy:'same-origin'});
 </script></html>"""
 
 
@@ -74,12 +81,14 @@ class Window:
 
     def __init__(self, level: Callable[[], float] = lambda: 0.0,
                  clock: Callable[[], float] = time.time,
-                 note: Callable[[], str] = lambda: READY) -> None:
+                 note: Callable[[], str] = lambda: READY,
+                 stop: Callable[[], None] = lambda: None) -> None:
         """Serve at once, on a free port; ``level`` says how loud the microphone is, 0 to 1.
 
-        ``note`` is the microphone's word: "" before it is read, ``READY`` once it is.
+        ``note`` is the microphone's word: "" before it is read, ``READY`` once it is, or what is
+        wrong with it, shown as it is. ``stop`` is called when Stop is pressed on the page.
         """
-        self.level, self._clock, self.note = level, clock, note
+        self.level, self._clock, self.note, self.stop = level, clock, note, stop
         self.lines: deque[dict] = deque(maxlen=KEPT)
         path = f"/{secrets.token_urlsafe(16)}/"
         window = self
@@ -94,6 +103,20 @@ class Window:
                                        "lines": list(window.lines)})
                 else:
                     status, kind, body = 404, "text/plain", "not here"
+                self.answer(status, kind, body)
+
+            def do_POST(self) -> None:
+                # Only this page stops Sage: the address is secret, and a page on another site
+                # (or one rebinding a name to 127.0.0.1) sends its own Origin, never this one.
+                if self.path != path + "stop":
+                    self.answer(404, "text/plain", "not here")
+                elif self.headers.get("Origin") != window.url[:-len(path)]:
+                    self.answer(403, "text/plain", "not from this page")
+                else:
+                    self.answer(204, "text/plain", "")
+                    window.stop()
+
+            def answer(self, status: int, kind: str, body: str) -> None:
                 data = body.encode()
                 self.send_response(status)
                 for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))),

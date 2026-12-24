@@ -19,6 +19,7 @@ import contextlib
 import logging
 import math
 import os
+import signal
 import sys
 import time
 import wave
@@ -48,6 +49,8 @@ MANIFEST = {
 IN_RATE, OUT_RATE = 16000, 24000
 #: Printed before the microphone opens: the first time takes a minute, with nothing on screen.
 STARTING_LINE = "Starting the microphone and speaker. The first time takes about a minute."
+#: Printed once the window is open: Control-C is not known to everyone.
+STOP_LINE = "To stop: press Control-C here, or Stop in the window."
 #: Printed when this Mac's microphone gives nothing: no audio at all, or ``ZEROS_S`` of exact zeros.
 NO_SOUND_LINE = ("I hear nothing from the microphone. Open System Settings, Privacy & Security, "
                  "Microphone, and turn on Terminal (or the app you typed this in). "
@@ -139,7 +142,9 @@ class DeviceMedia:
         self._audio = audio
         self._zeros = 0  # samples of exactly zero in a row
         self.level = 0.0  # how loud the last samples were, 0 to 1 (window.py)
-        self.note = ""  # READY once the microphone is read: what the window says (window.py)
+        # What the window says (window.py): READY once the microphone is read, NO_SOUND_LINE while
+        # it gives nothing but zeros.
+        self.note = ""
 
     def __getattr__(self, name: str):
         """Hand every other call to the SDK's audio."""
@@ -157,6 +162,9 @@ class DeviceMedia:
             self._zeros = 0 if samples.any() else before + len(samples)
             if before < ZEROS_S * IN_RATE <= self._zeros:
                 print(NO_SOUND_LINE, flush=True)
+                self.note = NO_SOUND_LINE  # the window shows it too: the person is looking there
+            elif not self._zeros:
+                self.note = READY
         return samples
 
     def push_audio_sample(self, data: npt.NDArray[np.float32]) -> None:
@@ -183,8 +191,11 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     manifest = {**MANIFEST, "tools": tools,
                 "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]}
     if isinstance(media, DeviceMedia):  # someone is there to look; files have no one
-        window = Window(lambda: media.level, note=lambda: media.note)
+        # Stop in the window is Control-C, from the window's thread: the same clean end.
+        window = Window(lambda: media.level, note=lambda: media.note,
+                        stop=lambda: os.kill(os.getpid(), signal.SIGINT))
         webbrowser.open(window.url)
+        print(STOP_LINE, flush=True)
         session: Session = Shown(client, manifest, window)
     else:
         session = Session(client, manifest)

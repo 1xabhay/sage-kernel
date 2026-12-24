@@ -68,9 +68,8 @@ class DocsTests(unittest.TestCase):
         # Without Docker sage-up works with no robot too (tests/test_native.py); a Sage in Docker with no robot still
         # needs colima start, and the guide says so.
         guide = (ROOT / "docs" / "START.md").read_text()
-        for piece in ("make -C ~/sage-kernel/devices/reachy-mini/apps/reachy_sage_voice talk", "colima start",
-                      "make -C ~/sage-kernel sage-down", "make -C ~/sage-kernel sage-up",
-                      "make -C ~/sage-kernel uninstall", "/issues/104"):
+        # The guide gives bin/sage's words (sage talk, stop, start, uninstall), not the make lines they forward to.
+        for piece in ("sage talk", "colima start", "sage stop", "sage start", "sage uninstall", "/issues/104"):
             with self.subTest(piece):
                 self.assertIn(piece, guide)
 

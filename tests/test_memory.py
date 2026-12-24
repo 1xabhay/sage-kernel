@@ -522,18 +522,50 @@ class WhatStaysTrue(unittest.TestCase):
                      "It was a long day at work and I'm tired.", "The kettle is slow today.", "I'm meeting my friends for climbing tomorrow."):
             self.assertNotIn(text, policy.recall(self.facts((4, text), (1, "I watched the rain.")), self.NOON))
 
-    def test_what_stays_true_never_takes_the_room_of_what_was_said_lately(self):
+    def test_what_stays_true_takes_at_most_its_shelf_of_the_room_of_what_was_said_lately(self):
+        """Until 2026-12-23 what was said lately took all the room: after five days of small talk the block held none of
+        what stays true (plans/long-horizon-memory.md §1). Now that has a shelf of its own, STANDING_CHARS, and no more."""
         lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]
-        old = (30, "I like oolong tea.")
-        self.assertEqual(policy.recall(self.facts(*lately), self.NOON), policy.recall(self.facts(old, *lately), self.NOON).replace(
-            '\n- They said 4 weeks ago: "I like oolong tea."', ""))
-        self.assertLessEqual(len(policy.recall(self.facts(old, *lately), self.NOON)), policy.RECALL_CHARS)
+        liked = [(30 + n, f"I like {thing}.") for n, thing in enumerate(("oolong tea", "jazz", "long walks", "cold water", "rye bread"))]
+        block = policy.recall(self.facts(*liked, *lately), self.NOON)
+        shelf = [line for line in block.splitlines() if any(text in line for _, text in liked)]
+        self.assertTrue(shelf)
+        self.assertLessEqual(sum(len(line) + 1 for line in shelf), policy.STANDING_CHARS)
+        self.assertIn("shelf number", block)
+        self.assertLessEqual(len(block), policy.RECALL_CHARS)
+
+    def test_a_line_that_stays_true_is_keyed_by_what_it_is_about(self):
+        for text, key in (("I'm vegetarian, no meat at all.", "diet"), ("I don't drink alcohol at all.", "diet"),
+                          ("I'm allergic to peanuts.", "allergy:peanuts"), ("I live in Fishtown with my cat.", "home"),
+                          ("I moved to Leeds for the new job.", "home"), ("I work nights driving the bus.", "work"),
+                          ("I work at the city library.", "work"), ("My birthday is in May.", "birthday"),
+                          ("I love jazz on the radio.", "like:jazz"), ("My sister Odile works nights at the hospital.", "person:sister"),
+                          ("My mom moved to Lisbon.", "person:mom"), ("Odile came over and we watched a film.", None),
+                          ("I have to work tomorrow.", None), ("The oven at work broke.", None)):
+            self.assertEqual(policy._slot(text), key, text)
+
+    def test_weeks_of_small_talk_that_shares_their_words_never_push_out_what_stays_true(self):
+        told = ("I'm vegetarian, no meat at all.", "My sister Odile works nights at the hospital.", "I'm allergic to peanuts.")
+        chat = ("Odile came over and we watched a film.", "I made a peanut-free curry with lentils.", "The hospital called about my checkup.",
+                "The cat knocked a glass off the table.", "We walked around in the rain.")
+        block = policy.recall(self.facts(*((56, text) for text in told), *((days, chat[days % 5]) for days in range(53, 0, -1)
+                                                                          for _ in range(3))), self.NOON)
+        for text in told:
+            self.assertIn(text, block)
+        self.assertLessEqual(len(block), policy.RECALL_CHARS)
+
+    def test_a_newer_line_on_the_same_topic_takes_its_place_and_one_that_only_shares_a_word_does_not(self):
+        block = policy.recall(self.facts((50, "I live in Fishtown."), (30, "I moved to Leeds."), (20, "My sister Odile works nights."),
+                                         (10, "Odile came over, we walked around Leeds."), (1, "I watched the rain.")), self.NOON)
+        for text in ("I moved to Leeds.", "My sister Odile works nights."):
+            self.assertIn(text, block)
+        self.assertNotIn("Fishtown", block)
 
     def test_food_asks_for_what_someone_does_not_eat_however_much_else_is_kept(self):
         lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]
         for text in ("My aunt is vegan.", "Our guest is allergic to walnuts.", "He's vegetarian."):
             facts = self.facts((20, text), *lately)
-            self.assertNotIn(text, policy.recall(facts, self.NOON))
+            self.assertIn(text, policy.recall(facts, self.NOON))  # on its shelf since 2026-12-23, and still rides when asked
             for asked in ("Shall I cook a lamb stew?", "What could we have for dinner?", "Is fish a good idea?"):
                 self.assertIn(text, self.line(facts, asked))
             self.assertNotIn(text, self.line(facts, "Is the shelf straight?"))

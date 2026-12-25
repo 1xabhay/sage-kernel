@@ -728,12 +728,12 @@ OFFER_SEARCH, AGREES = _PROMPT["offer_search"], set(_WORDS["agrees"])
 def asked_web(turn: Turn, query: str, held: str = "") -> tuple[str, str]:
     """(the query to search now, the query to hold and offer) for the newest line `turn`, whose own query is `query`
     (`needs_search`); `held`: offered on this body's line before. A search runs only when Sage is sure it was asked:
-    the line was said to Sage, in the owner's voice or heard `sure`; a yes to the offer, said to Sage, runs the held
-    query. Otherwise nothing leaves: an overheard line (a TV's, 2026-12-24) once sent the person's words to the web.
+    the line was said to Sage, in the owner's voice or typed. Heard clearly is not said by the owner: a 0.99 line from
+    a TV or a guest is offered (§38). A yes to the offer, said to Sage, runs the held query. Otherwise nothing leaves: an overheard line (a TV's, 2026-12-24) once sent the person's words to the web.
     ponytail: anything but a yes drops the held query, an overheard line between offer and yes too."""
     if held and turn.addressed and _normal(turn.text) and set(_normal(turn.text).split()) <= AGREES:
         return held, ""
-    if not query or turn.addressed and (turn.speaker == "owner" or sure(turn.input)):
+    if not query or turn.addressed and (turn.speaker == "owner" or (turn.input or {}).get("medium") == "text"):
         return query, ""
     return "", query
 

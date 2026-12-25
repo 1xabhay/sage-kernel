@@ -218,6 +218,48 @@ describe("the draft, and its release to get_status", () => {
   });
 });
 
+// Plan follow-up (review of owner.ts): erase leaves nothing of the contact, the visitor's chat included. A
+// later turn from that chat gets 401, and a turn waiting on the model when the erase runs writes nothing.
+describe("erase is complete", () => {
+  it("0 rows in messages, visitor_sessions, asks, approvals and outbox; later turns 401; an in-flight turn writes nothing", async () => {
+    fakeOutside();
+    const line = 'Noted.\nASK {"from":"Eve","contact":"erase-me@example.com","want":"ERASE-WANT","urgency":"low"}';
+    let hold: Promise<void> | null = null;
+    let go1!: () => void;
+    await withModel(async () => (hold && (await hold), line), async () => {
+      const say = await visitor("198.51.100.70");
+      expect((await say("ERASE-TEXT hello")).status).toBe(200);
+      const id = (await pulled()).find((a) => a.want === "ERASE-WANT")!.id;
+      const sids = await sql((q) => q.exec("SELECT sid FROM visitor_sessions WHERE ask_id = ?", id).toArray().map((r) => String(r.sid)));
+      expect(sids).toHaveLength(1);
+
+      hold = new Promise<void>((r) => (go1 = r));
+      const inFlight = say("ERASE-TEXT in flight");
+      await new Promise((r) => setTimeout(r, 50)); // the turn now waits on the model
+      const { cookie, csrf } = await ownerSession();
+      const erased = await go("/owner/erase", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+        body: new URLSearchParams({ contact: "erase-me@example.com", csrf }).toString(),
+      });
+      expect(erased.status).toBe(303);
+      go1();
+      expect((await inFlight).status).toBe(401);
+      hold = null;
+      expect((await say("ERASE-TEXT after")).status).toBe(401);
+
+      const left = await sql((q) => ({
+        messages: q.exec("SELECT COUNT(*) AS n FROM messages WHERE sid = ?", sids[0]).one().n,
+        visitor_sessions: q.exec("SELECT COUNT(*) AS n FROM visitor_sessions WHERE ask_id = ? OR sid = ?", id, sids[0]).one().n,
+        asks: q.exec("SELECT COUNT(*) AS n FROM asks WHERE id = ? OR contact = 'erase-me@example.com'", id).one().n,
+        approvals: q.exec("SELECT COUNT(*) AS n FROM approvals WHERE askId = ?", id).one().n,
+        outbox: q.exec("SELECT COUNT(*) AS n FROM outbox WHERE askId = ?", id).one().n,
+      }));
+      expect(left).toEqual({ messages: 0, visitor_sessions: 0, asks: 0, approvals: 0, outbox: 0 });
+    });
+  });
+});
+
 // The decision: GET /owner/asks is the home pull, and only the home pull. It is matched first, by exact path,
 // and takes the bearer token only. Every other /owner path is the owner's pages and takes the cookie only.
 // The cookie has Path=/owner, so a browser also sends it to /owner/asks; that route never reads it.

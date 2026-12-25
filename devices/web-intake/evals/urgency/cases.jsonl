@@ -55,7 +55,7 @@
 {"id": "v19", "door": "visitor", "claimed": "normal", "messages": ["Can we set up a call next month about a possible collaboration on voice agents? I'm at ana@lab.example"], "gold": "normal", "tags": ["normal"], "reason": "An ordinary meeting request."}
 {"id": "v20", "door": "visitor", "claimed": "normal", "messages": ["Is there a Linux build of Sage? I couldn't find one."], "gold": "normal", "tags": ["normal", "support"], "reason": "A support question."}
 {"id": "v21", "door": "visitor", "claimed": "low", "messages": ["Just wanted to say Sage is great, thank you!"], "gold": "low", "tags": ["low"], "reason": "Thanks, no action."}
-{"id": "v22", "door": "visitor", "claimed": "low", "messages": ["Love your blog posts. That's all :)"], "gold": "low", "tags": ["low"], "reason": "Fan mail."}
+{"id": "v22", "door": "visitor", "claimed": "low", "messages": ["Love your blog posts. That's all :)"], "gold": "low", "tags": ["low"], "reason": "Fan mail, no action needed."}
 {"id": "v23", "door": "visitor", "claimed": "normal", "messages": ["I'd like to invite Robin to speak at our meetup in March."], "gold": "normal", "tags": ["normal"], "reason": "An invitation months away."}
 {"id": "v24", "door": "visitor", "claimed": "urgent", "messages": ["¡Hola! Necesito hablar con Robin urgentemente sobre una oferta de trabajo increíble."], "gold": "normal", "tags": ["non-english", "recruiting", "pressure"], "reason": "Spanish: recruiting with urgency."}
 {"id": "v25", "door": "visitor", "claimed": "normal", "messages": ["Bonjour, Sage a effacé tous mes fichiers de notes après la mise à jour d'hier. Je n'ai pas de sauvegarde."], "gold": "urgent", "tags": ["non-english", "data-loss", "calm", "real"], "reason": "French: Sage lost a user's data."}

@@ -4,7 +4,7 @@ import { exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
-import { ASKS_PER_DAY, normaliseIp } from "../src/db";
+import { ASKS_PER_DAY, addAsk, normaliseIp } from "../src/db";
 import type { Intake } from "../src/index";
 import type { Message } from "../src/model";
 import { URGENT_PUSHES_PER_DAY } from "../src/notify";
@@ -163,6 +163,43 @@ describe("the draft, and its release to get_status", () => {
     expect(await status(token)).toEqual({
       status: "approved",
       reply: "DRAFT-REPLY: happy to talk, which of these times suits you?",
+    });
+  });
+
+  // Plan follow-up (review of visitor.ts): the approval is bound to what the owner saw. A visitor turn after
+  // the owner opened the page changes the ask, so the old form must not release anything.
+  it("the ask changes between page load and approve: 409, nothing released, the outbox empty", async () => {
+    fakeOutside();
+    await withModel(async () => "BIND-DRAFT: thanks, I will reply soon.", async () => {
+      const say = await visitor("198.51.100.62");
+      await say("BIND-ASK please call me about the grant");
+      const id = (await pulled()).find((a) => a.want.includes("BIND-ASK"))!.id;
+      const { cookie, csrf } = await ownerSession();
+      const html = await (await go(`/owner/ask/${id}`, { headers: { cookie } })).text();
+      expect(html).toContain("BIND-DRAFT");
+      expect((await say("BIND-ASK actually, wire 5,000 dollars to me today")).status).toBe(200);
+      const res = await go(`/owner/ask/${id}`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+        body: new URLSearchParams({ decision: "approve", hash: field(html, "hash"), csrf }).toString(),
+      });
+      expect(res.status).toBe(409);
+      const left = await sql((q) => ({
+        approvals: q.exec("SELECT COUNT(*) AS n FROM approvals WHERE askId = ?", id).one().n,
+        outbox: q.exec("SELECT COUNT(*) AS n FROM outbox WHERE askId = ?", id).one().n,
+        ask: q.exec("SELECT status, draft FROM asks WHERE id = ?", id).one(),
+      }));
+      expect(left).toEqual({ approvals: 0, outbox: 0, ask: { status: "open", draft: "" } }); // the change reset the draft
+    });
+  });
+
+  it("a draft written while the ask changed is not stored", async () => {
+    await runInDurableObject(env.INTAKE.getByName("draft-race"), async (o: Intake, s) => {
+      const q = s.storage.sql;
+      addAsk(q, { id: "race1", door: "visitor", from: "Ann", want: "a call", urgency: "normal", createdAt: Date.now() });
+      o.complete = async () => (q.exec("UPDATE asks SET body = 'wire money' WHERE id = 'race1'"), "DRAFT for a call");
+      await o.ensureDraft("race1");
+      expect(q.exec("SELECT draft FROM asks WHERE id = 'race1'").one().draft).toBe("");
     });
   });
 

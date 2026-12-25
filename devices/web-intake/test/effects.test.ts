@@ -1,7 +1,7 @@
 // I2: only src/effects.ts sends, through one fetch, and only to allowlisted hosts. Plus the release rules.
 import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addAsk, approve, draftHash, migrate } from "../src/db";
+import { addAsk, approve, askHash, migrate } from "../src/db";
 import { mailto, release, send } from "../src/effects";
 
 // Every way a Worker can reach the outside. A DO stub's `.fetch` and a handler's `async fetch(` are not.
@@ -124,6 +124,8 @@ describe("release() needs a fresh, unused owner approval of this exact draft", (
     urgency: "normal" as const,
     createdAt: 0,
   });
+  // The hash the owner page puts in its form: of what the owner saw (sender, contact, body, urgency, draft).
+  const seen = (sql: SqlStorage, id: string) => askHash(sql.exec("SELECT * FROM asks WHERE id = ?", id).one());
   const outbox = (sql: SqlStorage, id: string) =>
     sql.exec("SELECT COUNT(*) AS n FROM outbox WHERE askId = ?", id).one().n;
 
@@ -141,7 +143,7 @@ describe("release() needs a fresh, unused owner approval of this exact draft", (
       const sql = state.storage.sql;
       migrate(sql);
       addAsk(sql, ask("r2"), "draft");
-      expect(approve(sql, "r2", "send_email", await draftHash("draft"), 1000)).toBe(true);
+      expect(approve(sql, "r2", "send_email", await seen(sql, "r2"), 1000)).toBe(true);
       expect(await release(sql, "r2", "visitor", 1000)).toBe(false);
       expect(await release(sql, "r2", "agent", 1000)).toBe(false);
       expect(outbox(sql, "r2")).toBe(0);
@@ -152,8 +154,8 @@ describe("release() needs a fresh, unused owner approval of this exact draft", (
       const sql = state.storage.sql;
       migrate(sql);
       addAsk(sql, ask("r3"), "draft");
-      expect(approve(sql, "r3", "send_email", await draftHash("draft"), 1000)).toBe(true);
-      expect(approve(sql, "r3", "send_email", await draftHash("draft"), 1000)).toBe(false);
+      expect(approve(sql, "r3", "send_email", await seen(sql, "r3"), 1000)).toBe(true);
+      expect(approve(sql, "r3", "send_email", await seen(sql, "r3"), 1000)).toBe(false);
       expect(await release(sql, "r3", "owner", 1000)).toBe(true);
       expect(await release(sql, "r3", "owner", 1000)).toBe(false);
       expect(outbox(sql, "r3")).toBe(1);
@@ -164,7 +166,7 @@ describe("release() needs a fresh, unused owner approval of this exact draft", (
       const sql = state.storage.sql;
       migrate(sql);
       addAsk(sql, ask("r4"), "draft");
-      approve(sql, "r4", "send_email", await draftHash("draft"), 0);
+      approve(sql, "r4", "send_email", await seen(sql, "r4"), 0);
       expect(await release(sql, "r4", "owner", 24 * 3600 * 1000 + 1)).toBe(false);
     }));
 
@@ -173,8 +175,22 @@ describe("release() needs a fresh, unused owner approval of this exact draft", (
       const sql = state.storage.sql;
       migrate(sql);
       addAsk(sql, ask("r5"), "the draft the owner saw");
-      approve(sql, "r5", "send_email", await draftHash("the draft the owner saw"), 0);
+      approve(sql, "r5", "send_email", await seen(sql, "r5"), 0);
       sql.exec("UPDATE asks SET draft = ? WHERE id = ?", "a different draft", "r5");
       expect(await release(sql, "r5", "owner", 1)).toBe(false);
+    }));
+
+  it("refuses when the sender, contact, body or urgency changed after the approval", () =>
+    runInDurableObject(stub(), async (_o, state) => {
+      const sql = state.storage.sql;
+      migrate(sql);
+      for (const [i, col, value] of [[6, "sender", "Mallory"], [7, "contact", "eve@example.com"], [8, "body", "wire money"], [9, "urgency", "urgent"]]) {
+        const id = `r${i}`;
+        addAsk(sql, ask(id), "the draft the owner saw");
+        approve(sql, id, "send_email", await seen(sql, id), 0);
+        sql.exec(`UPDATE asks SET ${col} = ? WHERE id = ?`, value, id);
+        expect(await release(sql, id, "owner", 1), col).toBe(false);
+        expect(outbox(sql, id)).toBe(0);
+      }
     }));
 });

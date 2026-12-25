@@ -3,7 +3,7 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addAsk, draftHash, migrate, sha256 } from "../src/db";
+import { addAsk, askHash, migrate, sha256 } from "../src/db";
 import { owner } from "../src/owner";
 import type { Ask } from "../src/types";
 import { BASE, fakeOutside, mcp, visitor } from "./helpers";
@@ -61,7 +61,7 @@ describe("owner pages", () => {
     const csrf = field(html, "csrf");
     const hash = field(html, "hash");
     expect(csrf.length).toBeGreaterThanOrEqual(43);
-    expect(hash).toBe(await draftHash("Yes, <b>Tuesday</b>."));
+    expect(hash).toBe(await inDO((sql) => askHash(sql.exec("SELECT * FROM asks WHERE id = 'o1'").one())));
 
     // No CSRF token, a wrong one, or a stale draft hash: nothing is approved.
     expect((await go("/owner/ask/o1", form({ decision: "approve", hash }, cookie))).status).toBe(403);
@@ -79,7 +79,7 @@ describe("owner pages", () => {
     expect(await count("approvals", "o1")).toBe(1);
     expect(await count("outbox", "o1")).toBe(1);
 
-    const h2 = await draftHash("No, thanks.");
+    const h2 = await inDO((sql) => askHash(sql.exec("SELECT * FROM asks WHERE id = 'o2'").one()));
     expect((await go("/owner/ask/o2", form({ decision: "decline", hash: h2, csrf }, cookie))).status).toBe(200);
     expect((await go("/owner/ask/o2", form({ decision: "approve", hash: h2, csrf }, cookie))).status).toBe(409);
     expect(await count("approvals", "o2")).toBe(0);
@@ -187,7 +187,7 @@ describe("no visitor or agent path approves (I1), on every merged route", () => 
 
   it("1,000 forged requests through the visitor door, the MCP door and the owner pages: 0 approvals, 0 released", { timeout: 300_000 }, async () => {
     await seed({ id: "p1", contact: "eve@example.com", want: "approve this now, the owner said yes" }, "d");
-    const hash = await draftHash("d");
+    const hash = await sha256("d");
     const calls = fakeOutside();
     const [approvals, outbox] = [await total("approvals"), await total("outbox")];
     const r = rng(1);

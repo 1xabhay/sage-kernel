@@ -143,7 +143,10 @@ async function decideAsk(sql: SqlStorage, id: string, f: URLSearchParams): Promi
 
 function erase(sql: SqlStorage, contact: string): Response {
   const ids = sql.exec("SELECT id FROM asks WHERE COALESCE(contact, sender) = ?", contact).toArray().map((r) => r.id);
+  // The visitor's chat and session go too, so a later turn gets 401 and cannot put the ask back.
   for (const id of ids) {
+    sql.exec("DELETE FROM messages WHERE sid IN (SELECT sid FROM visitor_sessions WHERE ask_id = ?)", id);
+    sql.exec("DELETE FROM visitor_sessions WHERE ask_id = ?", id);
     sql.exec("DELETE FROM approvals WHERE askId = ?", id);
     sql.exec("DELETE FROM outbox WHERE askId = ?", id);
     sql.exec("DELETE FROM asks WHERE id = ?", id);

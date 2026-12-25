@@ -18,6 +18,7 @@ export type Limits = typeof LIMITS;
 
 export const FULL_REPLY = "Sage is full today. Leave your email and the owner will get back to you.";
 export const FALLBACK_REPLY = "Thank you. I have saved your message for the owner.";
+const ENDED: Turn = { status: 401, reply: "This chat has ended. Please reload the page." };
 const HISTORY = 10; // messages of this session the model sees
 
 const SYSTEM_LINE =
@@ -119,7 +120,7 @@ export async function chatTurn(sql: SqlStorage, t: { sid: string; text: string; 
 async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: number }, deps: Deps): Promise<Turn> {
   const limits = deps.limits ?? LIMITS;
   const s = sql.exec("SELECT ask_id, turns, line FROM visitor_sessions WHERE sid = ?", t.sid).toArray()[0];
-  if (!s) return { status: 401, reply: "This chat has ended. Please reload the page." };
+  if (!s) return ENDED;
   if (Number(s.turns) >= limits.sessionTurns) return { status: 429, reply: FULL_REPLY };
   // The line's share first, so a capped line never uses up the site's day. The ask ceiling counts only the
   // turn that would store a new ask.
@@ -150,6 +151,9 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
   } catch {
     // The model failed (budget, network): the fixed reply, and the ask is still saved.
   }
+  // The owner may have erased this chat while the model ran: then write nothing.
+  if (!sql.exec("SELECT 1 FROM visitor_sessions WHERE sid = ?", t.sid).toArray().length)
+    return ENDED;
   sql.exec("INSERT INTO messages VALUES (?, 'assistant', ?, ?)", t.sid, reply, t.now);
 
   const said = sql

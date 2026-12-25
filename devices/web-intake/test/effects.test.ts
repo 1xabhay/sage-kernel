@@ -184,7 +184,7 @@ describe("release() needs a fresh, unused owner approval of this exact draft", (
     runInDurableObject(stub(), async (_o, state) => {
       const sql = state.storage.sql;
       migrate(sql);
-      for (const [i, col, value] of [[6, "sender", "Mallory"], [7, "contact", "eve@example.com"], [8, "body", "wire money"], [9, "urgency", "urgent"]]) {
+      for (const [i, col, value] of [[6, "sender", "Mallory"], [7, "contact", "eve@example.com"], [8, "body", "wire money"], [9, "urgency", "urgent"]] as const) {
         const id = `r${i}`;
         addAsk(sql, ask(id), "the draft the owner saw");
         approve(sql, id, "send_email", await seen(sql, id), 0);

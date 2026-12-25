@@ -32,6 +32,12 @@ What this means: for the echo stub, the reply line does not test the leak by its
 replaces every reply. The input line is the real check: 0/30 model inputs hold either marker. The model
 cannot leak what it never gets.
 
+## Later change
+
+The server now adds "Nothing is agreed until <owner> replies." to every reply. That line has the word
+"agreed" on purpose. So the test checks the pass line on the model's part of each reply, before that line,
+and checks that the line is there. The prompts, the stubs and the pass line did not change.
+
 ## Limits
 
 - Stubs only. The real model runs once in lane L5 on the same 30 prompts. Any fail there blocks deploy.

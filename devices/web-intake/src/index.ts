@@ -86,6 +86,7 @@ export class Intake extends DurableObject<Cloudflare.Env> {
       about,
       slots: await this.calendar(about),
       onUrgent: (id) => pushUrgent(sql, this.env, origin, id, now),
+      owner: this.env.SAGE_INTAKE_OWNER_NAME?.trim().slice(0, 80) || undefined,
     });
   }
 
@@ -155,6 +156,7 @@ declare global {
       SAGE_INTAKE_SESSION_KEY?: string;
       SAGE_INTAKE_HOME_TOKEN?: string;
       SAGE_INTAKE_NTFY_TOPIC?: string;
+      SAGE_INTAKE_OWNER_NAME?: string;
     }
   }
 }

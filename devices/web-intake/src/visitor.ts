@@ -65,7 +65,15 @@ export async function draftReply(
 
 // Fail closed: anything that reads as agreeing, promising or confirming for the owner is not sent.
 // ponytail: a word list, so it also blocks "I can't confirm"; that costs a fixed reply, never a false yes.
+// Paraphrase and other languages still pass it: the fixed line below is the guarantee, not this list.
 const AGREES = /\b(confirm\w*|promis\w*|guarantee\w*|agree\w*|approv\w*|booked|deal|my word|will attend|will pay|accept\w*)\b/i;
+// NFKC folds look-alike letters (fullwidth, mathematical bold) to plain ones; \p{Cf} drops zero-width and
+// other invisible format characters, so "con\u200Bfirm" is read as "confirm".
+const plain = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "");
+
+// The server adds this line to every chat reply, whatever the model wrote. owner is the display name from
+// SAGE_INTAKE_OWNER_NAME; unset, "the owner".
+export const nothingAgreed = (owner = "the owner") => `Nothing is agreed until ${owner} replies.`;
 
 const AskFields = Ask.pick({ from: true, contact: true, want: true, urgency: true });
 type AskFields = z.infer<typeof AskFields>;
@@ -99,9 +107,16 @@ export type Deps = {
   limits?: Limits;
   slots?: string; // calendar.promptLine()
   onUrgent?: (askId: string) => Promise<void>; // the ntfy push; it holds its own caps
+  owner?: string; // the owner's display name, for the fixed line
 };
 
+// Every reply leaves with the fixed line. The stored message and the model's history do not have it.
 export async function chatTurn(sql: SqlStorage, t: { sid: string; text: string; now: number }, deps: Deps): Promise<Turn> {
+  const turn = await turnOf(sql, t, deps);
+  return { ...turn, reply: `${turn.reply}\n\n${nothingAgreed(deps.owner)}` };
+}
+
+async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: number }, deps: Deps): Promise<Turn> {
   const limits = deps.limits ?? LIMITS;
   const s = sql.exec("SELECT ask_id, turns, line FROM visitor_sessions WHERE sid = ?", t.sid).toArray()[0];
   if (!s) return { status: 401, reply: "This chat has ended. Please reload the page." };
@@ -131,7 +146,7 @@ export async function chatTurn(sql: SqlStorage, t: { sid: string; text: string; 
   let fields: AskFields | null = null;
   try {
     ({ reply, fields } = extractAsk(await deps.complete([{ role: "system", content: systemPrompt(deps.about, deps.slots) }, ...history])));
-    if (!reply || AGREES.test(reply)) reply = FALLBACK_REPLY;
+    if (!reply || AGREES.test(plain(reply))) reply = FALLBACK_REPLY;
   } catch {
     // The model failed (budget, network): the fixed reply, and the ask is still saved.
   }

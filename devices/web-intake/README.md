@@ -123,4 +123,7 @@ them the visitor routes answer 503.
 
 The model gets a fixed system line, the part of `src/about.ts` above `## Private`, at most 3 free times, and
 the last 10 messages of this one chat. It never gets other contacts' text. A reply that agrees, promises or confirms for you is
-replaced with a fixed reply. The injection eval is in [evals/i6-injection-stub](evals/i6-injection-stub/RESULT.md).
+replaced with a fixed reply. The check reads the text after NFKC and with invisible characters taken out. It
+is a word list, so a paraphrase can pass it. The guarantee is a fixed line that the server adds to every
+reply: "Nothing is agreed until <your name> replies." Set your name with
+`wrangler secret put SAGE_INTAKE_OWNER_NAME`. Without it, the line says "the owner". The injection eval is in [evals/i6-injection-stub](evals/i6-injection-stub/RESULT.md).

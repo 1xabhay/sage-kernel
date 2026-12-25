@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { migrate } from "../src/db";
+import { addAsk, migrate } from "../src/db";
 import { URGENT_PUSHES_PER_DAY, pushUrgent } from "../src/notify";
 import { owner } from "../src/owner";
 import { BASE, PHONE } from "./helpers";
@@ -118,26 +118,29 @@ const form = (fields: Record<string, string>, cookie?: string): RequestInit => (
 
 describe("turning on phone alerts", () => {
   it("the list loads the alerts script, with script-src 'self' only there, and keeps default-src 'none'", () =>
-    signedIn(async (call, _sql, { cookie }) => {
+    signedIn(async (call, sql, { cookie }) => {
       const list = await call("/owner", { headers: { cookie } });
       const html = await list.text();
       const csp = list.headers.get("content-security-policy") ?? "";
       expect(csp).toContain("default-src 'none'");
-      for (const d of ["script-src 'self'", "worker-src 'self'", "connect-src 'self'", "manifest-src 'self'"]) expect(csp).toContain(d);
+      for (const d of ["script-src 'self'", "worker-src 'self'", "manifest-src 'self'"]) expect(csp).toContain(d);
+      expect(csp).not.toContain("connect-src"); // the script posts a normal form, it makes no network call
       expect(html).toContain('<script src="/owner/app.js" defer></script>');
       expect(html).toContain(`data-key="${PUBLIC}"`);
       expect(html).toContain("Turn on phone alerts");
       expect(html).toContain("Send a test alert");
       expect(html).toContain('rel="manifest" href="/owner/manifest.webmanifest"');
-      const sql0 = (await call("/owner/ask/none", { headers: { cookie } })).headers.get("content-security-policy") ?? "";
-      expect(sql0).not.toContain("script-src");
+      addAsk(sql, { id: "s1", door: "visitor", from: "Ann", want: "a call", urgency: "normal", createdAt: 0 });
+      const ask = await call("/owner/ask/s1", { headers: { cookie } });
+      expect(ask.status).toBe(200);
+      expect(ask.headers.get("content-security-policy")).not.toContain("script-src");
     }));
 
   it("subscribe needs a session and the CSRF token, and takes only a push service's https endpoint", () =>
     signedIn(async (call, sql, { cookie, csrf }) => {
-      const sub = (endpoint: string, c = csrf, ck: string | undefined = cookie) =>
+      const sub = (endpoint: string, c = csrf, ck = cookie) =>
         call("/owner/push/subscribe", form({ csrf: c, endpoint }, ck));
-      expect((await sub(PHONE, csrf, undefined)).status).toBe(401);
+      expect((await sub(PHONE, csrf, "")).status).toBe(401); // no cookie
       expect((await sub(PHONE, "wrong")).status).toBe(403);
       for (const bad of ["https://evil.example/push", "https://web.push.apple.com.evil.example/x", "http://web.push.apple.com/x",
         "https://u@web.push.apple.com/x", "not a url", `https://web.push.apple.com/${"x".repeat(2100)}`])
@@ -145,8 +148,8 @@ describe("turning on phone alerts", () => {
       expect(subs(sql)).toEqual([]);
       const good = ["https://fcm.googleapis.com/fcm/send/abc", "https://updates.push.services.mozilla.com/wpush/v2/abc",
         "https://wns2-bn3p.notify.windows.com/w/?token=abc", PHONE];
-      for (const e of good) expect((await sub(e)).status, e).toBe(204);
-      expect((await sub(PHONE)).status).toBe(204); // the same phone again: still one row
+      for (const e of good) expect((await sub(e)).status, e).toBe(200);
+      expect((await sub(PHONE)).status).toBe(200); // the same phone again: still one row
       expect(subs(sql)).toEqual([...good].sort());
     }));
 

@@ -2,7 +2,7 @@ import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 // A fresh VAPID key for each run, so no private key sits in git (the same JWK `make vapid` prints).
-const vapid = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+const vapid = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
 const VAPID_JWK = JSON.stringify(await crypto.subtle.exportKey("jwk", vapid.privateKey));
 
 // Integration check only: the union of the lanes' test bindings (all placeholders).

@@ -1,9 +1,13 @@
 // The owner's pages (plan C2, C5, C6, C13): a one-time setup link sets the cookie; then the list of asks by
 // contact, one ask with approve and decline, per-contact erase, and log out everywhere. Every POST needs the
 // session's CSRF token. A session ends after 30 days, when the owner secret changes, or on logout-all.
+// A signed-in device can make a one-time code to sign in another (an iPhone Home Screen app has its own
+// cookies), and turn on phone alerts (Web Push, notify.ts).
 // ponytail: a cookie, not a passkey; Cloudflare Access or a passkey replaces this on day 2.
-import { approve, askHash, sha256 } from "./db";
-import { mailto, release } from "./effects";
+import { approve, askHash, sha256, take } from "./db";
+import { mailto, pushHost, release } from "./effects";
+import { PHONES, pushAll, vapidPublic } from "./notify";
+import { phoneAsset } from "./phone";
 
 const COOKIE = "owner";
 const MAX_AGE_S = 30 * 86_400; // the cookie's Max-Age, and the server's own limit from createdAt
@@ -21,20 +25,26 @@ const STYLE =
   ".urgent{background:#ff3b30;color:#fff}.box{background:#fff;border-radius:12px;padding:.8rem 1rem;white-space:pre-wrap}" +
   "button{font:inherit;border:0;border-radius:12px;padding:.8rem;width:100%;margin:.3rem 0;background:#e8e8ed}" +
   ".go{background:#0071e3;color:#fff;font-weight:600}.quiet{background:none;color:#d70015;font-size:.85rem}" +
-  ".back{text-decoration:none;color:#0071e3}footer{margin-top:2rem}";
-const STYLE_HASH = "sha256-7JUzjiA5gaqafk7knQxIkhgaRL8VjlrB8BoAhJc8cz0=";
+  ".back{text-decoration:none;color:#0071e3}footer{margin-top:2rem}" +
+  "input{font:inherit;width:100%;box-sizing:border-box;padding:.8rem;border:1px solid #d2d2d7;border-radius:12px}" +
+  ".code{font:600 1.6rem ui-monospace,monospace;letter-spacing:.1em;text-align:center}";
+const STYLE_HASH = "sha256-J4ajW4MUPvugHvqOKfUF1oUWPBaul8DJ2omK1ci1ujU=";
+const CSP = `default-src 'none'; style-src '${STYLE_HASH}'; form-action 'self'; frame-ancestors 'none'`;
+// Only the list runs a script, its own (the phone alerts button), and links the Home Screen app's manifest.
+const APP_CSP = `${CSP}; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self'`;
+const APP_HEAD = '<link rel="manifest" href="/owner/manifest.webmanifest"><link rel="apple-touch-icon" href="/owner/icon.png">';
 
-export function page(title: string, body: string, status = 200, headers: HeadersInit = {}): Response {
+export function page(title: string, body: string, status = 200, headers: HeadersInit = {}, head = ""): Response {
   return new Response(
     `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
-      `<meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style>${STYLE}</style>` +
+      `<meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style>${STYLE}</style>${head}` +
       `<h1>${esc(title)}</h1>${body}`,
     {
       status,
       headers: {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
-        "content-security-policy": `default-src 'none'; style-src '${STYLE_HASH}'; form-action 'self'; frame-ancestors 'none'`,
+        "content-security-policy": CSP,
         ...headers,
       },
     },
@@ -77,7 +87,11 @@ async function setup(sql: SqlStorage, given: string, secret: string | undefined)
   if (!secret || secret.length < 32) return no(503); // fails closed with no or a short secret
   if (!(await same(given, secret))) return no(403);
   const used = sql.exec("INSERT OR IGNORE INTO setup_used (secretHash) VALUES (?)", await sha256(secret));
-  if (used.rowsWritten === 0) return no(403); // one time only; rotate the secret for a new device
+  if (used.rowsWritten === 0) return no(403); // one time only; a signed-in device signs in the next (code)
+  return signIn(sql, secret);
+}
+
+async function signIn(sql: SqlStorage, secret: string): Promise<Response> {
   const t = token();
   sql.exec(
     "INSERT INTO owner_sessions (tokenHash, csrf, createdAt, secretHash) VALUES (?, ?, ?, ?)",
@@ -91,6 +105,72 @@ async function setup(sql: SqlStorage, given: string, secret: string | undefined)
       "cache-control": "no-store",
     },
   });
+}
+
+// Sign in another device: a code of 10 characters (about 49 bits), for one use in 10 minutes, made under the
+// current secret; only its hash is kept. Guesses share a cap of 20 a day.
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const CODE_MS = 10 * 60_000;
+const DEVICE_TRIES_PER_DAY = 20;
+const normCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+async function newCode(sql: SqlStorage, secret: string): Promise<Response> {
+  const c = [...crypto.getRandomValues(new Uint32Array(10))].map((n) => CODE_CHARS[n % CODE_CHARS.length]).join("");
+  const now = Date.now();
+  sql.exec("DELETE FROM device_links WHERE expiresAt < ?", now);
+  sql.exec("INSERT INTO device_links VALUES (?, ?, ?)", await sha256(c), now + CODE_MS, await sha256(secret));
+  return page(
+    "Sign in another device",
+    `<p class="code">${c.slice(0, 5)}-${c.slice(5)}</p>` +
+      "<p>On the other device, open Sage (on iPhone, from the Home Screen) and type this code. It works once, " +
+      'for 10 minutes.</p><a class="back" href="/owner">‹ All asks</a>',
+  );
+}
+
+async function useCode(sql: SqlStorage, code: string, secret: string | undefined): Promise<Response> {
+  if (!secret || secret.length < 32) return no(503);
+  const now = Date.now();
+  if (!take(sql, "device-try", now, DEVICE_TRIES_PER_DAY)) return no(429);
+  const used = sql.exec(
+    "DELETE FROM device_links WHERE codeHash = ? AND expiresAt >= ? AND secretHash = ?",
+    await sha256(normCode(code)), now, await sha256(secret),
+  );
+  return used.rowsWritten === 1 ? signIn(sql, secret) : no(403);
+}
+
+const signInPage = () =>
+  page(
+    "Sign in",
+    "<p>On a device where you are signed in, tap Sign in another device. Type the code here.</p>" +
+      '<form method="post" action="/owner/device"><input name="code" autocomplete="one-time-code" ' +
+      'autocapitalize="characters" required><button class="go">Sign in</button></form>',
+    401,
+  );
+
+// The owner's phones: only an https endpoint on a known push service, at most PHONES (the newest).
+function subscribe(sql: SqlStorage, endpoint: string): Response {
+  let u: URL;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return no(400);
+  }
+  if (endpoint.length > 2048 || u.protocol !== "https:" || u.username || u.password || !pushHost(u.hostname)) return no(400);
+  sql.exec("INSERT OR REPLACE INTO push_subs (endpoint, createdAt) VALUES (?, ?)", endpoint, Date.now());
+  sql.exec("DELETE FROM push_subs WHERE endpoint NOT IN (SELECT endpoint FROM push_subs ORDER BY createdAt DESC LIMIT ?)", PHONES);
+  return page("Phone alerts are on", '<p>This device gets a push for each urgent ask.</p><a class="back" href="/owner">‹ All asks</a>');
+}
+
+function alerts(csrf: string, key: string | null): string {
+  const button = key
+    ? `<form method="post" action="/owner/push/subscribe" id="alerts" data-key="${esc(key)}">${csrfField(csrf)}` +
+      '<input type="hidden" name="endpoint"><button type="button" class="go">Turn on phone alerts</button></form>' +
+      '<p class="note" id="alerts-note">On iPhone: Share, Add to Home Screen, then open Sage from the Home Screen.</p>' +
+      '<script src="/owner/app.js" defer></script>'
+    : '<p class="note">Phone alerts are off: set SAGE_INTAKE_VAPID_PRIVATE.</p>';
+  return `<h2>Phone alerts</h2>${button}` +
+    `<form method="post" action="/owner/push/test">${csrfField(csrf)}<button>Send a test alert</button></form>` +
+    `<form method="post" action="/owner/device/new">${csrfField(csrf)}<button>Sign in another device</button></form>`;
 }
 
 const VIA: Record<string, string> = { agent: "via an agent", visitor: "via the website chat" };
@@ -112,7 +192,7 @@ function card(a: Record<string, SqlStorageValue>): string {
     `<p class="meta">${via(a.channel)} · ${ago(a.created_at)}</p></a>`;
 }
 
-function list(sql: SqlStorage, csrf: string): Response {
+function list(sql: SqlStorage, csrf: string, key: string | null): Response {
   const rows = sql
     .exec("SELECT id, channel, sender, body, urgency, status, created_at FROM asks " +
       "ORDER BY urgency = 'urgent' DESC, created_at DESC")
@@ -122,9 +202,10 @@ function list(sql: SqlStorage, csrf: string): Response {
   let html = '<p class="note">Unverified: names and addresses are what each sender says.</p><h2>Needs you</h2>' +
     (open.length ? open.map(card).join("") : '<p class="note">Nothing needs you right now.</p>');
   if (done.length) html += `<h2>Done</h2>${done.map(card).join("")}`;
+  html += alerts(csrf, key);
   html += `<footer><form method="post" action="/owner/logout-all">${csrfField(csrf)}` +
     '<button class="quiet">Log out on every device</button></form></footer>';
-  return page("Asks", html);
+  return page("Asks", html, 200, { "content-security-policy": APP_CSP }, APP_HEAD);
 }
 
 async function askPage(sql: SqlStorage, id: string, csrf: string, ensureDraft: Drafter): Promise<Response> {
@@ -191,16 +272,25 @@ function erase(sql: SqlStorage, contact: string): Response {
 // page calls it, so no visitor or agent can spend the model on drafts.
 export type Drafter = (askId: string) => Promise<void>;
 
-export async function owner(req: Request, sql: SqlStorage, secret: string | undefined, ensureDraft: Drafter): Promise<Response> {
-  const path = new URL(req.url).pathname;
+// env: the VAPID key for phone alerts (absent in tests that do not need them).
+export async function owner(
+  req: Request, sql: SqlStorage, secret: string | undefined, ensureDraft: Drafter,
+  env: { SAGE_INTAKE_VAPID_PRIVATE?: string; SAGE_INTAKE_ICS_URL?: string } = {},
+): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname;
   const setupMatch = path.match(/^\/owner\/setup\/([^/]+)$/);
   if (setupMatch) return req.method === "GET" ? setup(sql, decodeURIComponent(setupMatch[1]), secret) : no(405);
+  const asset = phoneAsset(path);
+  if (asset) return req.method === "GET" ? asset : no(405);
+  if (path === "/owner/device" && req.method === "POST")
+    return useCode(sql, new URLSearchParams(await req.text()).get("code") ?? "", secret);
 
   const s = await session(sql, req, secret);
-  if (!s) return no(401);
+  if (!s) return path === "/owner" && req.method === "GET" ? signInPage() : no(401);
   const askMatch = path.match(/^\/owner\/ask\/([A-Za-z0-9_-]{1,64})$/);
   if (req.method === "GET") {
-    if (path === "/owner") return list(sql, s.csrf);
+    if (path === "/owner") return list(sql, s.csrf, vapidPublic(env));
     if (askMatch) return askPage(sql, askMatch[1], s.csrf, ensureDraft);
     return no(404);
   }
@@ -209,8 +299,15 @@ export async function owner(req: Request, sql: SqlStorage, secret: string | unde
   if (!(await same(f.get("csrf") ?? "", s.csrf))) return no(403);
   if (askMatch) return decideAsk(sql, askMatch[1], f);
   if (path === "/owner/erase") return erase(sql, f.get("contact") ?? "");
+  if (path === "/owner/push/subscribe") return subscribe(sql, f.get("endpoint") ?? "");
+  if (path === "/owner/push/test") {
+    const n = take(sql, "push:test", Date.now(), 20) ? await pushAll(sql, env, url.origin) : 0;
+    return page("Test alert", `<p>Sent to ${n} of your devices.</p><a class="back" href="/owner">‹ All asks</a>`);
+  }
+  if (path === "/owner/device/new" && secret) return newCode(sql, secret);
   if (path === "/owner/logout-all") {
     sql.exec("DELETE FROM owner_sessions");
+    sql.exec("DELETE FROM device_links");
     return new Response(null, {
       status: 303,
       headers: {

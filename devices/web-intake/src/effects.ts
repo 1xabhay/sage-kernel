@@ -33,9 +33,9 @@ export async function send(
 }
 
 // A link for the owner to click; it sends nothing. Null when the claimed address could add a header or a
-// second recipient.
+// second recipient. No '%' in the address: a mail client decodes %XX there (%2C a comma, %0D%0A a header).
 export function mailto(to: string, subject: string, body: string): string | null {
-  if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(to)) return null;
+  if (!/^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(to)) return null;
   return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 

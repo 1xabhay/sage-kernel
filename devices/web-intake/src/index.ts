@@ -174,6 +174,7 @@ declare global {
       SAGE_INTAKE_SESSION_KEY?: string;
       SAGE_INTAKE_HOME_TOKEN?: string;
       SAGE_INTAKE_NTFY_TOPIC?: string;
+      SAGE_INTAKE_NTFY_TOKEN?: string;
       SAGE_INTAKE_OWNER_NAME?: string;
       SAGE_INTAKE_ABOUT?: string;
     }

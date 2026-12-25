@@ -16,7 +16,12 @@ export async function pushUrgent(sql: SqlStorage, env: Cloudflare.Env, origin: s
   try {
     const res = await send(env, "https://ntfy.sh/", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      // ntfy.sh limits anonymous senders by IP, and Workers share theirs (live: 429). A token sends as the
+      // owner's account (per-account limits).
+      headers: {
+        "content-type": "application/json",
+        ...(env.SAGE_INTAKE_NTFY_TOKEN ? { authorization: `Bearer ${env.SAGE_INTAKE_NTFY_TOKEN}` } : {}),
+      },
       body: JSON.stringify({
         topic,
         message: `Urgent ask #${id}`,

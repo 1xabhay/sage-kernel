@@ -117,7 +117,7 @@ describe("hostile feeds", () => {
     throw new Error("busy() did not throw");
   };
 
-  it("a sub-daily RRULE is refused", () => {
+  it("a SECONDLY RRULE runs out of steps and is refused", () => {
     const e = fails(event("DTSTART:20270104T100000Z\r\nDTEND:20270104T100001Z\r\nRRULE:FREQ=SECONDLY"));
     expect(e.message).toBe("invalid calendar");
   });

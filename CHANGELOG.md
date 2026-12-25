@@ -11,6 +11,9 @@ and every protocol change is listed under **Protocol**.
 
 ### Changed
 
+- A web card no longer outlives its conversation or rides on one shared word: notes go when a conversation ends
+  after a quiet, and a line names the topic only when it holds half the topic's words. "Why not", "go for it" and
+  "sure, why not" count as a yes to a search offer; "weather in <place>" and "did you search ..." ask the web.
 - A web search runs at once only for a line said to Sage in the owner's voice or typed. A clear line in an unknown
   voice (a TV, a guest) no longer searches on its confidence alone: Sage offers, and a yes runs it. With no voiceprint
   (the Mac), a spoken ask is offered as before.

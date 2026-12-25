@@ -76,6 +76,8 @@ describe("send() fetches only allowlisted https hosts, each with its one method 
     ["https://user@evil.example/", "POST", e],
     ["not a url", "POST", e],
     ["https://ntfy.sh/", "GET", e], // ntfy is POST only
+    ["https://api.resend.com/emails", "GET", e], // Resend is POST only
+    ["https://api.resend.com.evil.example/emails", "POST", e],
     ["https://calendar.example/secret.ics", "POST", e], // the ICS host is GET only
     ["https://calendar.example/secret.ics", "GET", {}], // no ICS URL set: its host is not allowed
     ["https://calendar.example/secret.ics", "GET", { SAGE_INTAKE_ICS_URL: "http://calendar.example/secret.ics" }],
@@ -86,11 +88,12 @@ describe("send() fetches only allowlisted https hosts, each with its one method 
       expect(spy).not.toHaveBeenCalled();
     });
 
-  it("sends a POST to ntfy once, and a GET to the ICS host from env once", async () => {
+  it("sends a POST to ntfy once, a GET to the ICS host from env once, and a POST to Resend once", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
     await send(e, "https://ntfy.sh/", { method: "POST", body: "Urgent ask #a1" });
     await send(e, ics, { method: "GET" });
-    expect(spy).toHaveBeenCalledTimes(2);
+    await send(e, "https://api.resend.com/emails", { method: "POST", body: "{}" });
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 });
 

@@ -11,8 +11,8 @@ import time
 import types
 import unittest
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from evals.fake_model import FakeModel
 from sage import policy
 from sage.adapters import http, model
 from sage.policy import Companion, Exchange, Turn
@@ -41,35 +41,11 @@ END = [{"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": 
        {"type": "message_stop"}]
 
 
-class FakeHosted:
-    def __init__(self, events, status=200):
-        self.requests = []
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                fake.requests.append((self.path, self.headers, body))
-                self.send_response(status)
-                self.send_header("Content-Type", "text/event-stream" if status == 200 else "application/json")
-                self.end_headers()
-                self.wfile.write(sse(*events) if status == 200 else json.dumps(events).encode())
-
-            def log_message(self, *args):
-                pass
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
-
-
 class Hosted(unittest.TestCase):
     def fake(self, events, status=200):
-        fake = FakeHosted(events, status)
+        ok = status == 200
+        fake = FakeModel(lambda path, body: sse(*events) if ok else json.dumps(events).encode(), status,
+                         "text/event-stream" if ok else "application/json")
         self.addCleanup(fake.close)
         return fake
 
@@ -80,7 +56,7 @@ class Hosted(unittest.TestCase):
         answer = model.hosted(KEY, url=fake.url)(prompt, heard.append)
         self.assertEqual(answer, '{"reply": "Mount Everest."}')
         self.assertEqual(heard, ['{"reply": "Mount ', 'Everest."}'])
-        path, headers, body = fake.requests[0]
+        (path, body), headers = fake.requests[0], fake.headers[0]
         self.assertEqual((path, headers["x-api-key"], headers["anthropic-version"]), ("/v1/messages", KEY, "2026-10-21"))
         self.assertEqual((body["model"], body["stream"]), ("claude-haiku-5-5", True))
         self.assertTrue(body["system"].startswith(prompt.system))
@@ -96,7 +72,7 @@ class Hosted(unittest.TestCase):
         fake = self.fake([START, text('{"reply": "Hi"}'), *END])
         prompt = prompt_for()
         model.hosted(KEY, url=fake.url)(prompt, lambda piece: None)
-        body = fake.requests[0][2]
+        body = fake.requests[0][1]
         format = body["output_config"]["format"]
         self.assertEqual(format["type"], "json_schema")
         schema = format["schema"]

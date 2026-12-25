@@ -101,6 +101,9 @@ The MCP handler accepts only localhost and `*.workers.dev` hosts. A custom domai
   `wrangler secret put`, never in a tracked file.
 - Secrets: `SAGE_INTAKE_HOME_TOKEN` (32 characters or more) and `SAGE_INTAKE_NTFY_TOPIC`. If the home
   token is not set, the home pull always gives 401. If the topic is not set, Sage sends no push.
+  Set `SAGE_INTAKE_NTFY_TOKEN` too (an access token of a free ntfy.sh account): ntfy.sh limits anonymous
+  senders by IP, and Workers share theirs, so without it pushes can fail with 429. With an account, reserve
+  the topic so only you can read it.
 - `wrangler.jsonc` holds placeholders only. It has no route and no domain.
 - The model sits behind one function, `complete()` in `src/model.ts`. Tests use its stub.
 - The shared records, `Ask` and `Approval`, are in `src/types.ts`.

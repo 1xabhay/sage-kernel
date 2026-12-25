@@ -15,6 +15,7 @@ than adding a new one; record the date when its status changes.
 | Face finding | the robot daemon's own tracker + body-yaw follower | fixed | Lead | |
 | Vision (descriptions) | none yet; proposed: local vision model via Ollama | — | **Open** | Slice 5. Must stay on the Mac |
 | Where models run | only on the Mac; no cloud LLM, STT or TTS | — | Owner | |
+| Where the web-intake body runs | the owner's own cloud (Cloudflare Workers, Workers AI by default, per-contact notes in a Durable Object). The kernel, voice and home memory stay on the Mac with no cloud LLM; the cloud never reads home memory, and home only pulls the list of asks (one-way rule) | `devices/web-intake/` | Owner | 2026-12-24. Visitors and other agents must reach the owner when the Mac is off |
 
 ## Configuration
 

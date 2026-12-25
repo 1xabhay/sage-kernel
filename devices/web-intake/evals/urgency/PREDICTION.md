@@ -64,3 +64,13 @@ it then costs a triage call only on turns the chat model already calls urgent.
 - G: missed-urgent higher than T on both sizes (the chat model under-calls calm urgent asks), so the visitor
   door uses T.
 - p50 per triage call: 8B 0.3 to 1.5 s, 70B 0.5 to 4 s.
+
+## Amendment after run 1 (2026-12-25, before run 2)
+
+Run 1 on the 8B model: 72 of 73 triage calls failed. Workers AI returns JSON-looking output already parsed,
+as an object in `response`; `workersAi()` (and the harness) took only a string. Every triage fell back to the
+rules capped at normal, so T and G pushed nothing: a hollow run, not a result. Fixed test-first
+(`responseText` in `src/model.ts`); the same bug would have hit the Worker's own binding. The pass line and
+the predictions above are unchanged. Two notes on what run 1 did show, since it was seen:
+B on 8B pushed 24 of 51 non-urgent cases and 9 of 12 injections; R scored 0 false-urgent and 7 of 19 missed.
+R's keyword lists were written by the same author as the cases, so R's score is optimistic.

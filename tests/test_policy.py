@@ -1068,6 +1068,24 @@ class NotesTests(unittest.TestCase):
         self.assertGreaterEqual(3, policy.NOTES_LINGER)
         self.assertNotIn("[Notes on", newest(state, "When is Odile coming?"))
 
+    def test_a_card_whose_topic_shares_one_word_with_the_line_is_not_shown(self):
+        """Live (2026-12-24): the topic was a whole search line, and "yeah" or "search" in any later line kept
+        its card on for a day. The topic is held to the passages' rule: half the line's words."""
+        topic = "Yeah, kind of. Can you a web search and find me everything about that recently happened?"
+        state = idle(noted(topic=topic, passages=WEB[1])[0], policy.NOTES_LINGER)
+        for line in ("Yeah, why not?", "So did you do the search on Christmas?"):
+            with self.subTest(line=line):
+                self.assertNotIn("[Notes on", newest(state, line))
+        self.assertIn("[Notes on", newest(state, "Can you find everything that happened recently on the web?"))  # half the topic
+
+    def test_notes_are_dropped_when_a_conversation_ends_after_a_quiet(self):
+        """A card never outlives its conversation: it was shown across restarts and a day (2026-12-24)."""
+        state = policy.submit(noted()[0], "reachy", "r1", "Who produced it?", {}, seen=False, addressed=True,
+                              now=1000.0)[0]
+        state, _ = answered(state)
+        state, _ = policy.rest(state, 1000.0 + policy.SESSION_IDLE_S + 1)
+        self.assertEqual((state.topic, state.notes, state.notes_idle), ("", (), 0))
+
     def test_a_follow_up_that_shares_the_notes_words_still_gets_them(self):
         state = idle(noted(topic=WEB[0], passages=WEB[1])[0], policy.NOTES_LINGER)
         self.assertIn(WEB[1][2], newest(state, "Why do the fans want answers about the trade?"))

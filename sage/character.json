@@ -203,7 +203,8 @@
       "\\b(?:weather|forecast|news|headlines?|latest|newest|recent(?:ly)?|today|tonight|tomorrow|this (?:week|weekend|month|year)|right now|currently|scores?|who won|won the|results?|prices?|stocks?|release date|come out|coming out|open now|opening hours)\\b"
     ],
     "look_up": [
-      "(?:^|[.!?]\\s+)(?:(?:can|could|would|will) you |please )?(?:look (?:it |that )?up|search (?:for|the web)|google)\\b"
+      "(?:^|[.!?]\\s+)(?:(?:can|could|would|will) you |please )?(?:look (?:it |that )?up|search (?:for|the web)|google|weather (?:in|for|at))\\b",
+      "\\bdid you (?:do (?:a |the )?)?(?:search|look (?:it |that )?up)\\b"
     ],
     "who_is": [
       "\\b(?i:who|what) (?i:is|was|are|were)\\s+(?!I\\b)[A-Z]"
@@ -351,6 +352,12 @@
       "good morning"
     ],
     "agrees": [
+      "why not",
+      "go for it",
+      "sounds good",
+      "of course",
+      "for sure",
+      "please do",
       "yes",
       "yeah",
       "yep",

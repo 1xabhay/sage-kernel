@@ -6,14 +6,13 @@ import io
 import itertools
 import json
 import tempfile
-import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 from evals import model_bench as bench
 from evals import noise
+from evals.fake_model import FakeModel
 
 DATA, ITEMS = bench.load()
 
@@ -290,45 +289,23 @@ def ITEMS_OF(data):
         return bench.load(path)[1]
 
 
-class FakeOllama:
+class FakeOllama(FakeModel):
     """An Ollama of one model whose reply is `answer(newest message)`."""
 
     def __init__(self, answer, loaded=()):
-        self.loaded, self.unloaded, outer = list(loaded), [], self
+        self.loaded, self.unloaded = list(loaded), []
 
-        class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                self.send(json.dumps({"models": [{"name": n, "size": 100, "size_vram": 100, "digest": "d"} for n in outer.loaded],
-                                      "version": "0"}).encode())
-
-            def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                if self.path == "/api/generate":
-                    outer.unloaded += [body["model"]] if body.get("keep_alive") == 0 else []
-                    return self.send(b"{}")
-                outer.loaded = [body["model"]]
-                content = json.dumps({"reply": answer(body["messages"][-1]["content"]), "emote": {"name": "happy"}})
-                self.send(b"".join(json.dumps({"message": {"content": piece}, "done": not piece}).encode() + b"\n"
-                                   for piece in (content[:15], content[15:], "")))
-
-            def send(self, data):
-                self.send_response(200)
-                self.end_headers()
-                with contextlib.suppress(BrokenPipeError):
-                    self.wfile.write(data)
-
-            def log_message(self, *args):
-                pass
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)
-        self.thread.start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-    def close(self):
-        if self.thread.is_alive():  # a server that died must not hang the suite
-            self.server.shutdown()
-        self.server.server_close()
+        def reply(path, body):
+            if body is None:  # GET /api/ps
+                return json.dumps({"models": [{"name": n, "size": 100, "size_vram": 100, "digest": "d"} for n in self.loaded],
+                                   "version": "0"}).encode()
+            if path == "/api/generate":
+                self.unloaded += [body["model"]] if body.get("keep_alive") == 0 else []
+                return b"{}"
+            self.loaded = [body["model"]]
+            content = json.dumps({"reply": answer(body["messages"][-1]["content"]), "emote": {"name": "happy"}})
+            return [content[:15], content[15:], ""]
+        super().__init__(reply)
 
 
 class RunTests(unittest.TestCase):

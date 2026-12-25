@@ -8,6 +8,8 @@ import type { Complete } from "../src/model";
 export const BASE = "https://sage-intake.example.workers.dev";
 export const HOME_TOKEN = "test-home-token-not-a-secret-0123456789"; // the same placeholder as vitest.config.ts
 export const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+// A subscribed phone, as Safari on iPhone would give it.
+export const PHONE = "https://web.push.apple.com/QTEST-not-a-real-device";
 
 // The one Intake object every route uses.
 export const intakeStub = () => env.INTAKE.getByName("intake");
@@ -104,6 +106,12 @@ export async function ownerSession() {
   });
   return { cookie: `owner=${token}`, csrf };
 }
+
+// The owner's phone, subscribed to urgent pushes.
+export const addPhone = () =>
+  runInDurableObject(intakeStub(), (_o, s) => {
+    s.storage.sql.exec("INSERT OR IGNORE INTO push_subs (endpoint, createdAt) VALUES (?, 0)", PHONE);
+  });
 
 // Runs fn with the Intake object's model swapped for a stub, then puts the real one back.
 export async function withModel<T>(model: Complete, fn: () => Promise<T>, about?: string): Promise<T> {

@@ -71,11 +71,15 @@ describe("send() fetches only allowlisted https hosts, each with its one method 
 
   for (const [url, method, env] of [
     ["https://evil.example/x", "POST", e],
-    ["http://ntfy.sh/topic", "POST", e],
-    ["https://ntfy.sh.evil.example/", "POST", e],
+    ["http://web.push.apple.com/x", "POST", e],
+    ["https://web.push.apple.com.evil.example/", "POST", e],
+    ["https://evil.example/notify.windows.com", "POST", e],
+    ["https://fcm.googleapis.com.evil.example/", "POST", e],
+    ["https://evilpush.services.mozilla.com/", "POST", e],
     ["https://user@evil.example/", "POST", e],
     ["not a url", "POST", e],
-    ["https://ntfy.sh/", "GET", e], // ntfy is POST only
+    ["https://web.push.apple.com/x", "GET", e], // push services are POST only
+    ["https://ntfy.sh/", "POST", e], // gone: Web Push replaced it
     ["https://calendar.example/secret.ics", "POST", e], // the ICS host is GET only
     ["https://calendar.example/secret.ics", "GET", {}], // no ICS URL set: its host is not allowed
     ["https://calendar.example/secret.ics", "GET", { SAGE_INTAKE_ICS_URL: "http://calendar.example/secret.ics" }],
@@ -86,11 +90,13 @@ describe("send() fetches only allowlisted https hosts, each with its one method 
       expect(spy).not.toHaveBeenCalled();
     });
 
-  it("sends a POST to ntfy once, and a GET to the ICS host from env once", async () => {
+  it("sends a POST to each push service once, and a GET to the ICS host from env once", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
-    await send(e, "https://ntfy.sh/", { method: "POST", body: "Urgent ask #a1" });
+    const pushes = ["https://web.push.apple.com/x", "https://fcm.googleapis.com/fcm/send/x",
+      "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-bn3p.notify.windows.com/w/?token=x"];
+    for (const p of pushes) await send(e, p, { method: "POST" });
     await send(e, ics, { method: "GET" });
-    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(pushes.length + 1);
   });
 });
 
@@ -201,8 +207,8 @@ describe("release() needs a fresh, unused owner approval of this exact draft", (
 describe("only send() fetches, at run time (I2)", () => {
   it("a fetch outside send() is caught, and send()'s own is not", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
-    await globalThis[("fe" + "tch") as "fetch"]("https://ntfy.sh/", { method: "POST" });
-    await send({}, "https://ntfy.sh/", { method: "POST" });
-    expect(takeOutside()).toEqual(["https://ntfy.sh/"]);
+    await globalThis[("fe" + "tch") as "fetch"]("https://web.push.apple.com/x", { method: "POST" });
+    await send({}, "https://web.push.apple.com/x", { method: "POST" });
+    expect(takeOutside()).toEqual(["https://web.push.apple.com/x"]);
   });
 });

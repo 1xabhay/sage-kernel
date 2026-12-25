@@ -29,7 +29,14 @@ export async function send(
     throw new Error("effects: host not on the allowlist");
   // "manual": a redirect comes back as a 3xx and is never followed, so it cannot leave the allowlist.
   // ("error" needs a compatibility flag in workerd.)
-  return fetch(u, { ...init, redirect: "manual" });
+  // The flag marks this one call as send()'s: test/setup.ts fails any fetch made while it is unset.
+  const g = globalThis as { __sageIntakeSend?: boolean };
+  g.__sageIntakeSend = true;
+  try {
+    return fetch(u, { ...init, redirect: "manual" });
+  } finally {
+    g.__sageIntakeSend = false;
+  }
 }
 
 // A link for the owner to click; it sends nothing. Null when the claimed address could add a header or a

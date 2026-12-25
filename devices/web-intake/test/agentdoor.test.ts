@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BASE, PHONE, addPhone, mcp, pull, status, submit } from "./helpers";
+import { BASE, PHONE, addPhone, judgedUrgent, mcp, pull, status, submit, withModel } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -51,7 +51,7 @@ describe("urgent push (C4, C5, D1)", () => {
   it("an urgent ask sends one empty push to the owner's phone: no visitor text, no token", async () => {
     await addPhone();
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 201 }));
-    const token = (await submit({ from: "SECRET-SENDER", want: "SECRET-WANT", urgency: "urgent" }, "198.51.100.20"))
+    const token = (await withModel(judgedUrgent, () => submit({ from: "SECRET-SENDER", want: "SECRET-WANT", urgency: "urgent" }, "198.51.100.20")))
       .content[0].text;
     expect(spy).toHaveBeenCalledTimes(1);
     const req = new Request(spy.mock.calls[0][0] as RequestInfo, spy.mock.calls[0][1]);
@@ -71,7 +71,7 @@ describe("urgent push (C4, C5, D1)", () => {
     await addPhone();
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("push service down"));
-    const r = await submit({ from: "x", want: "kept although the push failed", urgency: "urgent" }, "198.51.100.22");
+    const r = await withModel(judgedUrgent, () => submit({ from: "x", want: "kept although the push failed", urgency: "urgent" }, "198.51.100.22"));
     expect(r.content[0].text).toMatch(/^[0-9a-f]{32}$/);
     vi.restoreAllMocks();
     const rows = (await (await pull()).json()) as { asks: { want: string }[] };

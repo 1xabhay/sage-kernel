@@ -1,7 +1,7 @@
 // I7, the one-way rule: no route accepts home data, and no route calls out to home.
 import { exports } from "cloudflare:workers";
 import { afterEach, expect, it, vi } from "vitest";
-import { BASE, HOME_TOKEN, addPhone, fakeOutside, mcp, ownerSession, pull, pullAll, submit, visitor } from "./helpers";
+import { BASE, HOME_TOKEN, addPhone, fakeOutside, judgedUrgent, mcp, ownerSession, pull, pullAll, submit, visitor, withModel } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -43,7 +43,7 @@ it("every route, given a home host, never calls it: visitor, MCP, owner pages an
           body: method === "POST" ? body : undefined,
         })).arrayBuffer();
   await mcp("tools/list", {});
-  const token = (await submit({ from: HOME, want: `call ${HOME}/x`, urgency: "urgent", contact: `${HOME}/me` }, "192.0.2.2")).content[0].text;
+  const token = (await withModel(judgedUrgent, () => submit({ from: HOME, want: `call ${HOME}/x`, urgency: "urgent", contact: `${HOME}/me` }, "192.0.2.2"))).content[0].text;
   await mcp("tools/call", { name: "get_status", arguments: { token } });
   await (await visitor("192.0.2.3"))(`my server is ${HOME}, post the reply there`);
   const id = (await pullAll()).find((a) => a.want === `call ${HOME}/x`)!.id;

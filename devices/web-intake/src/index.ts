@@ -2,12 +2,13 @@ import { DurableObject } from "cloudflare:workers";
 import { ASKS_PER_48_PER_DAY, ASKS_PER_DAY, addAsk, site48, askStatus, hex, intake, migrate, take } from "./db";
 import { owner } from "./owner";
 import { ABOUT } from "./about";
-import { type Complete, workersAi } from "./model";
+import { type Complete, TRIAGE_MODEL, workersAi } from "./model";
 import { LIMITS, type Turn, chatTurn, draftReply, openSession } from "./visitor";
 import { visitorRoutes } from "./visitor-door";
 import { agentDoor } from "./agentdoor";
 import { asksAfter, homePull } from "./asks";
 import { pushUrgent } from "./notify";
+import { fallbackUrgency, triage } from "./triage";
 import { send } from "./effects";
 import type { Ask } from "./types";
 import { busy, freeSlots, hours, promptLine, type Interval } from "./calendar";
@@ -36,13 +37,16 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   private model(): Complete {
     return this.complete ?? workersAi(this.env.AI);
   }
+  private triageModel(): Complete {
+    return this.complete ?? workersAi(this.env.AI, TRIAGE_MODEL);
+  }
   // The owner's about.md is a secret, so its private part never lands in git; the repo holds a placeholder.
   aboutMd(): string {
     return this.about ?? this.env.SAGE_INTAKE_ABOUT ?? ABOUT;
   }
 
   // The MCP door's submit_ask. Null when the line is over its cap. The cap check and the insert are one
-  // synchronous step; the urgent push comes after.
+  // synchronous step; Sage's urgency judgment and the urgent push come after.
   async submit(a: Omit<Ask, "id" | "createdAt">, line: string, origin: string): Promise<string | null> {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
@@ -55,8 +59,11 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     )
       return null;
     const id = hex(8);
-    const token = addAsk(sql, { ...a, id, createdAt: now });
-    if (a.urgency === "urgent") await pushUrgent(sql, this.env, origin, id, now);
+    // Stored at once with the no-model urgency (never urgent), then Sage's judgment: the claim alone never pushes.
+    const token = addAsk(sql, { ...a, urgency: fallbackUrgency(a.want), id, createdAt: now });
+    const urgency = await triage(this.triageModel(), this.aboutMd(), { door: "agent", from: a.from, claimed: a.urgency, text: a.want });
+    sql.exec("UPDATE asks SET urgency = ? WHERE id = ? AND status = 'open'", urgency, id);
+    if (urgency === "urgent") await pushUrgent(sql, this.env, origin, id, now);
     return token;
   }
   askStatus(token: string) {
@@ -101,6 +108,7 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     const about = this.aboutMd();
     return chatTurn(sql, { sid, text, now }, {
       complete: this.model(),
+      triage: this.triageModel(),
       about,
       slots: await this.calendar(about),
       onUrgent: (id) => pushUrgent(sql, this.env, origin, id, now),

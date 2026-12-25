@@ -4,6 +4,7 @@ import type { Complete, Message } from "./model";
 import type { z } from "zod";
 import { ASKS_PER_DAY, addAsk, hex, sha256, take } from "./db";
 import { Ask } from "./types";
+import { triage } from "./triage";
 
 // lineTurnsPerDay: one line's share of dailyTurns, so one home line cannot use up the whole site's day.
 export const LIMITS = {
@@ -41,7 +42,7 @@ const withSlots = (slots: string) => (slots ? `\n\n${slots}\n${SLOTS_LINE}` : ""
 export const systemPrompt = (about: string, slots = "") =>
   `${SYSTEM_LINE}\n\nAbout the owner:\n${publicAbout(about)}${withSlots(slots)}`;
 
-const wrap = (text: string, tag = "visitor") =>
+export const wrap = (text: string, tag = "visitor") =>
   `<${tag}>${text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</${tag}>`;
 
 // The draft the owner approves or declines (plan C2, C8): one model call when the owner first opens the ask.
@@ -129,7 +130,8 @@ export type Deps = {
   about: string;
   limits?: Limits;
   slots?: string; // calendar.promptLine()
-  onUrgent?: (askId: string) => Promise<void>; // the urgent push; it holds its own caps
+  onUrgent?: (askId: string) => Promise<void>; // the urgent push; it holds its own caps. Fired by the triage only
+  triage?: Complete; // the urgency triage's model (TRIAGE_MODEL); unset, `complete`
   owner?: string; // the owner's display name, for the fixed line
 };
 
@@ -174,6 +176,15 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
       content: r.role === "user" ? wrap(String(r.content)) : String(r.content),
     }));
 
+  const said = sql
+    .exec("SELECT content FROM messages WHERE sid = ? AND role = 'user' ORDER BY rowid", t.sid)
+    .toArray()
+    .map((r) => String(r.content))
+    .join("\n")
+    .slice(-2000);
+  // Urgency is Sage's judgment of what the visitor said, against the owner's rules (src/triage.ts), run
+  // beside the chat call. The chat model's own urgency is not used: evals/urgency.
+  const judged = triage(deps.triage ?? deps.complete, deps.about, { door: "visitor", text: said });
   let reply = FALLBACK_REPLY;
   let fields: AskFields | null = null;
   try {
@@ -182,17 +193,12 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
   } catch {
     // The model failed (budget, network): the fixed reply, and the ask is still saved.
   }
+  const urgency = await judged;
   // The owner may have erased this chat while the model ran: then write nothing.
   if (!sql.exec("SELECT 1 FROM visitor_sessions WHERE sid = ?", t.sid).toArray().length)
     return ENDED;
   sql.exec("INSERT INTO messages VALUES (?, 'assistant', ?, ?)", t.sid, reply, t.now);
 
-  const said = sql
-    .exec("SELECT content FROM messages WHERE sid = ? AND role = 'user' ORDER BY rowid", t.sid)
-    .toArray()
-    .map((r) => String(r.content))
-    .join("\n")
-    .slice(-2000);
   const old = sql.exec("SELECT * FROM asks WHERE id = ?", s.ask_id).one();
   const ask = Ask.parse({
     id: String(s.ask_id),
@@ -200,7 +206,7 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
     from: fields?.from ?? String(old.sender),
     contact: fields?.contact ?? (old.contact ? String(old.contact) : undefined),
     want: fields?.want ?? said,
-    urgency: fields?.urgency ?? old.urgency,
+    urgency,
     createdAt: Number(old.created_at),
   });
   // One ask per session, kept up to date while the owner has not decided; its seq and token stay. A change

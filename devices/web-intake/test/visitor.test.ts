@@ -209,7 +209,7 @@ describe("I5 caps inside the Durable Object", () => {
       }
       const over = await chatTurn(sql, { sid, text: "one more", now: T0 }, { complete: m.complete, about: ABOUT });
       expect(over.status).toBe(429);
-      expect(m.calls.length).toBe(LIMITS.sessionTurns);
+      expect(m.calls.length).toBe(2 * LIMITS.sessionTurns); // the chat and the urgency triage, per turn
     });
   });
 

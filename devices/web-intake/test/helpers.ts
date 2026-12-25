@@ -113,7 +113,11 @@ export const addPhone = () =>
     s.storage.sql.exec("INSERT OR IGNORE INTO push_subs (endpoint, createdAt) VALUES (?, 0)", PHONE);
   });
 
+// A model whose urgency judgment is always urgent (src/triage.ts): the claim alone no longer pushes.
+export const judgedUrgent: Complete = async () => '{"urgency": "urgent", "reason": "test"}';
+
 // Runs fn with the Intake object's model swapped for a stub, then puts the real one back.
+
 export async function withModel<T>(model: Complete, fn: () => Promise<T>, about?: string): Promise<T> {
   await runInDurableObject(intakeStub(), (o: Intake) => {
     o.complete = model;

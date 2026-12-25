@@ -62,6 +62,31 @@ describe("owner pages read well on a phone", () => {
       expect(html).toContain('href="/owner/ask/u1"');
     }));
 
+  it("spam sits in a collapsed Probably spam section at the bottom, never in Needs you, and still opens", () =>
+    signedIn(async (get, sql) => {
+      seed(sql, { id: "n1", want: "REAL-ASK" });
+      seed(sql, { id: "s1", from: "Seo Co", want: "SPAM-ASK", urgency: "urgent" });
+      seed(sql, { id: "d1", want: "DONE-ASK" });
+      sql.exec("UPDATE asks SET spam = 1 WHERE id = 's1'");
+      sql.exec("UPDATE asks SET status = 'declined' WHERE id = 'd1'");
+      const html = await cspAllowsItsStyle(await get("/owner"));
+      const at = (s: string) => html.indexOf(s);
+      expect(html).toMatch(/<details[^>]*><summary>Probably spam \(1\)<\/summary>/); // closed by default
+      expect(at("REAL-ASK")).toBeLessThan(at("Probably spam"));
+      expect(at("DONE-ASK")).toBeLessThan(at("Probably spam"));
+      expect(at("Probably spam")).toBeLessThan(at("SPAM-ASK"));
+      expect(at("SPAM-ASK")).toBeLessThan(at("Phone alerts"));
+      expect(html).toContain('href="/owner/ask/s1"');
+      expect(await (await get("/owner/ask/s1")).text()).toContain("SPAM-ASK");
+    }));
+
+  it("with only spam open, Needs you says nothing needs the owner", () =>
+    signedIn(async (get, sql) => {
+      seed(sql, { id: "s1", want: "SPAM-ASK" });
+      sql.exec("UPDATE asks SET spam = 1");
+      expect(await (await get("/owner")).text()).toContain("Nothing needs you");
+    }));
+
   it("an empty inbox says so", () =>
     signedIn(async (get) => {
       expect(await cspAllowsItsStyle(await get("/owner"))).toContain("Nothing needs you");

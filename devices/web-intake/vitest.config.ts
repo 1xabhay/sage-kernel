@@ -1,7 +1,25 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
-// The tests run inside workerd (Miniflare), with the bindings of wrangler.jsonc.
+// Integration check only: the union of the lanes' test bindings (all placeholders).
 export default defineConfig({
-  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
+  plugins: [
+    cloudflareTest({
+      wrangler: { configPath: "./wrangler.jsonc" },
+      remoteBindings: false,
+      miniflare: {
+        bindings: {
+          SAGE_INTAKE_OWNER_SECRET: "test-only-not-a-secret-".padEnd(43, "0"),
+          SAGE_INTAKE_ICS_URL: "https://calendar.example/secret.ics",
+          SAGE_INTAKE_TURNSTILE_SECRET: "1x0000000000000000000000000000000AA",
+          SAGE_INTAKE_SESSION_KEY: "test-only-session-key-not-a-secret-000000",
+          SAGE_INTAKE_HOME_TOKEN: "test-home-token-not-a-secret-0123456789",
+          SAGE_INTAKE_NTFY_TOPIC: "test-topic-not-a-secret",
+          SAGE_INTAKE_OWNER_NAME: "Test Owner",
+          SAGE_INTAKE_ABOUT: "# About\n\nTest about, from the secret.\n\n## Private\n\nTest private note.\n",
+        },
+      },
+    }),
+  ],
+  test: { setupFiles: ["./test/setup.ts"] },
 });

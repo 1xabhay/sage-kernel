@@ -395,6 +395,12 @@ describe("the chat turn", () => {
     });
   });
 
+  it("the owner's about.md comes from the SAGE_INTAKE_ABOUT secret, not from the repo", async () => {
+    await runInDurableObject(fresh(), async (o) => {
+      expect((o as unknown as { aboutMd(): string }).aboutMd()).toBe(env.SAGE_INTAKE_ABOUT);
+    });
+  });
+
   it("the chat route names the owner from SAGE_INTAKE_OWNER_NAME", async () => {
     const s = await post("/visitor/session", { token: "tok-name" });
     const { session } = (await s.json()) as { session: string };

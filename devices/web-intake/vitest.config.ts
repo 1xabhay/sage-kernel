@@ -16,6 +16,7 @@ export default defineConfig({
           SAGE_INTAKE_HOME_TOKEN: "test-home-token-not-a-secret-0123456789",
           SAGE_INTAKE_NTFY_TOPIC: "test-topic-not-a-secret",
           SAGE_INTAKE_OWNER_NAME: "Test Owner",
+          SAGE_INTAKE_ABOUT: "# About\n\nTest about, from the secret.\n\n## Private\n\nTest private note.\n",
         },
       },
     }),

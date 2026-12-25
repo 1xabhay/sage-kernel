@@ -118,28 +118,97 @@ describe("hostile feeds", () => {
     throw new Error("busy() did not throw");
   };
 
-  it("a SECONDLY RRULE runs out of steps and is refused", () => {
+  it("a SECONDLY RRULE is refused", () => {
     const e = fails(event("DTSTART:20270104T100000Z\r\nDTEND:20270104T100001Z\r\nRRULE:FREQ=SECONDLY"));
     expect(e.message).toBe("invalid calendar");
   });
 
-  it("an RRULE that needs too many steps to reach the window is refused", () => {
-    const e = fails(event("DTSTART:19000101T100000Z\r\nDTEND:19000101T110000Z\r\nRRULE:FREQ=DAILY"));
+  it("a rule with COUNT that needs too many steps to reach the window is refused", () => {
+    const e = fails(event("DTSTART:19000101T100000Z\r\nDTEND:19000101T110000Z\r\nRRULE:FREQ=DAILY;COUNT=100000"));
     expect(e.message).toBe("invalid calendar");
   });
 
-  it("a feed whose events together need too many steps is refused", () => {
-    // 11 daily events from 1973: each is under the per-event budget, together they are over the feed budget.
-    const one = (i: number) =>
-      `BEGIN:VEVENT\r\nUID:f${i}@l2\r\nDTSTART:19730101T100000Z\r\nDTEND:19730101T110000Z\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\n`;
-    const feed = (n: number) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${Array.from({ length: n }, (_, i) => one(i)).join("")}END:VCALENDAR\r\n`;
-    expect(busy(feed(1), from, from + DAY14, tz)).toHaveLength(14); // one alone is fine
-    const ics = feed(11);
-    expect(fails(ics).message).toBe("invalid calendar");
+  it("a rule with no COUNT skips ahead to the window: a daily event from 1900 reads", () => {
+    const ics = event("DTSTART:19000101T100000Z\r\nDTEND:19000101T110000Z\r\nRRULE:FREQ=DAILY");
+    const out = busy(ics, from, from + DAY14, tz);
+    expect(out).toHaveLength(14);
+    expect(new Date(out[0].start).toISOString()).toBe("2027-01-04T10:00:00.000Z");
   });
 
-  it("a feed over 5 MB is refused", () => {
-    expect(fails(event("DTSTART:20270104T100000Z").padEnd(5_000_001, " ")).message).toBe("invalid calendar");
+  it("a feed whose events together need too many steps is refused", () => {
+    // COUNT rules cannot skip ahead. 600 steps each: one is under the per-event budget, two are over the feed budget.
+    const one = (i: number) =>
+      `BEGIN:VEVENT\r\nUID:f${i}@l2\r\nDTSTART:20250101T100000Z\r\nDTEND:20250101T110000Z\r\nRRULE:FREQ=DAILY;COUNT=600\r\nEND:VEVENT\r\n`;
+    const feed = (n: number) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${Array.from({ length: n }, (_, i) => one(i)).join("")}END:VCALENDAR\r\n`;
+    expect(busy(feed(1), from, from + DAY14, tz)).toHaveLength(0); // one alone is fine (it ended in 2026)
+    expect(fails(feed(2)).message).toBe("invalid calendar");
+  });
+
+  it("a feed over 1 MB is refused", () => {
+    expect(fails(event("DTSTART:20270104T100000Z").padEnd(1_000_001, " ")).message).toBe("invalid calendar");
+  });
+
+  // The step budget counts only the times ical.js yields. A rule it must loop on inside next() burns CPU
+  // the budget never sees, so the rule's shape is checked before the iterator runs.
+  const rule = (r: string) => event(`DTSTART:20270104T100000Z\r\nDTEND:20270104T110000Z\r\nRRULE:${r}`);
+
+  it("a sub-daily FREQ is refused, even one that fits the step budget", () => {
+    for (const f of ["SECONDLY", "MINUTELY", "HOURLY"]) expect(fails(rule(`FREQ=${f};COUNT=3`)).message).toBe("invalid calendar");
+  });
+
+  it("an INTERVAL over 1000 is refused", () => {
+    expect(busy(rule("FREQ=YEARLY;INTERVAL=1000"), from, from + DAY14, tz)).toHaveLength(1);
+    expect(fails(rule("FREQ=YEARLY;INTERVAL=1001")).message).toBe("invalid calendar");
+  });
+
+  it("a VEVENT with two RRULEs is refused", () => {
+    expect(fails(rule("FREQ=WEEKLY\r\nRRULE:FREQ=DAILY")).message).toBe("invalid calendar");
+  });
+
+  it("an impossible BY* rule is refused at once, before ical.js loops on it", () => {
+    // Measured on the old code: DAILY;BYMONTH=2;BYMONTHDAY=30 ran 62 s, DAILY;BYDAY=1MO 66 s,
+    // YEARLY;BYMONTH=4;BYMONTHDAY=31;BYDAY=MO 0.46 s, MONTHLY;BYDAY=MO;BYSETPOS=6 45 ms per event.
+    const t = performance.now();
+    for (const r of [
+      "FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30",
+      "FREQ=DAILY;BYDAY=1MO",
+      "FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=31;BYDAY=MO",
+      "FREQ=MONTHLY;BYDAY=MO;BYSETPOS=6",
+      "FREQ=WEEKLY;BYMONTHDAY=3",
+      "FREQ=YEARLY;BYDAY=53MO",
+    ])
+      expect(fails(rule(r)).message, r).toBe("invalid calendar");
+    expect(performance.now() - t).toBeLessThan(100);
+  });
+
+  it("the rules real calendars write still read", () => {
+    for (const r of [
+      "FREQ=DAILY;INTERVAL=2;COUNT=5",
+      "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR",
+      "FREQ=WEEKLY;WKST=MO;BYDAY=MO,WE",
+      "FREQ=WEEKLY;UNTIL=20270301T000000Z",
+      "FREQ=MONTHLY;BYDAY=-1FR",
+      "FREQ=MONTHLY;BYDAY=2TU",
+      "FREQ=MONTHLY;BYMONTHDAY=15",
+      "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=29",
+      "FREQ=YEARLY;BYMONTH=1;BYDAY=2MO",
+    ])
+      expect(() => busy(rule(r), from, from + DAY14, tz), r).not.toThrow();
+  });
+
+  it("a 1 MB feed, mostly history, reads in well under a second", () => {
+    // ical.js links each event to its exceptions by scanning every VEVENT of the file: quadratic, about 4 s
+    // for 1 MB. RECURRENCE-ID is dropped at parse (C9), so there are none to link; and past events are skipped
+    // before ical.js builds them.
+    const one = (i: number, day: string) =>
+      `BEGIN:VEVENT\r\nUID:o${i}@l2\r\nDTSTART:${day}T100000Z\r\nDTEND:${day}T110000Z\r\nEND:VEVENT\r\n`;
+    let body = Array.from({ length: 900 }, (_, i) => one(i, "20270105")).join("");
+    for (let i = 900; body.length < 999_000; i++) body += one(i, `20${10 + (i % 15)}0105`);
+    const ics = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${body}END:VCALENDAR\r\n`;
+    expect(ics.length).toBeGreaterThan(990_000);
+    const t = performance.now();
+    expect(busy(ics, from, from + DAY14, tz)).toHaveLength(900);
+    expect(performance.now() - t).toBeLessThan(500);
   });
 
   it("a parse error does not echo the event text", () => {

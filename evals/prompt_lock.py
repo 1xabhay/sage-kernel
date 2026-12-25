@@ -14,14 +14,13 @@ import hashlib
 import json
 import os
 import sys
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 from evals import memory_bench as bench
 from evals import model_bench
 from evals import test_live_conversation as live
+from evals.fake_model import FakeModel
 
 LOCK = Path(__file__).resolve().parent / "prompts.lock"
 MODEL = "qwen3:4b-instruct"  # the model the bench is run for; its family picks the sampling options
@@ -39,35 +38,10 @@ def vector(text: str) -> list[float]:
     return [b / 255 for b in hashlib.sha256(text.encode()).digest()[:8]]
 
 
-class Fake:
-    """A model that logs each body it is sent, per path, in order."""
-
-    def __init__(self):
-        self.bodies, outer = [], self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                outer.bodies.append((self.path, body))
-                if self.path == "/api/embed":
-                    data = json.dumps({"embeddings": [vector(t) for t in body["input"]]}).encode() + b"\n"
-                else:
-                    data = b"".join(json.dumps({"message": {"role": "assistant", "content": piece}, "done": not piece}).encode()
-                                    + b"\n" for piece in (REPLY, ""))
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(data)
-
-            def log_message(self, *args):
-                pass
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
+def reply(path: str, body: dict):
+    if path == "/api/embed":
+        return json.dumps({"embeddings": [vector(t) for t in body["input"]]}).encode() + b"\n"
+    return [REPLY, ""]
 
 
 def requests(stories: int | None = None) -> dict[str, str]:
@@ -75,17 +49,17 @@ def requests(stories: int | None = None) -> dict[str, str]:
     ponytail: the kernel's clock still runs within a session (memory_bench.Kernel), and prompts show the minute;
     sessions start on the minute and last seconds against the fake, so the lock holds. Freeze the clock if it flakes."""
     data, _ = model_bench.load()
-    fake, out = Fake(), {}
+    fake, out = FakeModel(reply), {}
     env = {"SAGE_MODEL": MODEL, "SAGE_EMBED_MODEL": EMBED, "SAGE_CHARACTER": os.environ.get("SAGE_CHARACTER", "")}
     try:
         with mock.patch.multiple(live, URL=fake.url, MODEL=MODEL), mock.patch.dict(os.environ, env):
             if not env["SAGE_CHARACTER"]:
                 del os.environ["SAGE_CHARACTER"]
             for family in [f for f in data["families"] if f.get("whole")][:stories]:
-                fake.bodies.clear()
+                fake.requests.clear()
                 bench.replay([model_bench.story(family)])
                 counts = {}
-                for path, body in fake.bodies:
+                for path, body in fake.requests:
                     kind = path.rsplit("/", 1)[-1]
                     counts[kind] = counts.get(kind, -1) + 1
                     out[f"{family['name'].replace(' ', '-')}/{kind}-{counts[kind]}"] = digest(body)

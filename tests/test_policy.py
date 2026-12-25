@@ -1069,7 +1069,7 @@ class NotesTests(unittest.TestCase):
         for line in ("Yeah, why not?", "So did you do the search on Christmas?"):
             with self.subTest(line=line):
                 self.assertNotIn("[Notes on", newest(state, line))
-        self.assertIn("[Notes on", newest(state, "Can you search that web thing again?"))
+        self.assertIn("[Notes on", newest(state, "Can you find everything that happened recently on the web?"))  # half the topic
 
     def test_notes_are_dropped_when_a_conversation_ends_after_a_quiet(self):
         """A card never outlives its conversation: it was shown across restarts and a day (2026-12-24)."""

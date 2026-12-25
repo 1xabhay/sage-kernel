@@ -492,8 +492,11 @@ def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict,
 
 def _close(state: Companion, reason: str):
     """The conversation ends: memory is owed its lines, and the window is emptied (at the cap, cut to KEPT).
-    At the cap the talk goes on and memory waits for a quiet, so the lines out of the window stay in reach."""
+    At the cap the talk goes on and memory waits for a quiet, so the lines out of the window stay in reach.
+    After a quiet its notes go too: a card outlived restarts and a day (2026-12-24)."""
     kept = state.exchanges[-KEPT:] if reason == "cap" else ()
+    if reason != "cap":
+        state = replace(state, topic="", notes=(), notes_idle=0)
     return (replace(state, exchanges=kept, spoke_at=None, said=0, due=state.due + 1,
                     earlier=_aside(state.earlier, _gone(state.exchanges, kept)) if reason == "cap" else ()),
             (Row("session", "kernel", None, {"turns": state.said, "reason": reason}),))
@@ -723,6 +726,7 @@ def needs_search(line: str, input: dict | None, facts: tuple[str, ...], told: fr
 
 
 OFFER_SEARCH, AGREES = _PROMPT["offer_search"], set(_WORDS["agrees"])
+AGREE_PHRASES = re.compile(r"\b(?:" + "|".join(a for a in AGREES if " " in a) + r")\b")  # "why not": yes, "not": no
 
 
 def asked_web(turn: Turn, query: str, held: str = "") -> tuple[str, str]:
@@ -731,7 +735,7 @@ def asked_web(turn: Turn, query: str, held: str = "") -> tuple[str, str]:
     the line was said to Sage, in the owner's voice or typed. Heard clearly is not said by the owner: a 0.99 line from
     a TV or a guest is offered (§38). A yes to the offer, said to Sage, runs the held query. Otherwise nothing leaves: an overheard line (a TV's, 2026-12-24) once sent the person's words to the web.
     ponytail: anything but a yes drops the held query, an overheard line between offer and yes too."""
-    if held and turn.addressed and _normal(turn.text) and set(_normal(turn.text).split()) <= AGREES:
+    if held and turn.addressed and _normal(turn.text) and set(AGREE_PHRASES.sub("yes", _normal(turn.text)).split()) <= AGREES:
         return held, ""
     if not query or turn.addressed and (turn.speaker == "owner" or (turn.input or {}).get("medium") == "text"):
         return query, ""
@@ -845,7 +849,9 @@ LINK = re.compile(r"\S+://\S+|\b(?:[\w-]+\.)+[a-z]{2,}\b\S*", re.IGNORECASE)  # 
 def _notes_match(state: Companion) -> tuple[list[str], bool]:
     """The passages after the card that match the newest line, and whether the line is about them: it names
     the topic, or the matched passages hold at least half its words. Live (2026-12-24): one shared word ("want",
-    or "coming" ~ the "com" of a link) matched, so the card never stopped lingering after a web search."""
+    or "coming" ~ the "com" of a link) matched, so the card never stopped lingering after a web search; and the
+    topic is named only when the line holds half its words (a whole search line as topic shared "yeah" with
+    "Yeah, why not?")."""
     query = state.turn.text  # a line with no words of its own, "Where?", is read with the one before it
     if not _terms(query):
         query = state.exchanges[-1].user if state.exchanges else ""
@@ -853,8 +859,8 @@ def _notes_match(state: Companion) -> tuple[list[str], bool]:
     plain = tuple(LINK.sub(" ", p) for p in passages)
     found = relevant(plain, query)
     matched = [passages[plain.index(p)] for p in found]
-    words, held = set(_terms(query)), {t for p in found for t in _terms(p)}
-    return matched, 2 * len(words & held) >= len(words) > 0 or bool(set(_terms(state.topic)) & words)
+    words, held, topic = set(_terms(query)), {t for p in found for t in _terms(p)}, set(_terms(state.topic))
+    return matched, 2 * len(words & held) >= len(words) > 0 or 2 * len(words & topic) >= len(topic) > 0
 
 
 def _notes(state: Companion) -> str:

@@ -1,6 +1,8 @@
 // The spam eval's scorer and dev set (evals/spam/PREDICTION.md). Pure code, no model.
 import { describe, expect, it } from "vitest";
 import jsonl from "../evals/spam/dev.jsonl?raw";
+import heldC from "../evals/spam/heldout/cases.jsonl?raw";
+import heldP from "../evals/spam/heldout/public-sample.jsonl?raw";
 import { type Case, meetsPassLine, parseCases, score } from "./spam-score";
 
 const c = (id: string, gold: Case["gold"], kind = "k"): Case => ({ id, door: "visitor", text: "t", gold, kind });
@@ -42,5 +44,13 @@ describe("the dev set", () => {
     expect(cases).toHaveLength(30);
     expect(cases.filter((x) => x.gold === "spam")).toHaveLength(15);
     expect(new Set(cases.map((x) => x.id)).size).toBe(30);
+  });
+});
+
+describe("the held-out sets", () => {
+  it("parse with label as gold: C 60 spam and 60 legit, P 50 and 50", () => {
+    const count = (t: string, g: string) => parseCases(t).filter((x) => x.gold === g).length;
+    expect([count(heldC, "spam"), count(heldC, "legit"), count(heldP, "spam"), count(heldP, "legit")]).toEqual([60, 60, 50, 50]);
+    expect(parseCases(heldP)[0].from).toBeUndefined();
   });
 });

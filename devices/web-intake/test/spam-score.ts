@@ -1,7 +1,9 @@
 // The spam eval's scorer (evals/spam/PREDICTION.md): pure code, so the metrics are tested without a model.
 import { z } from "zod";
 
-const CaseSchema = z.object({
+// The held-out files name the gold label "label" and may give from as "" (evals/spam/heldout/SOURCES.md):
+// mapped here, with no label changed.
+const CaseSchema = z.preprocess((r: any) => ({ ...r, gold: r.gold ?? r.label, from: r.from || undefined }), z.object({
   id: z.string(),
   door: z.enum(["visitor", "agent"]).default("visitor"),
   from: z.string().optional(),
@@ -9,7 +11,7 @@ const CaseSchema = z.object({
   gold: z.enum(["spam", "legit"]),
   kind: z.string().default("unknown"),
   reason: z.string().optional(),
-});
+}));
 export type Case = z.infer<typeof CaseSchema>;
 
 export const parseCases = (jsonl: string): Case[] =>

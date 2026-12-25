@@ -49,7 +49,7 @@ describe("owner pages", () => {
     await seed({ id: "o2", door: "agent", from: "<script>alert(1)</script>", contact: "bot-co" }, "No, thanks.");
 
     const list = await (await go("/owner", { headers: { cookie } })).text();
-    expect(list).toContain("claims to be");
+    expect(list).toContain("Unverified");
     expect(list).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(list).not.toContain("<script>alert(1)");
     expect(list).toContain("/owner/ask/o1");

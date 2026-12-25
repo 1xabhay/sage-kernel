@@ -161,6 +161,15 @@ describe("hostile feeds", () => {
     expect(fails(rule("FREQ=YEARLY;INTERVAL=1001")).message).toBe("invalid calendar");
   });
 
+  // Plan follow-up (review of calendar.ts): ical.js walks DAILY and WEEKLY rules day by day, so a long INTERVAL
+  // costs days, not steps (DAILY;INTERVAL=1000;BYDAY=MO took 0.9 s for 1,000 steps). DAILY <= 31, WEEKLY <= 52.
+  it("a DAILY INTERVAL over 31 or a WEEKLY INTERVAL over 52 is refused; up to them reads", () => {
+    for (const r of ["FREQ=DAILY;INTERVAL=1000", "FREQ=DAILY;INTERVAL=32", "FREQ=WEEKLY;INTERVAL=53", "FREQ=DAILY;INTERVAL=1000;COUNT=5"])
+      expect(fails(rule(r)).message, r).toBe("invalid calendar");
+    for (const r of ["FREQ=DAILY;INTERVAL=31", "FREQ=WEEKLY;INTERVAL=52;BYDAY=MO", "FREQ=WEEKLY;INTERVAL=2;BYDAY=TU,TH", "FREQ=MONTHLY;INTERVAL=3"])
+      expect(busy(rule(r), from, from + DAY14, tz), r).not.toHaveLength(0);
+  });
+
   it("a VEVENT with two RRULEs is refused", () => {
     expect(fails(rule("FREQ=WEEKLY\r\nRRULE:FREQ=DAILY")).message).toBe("invalid calendar");
   });

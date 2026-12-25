@@ -104,6 +104,13 @@ describe("mailto()", () => {
     for (const to of ["a@b.c?bcc=x@y.z", "a@b.c\r\nBcc: x@y.z", "a@b.c,x@y.z", "not-an-email", ""])
       expect(mailto(to, "s", "b")).toBeNull();
   });
+
+  // Plan follow-up (review of effects.ts): a mail client decodes %XX in the address. So '%2C' is a comma (a
+  // second recipient), '%0D%0A' a new header line, and '%3F' starts the query ("?bcc=").
+  it("refuses a percent-encoded comma, header break or query in the address", () => {
+    for (const to of ["a%2Cb@x.com", "a%0D%0ABcc%3Ae@x.com", "a%3Fbcc%3De@x.com"]) expect(mailto(to, "s", "b"), to).toBeNull();
+    expect(mailto("ann.o+intake@example.com", "s", "b")).toMatch(/^mailto:ann\.o\+intake@example\.com\?/);
+  });
 });
 
 describe("release() needs a fresh, unused owner approval of this exact draft", () => {

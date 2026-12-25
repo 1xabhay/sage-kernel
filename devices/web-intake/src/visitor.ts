@@ -2,10 +2,18 @@
 // record. The model has no tools: it talks and fills the ask (C1). Visitor text is data, never a rule.
 import type { Complete, Message } from "./model";
 import type { z } from "zod";
-import { addAsk, hex, take } from "./db";
+import { ASKS_PER_DAY, addAsk, hex, take } from "./db";
 import { Ask } from "./types";
 
-export const LIMITS = { messageBytes: 2048, sessionTurns: 20, ipSessionsPerDay: 5, dailyTurns: 200 };
+// lineTurnsPerDay: one line's share of dailyTurns, so one home line cannot use up the whole site's day.
+export const LIMITS = {
+  messageBytes: 2048,
+  sessionTurns: 20,
+  ipSessionsPerDay: 5,
+  dailyTurns: 200,
+  lineTurnsPerDay: 50,
+  asksPerDay: ASKS_PER_DAY,
+};
 export type Limits = typeof LIMITS;
 
 export const FULL_REPLY = "Sage is full today. Leave your email and the owner will get back to you.";
@@ -80,7 +88,7 @@ export function extractAsk(out: string): { reply: string; fields: AskFields | nu
 export function openSession(sql: SqlStorage, lineHash: string, now: number, limits: Limits = LIMITS): string | null {
   if (!take(sql, `session:${lineHash}`, now, limits.ipSessionsPerDay)) return null;
   const sid = crypto.randomUUID();
-  sql.exec("INSERT INTO visitor_sessions VALUES (?, ?, 0, ?)", sid, hex(8), now);
+  sql.exec("INSERT INTO visitor_sessions (sid, ask_id, turns, created_at, line) VALUES (?, ?, 0, ?, ?)", sid, hex(8), now, lineHash);
   return sid;
 }
 
@@ -95,10 +103,18 @@ export type Deps = {
 
 export async function chatTurn(sql: SqlStorage, t: { sid: string; text: string; now: number }, deps: Deps): Promise<Turn> {
   const limits = deps.limits ?? LIMITS;
-  const s = sql.exec("SELECT ask_id, turns FROM visitor_sessions WHERE sid = ?", t.sid).toArray()[0];
+  const s = sql.exec("SELECT ask_id, turns, line FROM visitor_sessions WHERE sid = ?", t.sid).toArray()[0];
   if (!s) return { status: 401, reply: "This chat has ended. Please reload the page." };
   if (Number(s.turns) >= limits.sessionTurns) return { status: 429, reply: FULL_REPLY };
-  if (!take(sql, "turns", t.now, limits.dailyTurns)) return { status: 429, reply: FULL_REPLY };
+  // The line's share first, so a capped line never uses up the site's day. The ask ceiling counts only the
+  // turn that would store a new ask.
+  const isNew = !sql.exec("SELECT 1 FROM asks WHERE id = ?", s.ask_id).toArray().length;
+  if (
+    !take(sql, `turns:${s.line}`, t.now, limits.lineTurnsPerDay) ||
+    !take(sql, "turns", t.now, limits.dailyTurns) ||
+    (isNew && !take(sql, "asks", t.now, limits.asksPerDay))
+  )
+    return { status: 429, reply: FULL_REPLY };
   sql.exec("UPDATE visitor_sessions SET turns = turns + 1 WHERE sid = ?", t.sid);
   sql.exec("INSERT INTO messages VALUES (?, 'user', ?, ?)", t.sid, t.text, t.now);
 

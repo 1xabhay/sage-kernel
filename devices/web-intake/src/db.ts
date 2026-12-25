@@ -30,8 +30,9 @@ export function migrate(sql: SqlStorage): void {
     CREATE TABLE IF NOT EXISTS owner_sessions (tokenHash TEXT PRIMARY KEY, csrf TEXT NOT NULL,
       createdAt INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS setup_used (secretHash TEXT PRIMARY KEY);
+    -- line: the keyed hash of the visitor's normalised address, for the line's share of the day's turns.
     CREATE TABLE IF NOT EXISTS visitor_sessions (sid TEXT PRIMARY KEY, ask_id TEXT NOT NULL,
-      turns INTEGER NOT NULL, created_at INTEGER NOT NULL);
+      turns INTEGER NOT NULL, created_at INTEGER NOT NULL, line TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS messages (sid TEXT, role TEXT, content TEXT, at INTEGER);`);
 }
 
@@ -49,6 +50,10 @@ export function addAsk(sql: SqlStorage, ask: Ask, draft = ""): string {
 }
 
 export const utcDay = (now: number) => Math.floor(now / DAY_MS);
+
+// Asks stored in one UTC day from both doors together, so many lines cannot fill the store or the owner's list.
+// Over it, both doors refuse new asks until 00:00 UTC (fail closed, as Sage is "full today").
+export const ASKS_PER_DAY = 200;
 
 // Adds 1 to today's counter for key if it is under limit; false when the cap is reached. Synchronous, so
 // the check and the write are one step in the DO. Counters reset at 00:00 UTC.

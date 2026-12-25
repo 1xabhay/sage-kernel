@@ -151,6 +151,11 @@ function expand(ics: string, from: number, to: number, tz: string): Interval[] {
     checkRule(ve);
     if (ended(ve, from)) continue;
     skipAhead(ve, from);
+    // Each EXDATE value costs one step of the event's and the feed's budget: ical.js reads and sorts them all
+    // when it builds the iterator, so 10,000 of them must fail closed before that.
+    let steps = ve.getAllProperties("exdate").reduce((n, p) => n + p.getValues().length, 0);
+    feed += steps;
+    if (steps > STEPS_PER_EVENT || feed > STEPS_PER_FEED) throw 0;
     // No exceptions to link (RECURRENCE-ID is dropped above). Without this list, ical.js scans every VEVENT of
     // the file for each event: quadratic, about 4 s for a 1 MB file.
     const ev = new ICAL.Event(ve, { exceptions: [] });
@@ -158,7 +163,6 @@ function expand(ics: string, from: number, to: number, tz: string): Interval[] {
     const it = ev.iterator();
     // ponytail: RECURRENCE-ID overrides and DURATION are not kept (plan C9 list). Add if F4b shows moved instances.
     const len = ev.duration.toSeconds() * 1000;
-    let steps = 0;
     for (let next = it.next(); next; next = it.next()) {
       if (++steps > STEPS_PER_EVENT || ++feed > STEPS_PER_FEED) throw 0;
       // Cheap skip: wall clock read as UTC is within 1 day of the real instant.

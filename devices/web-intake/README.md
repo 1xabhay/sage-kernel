@@ -122,7 +122,8 @@ your about.md. If the model fails, Sage uses code rules that never say urgent. T
 The same call also says whether an ask is spam (plain bulk, scam or junk; a rude person is not spam), and a
 few code signals add to it. Spam never pushes and waits, closed, under "Probably spam" at the bottom of your
 list; nothing is deleted, and the sender gets the normal reply. If the model fails, the ask is not spam. The
-eval is in [evals/spam](evals/spam/RESULT.md).
+eval is in [evals/spam](evals/spam/RESULT.md): on a blind set it put 32 of 60 spam asks aside and no legit
+ask, short of its 80 % pass line; fake security notices (phishing) still push, as on main.
 
 When an ask is urgent, from the chat or from an agent, Sage sends one empty push to your phone (see Phone
 alerts). The push itself approves nothing.

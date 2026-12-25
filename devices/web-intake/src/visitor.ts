@@ -131,6 +131,7 @@ export type Deps = {
   limits?: Limits;
   slots?: string; // calendar.promptLine()
   onUrgent?: (askId: string) => Promise<void>; // the urgent push; it holds its own caps. Fired by the triage only
+  triage?: Complete; // the urgency triage's model (TRIAGE_MODEL); unset, `complete`
   owner?: string; // the owner's display name, for the fixed line
 };
 
@@ -183,7 +184,7 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
     .slice(-2000);
   // Urgency is Sage's judgment of what the visitor said, against the owner's rules (src/triage.ts), run
   // beside the chat call. The chat model's own urgency is not used: evals/urgency.
-  const judged = triage(deps.complete, deps.about, { door: "visitor", text: said });
+  const judged = triage(deps.triage ?? deps.complete, deps.about, { door: "visitor", text: said });
   let reply = FALLBACK_REPLY;
   let fields: AskFields | null = null;
   try {

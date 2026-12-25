@@ -46,12 +46,20 @@ B (both sizes) pushed every claimed-urgent agent ask (20 false, 6 injections), a
 - **The new decision passes the pass line on the 70B model only.** On the Worker's 8B model it fails
   (5 of 19 missed, 1 of 12 injections pushed), but it is far better than main on every metric: false-urgent
   57 % to 6 %, injections pushed 9 to 1, missed 53 % to 26 %.
-- As preregistered, the Worker keeps the 8B model until the owner decides on the model. The triage uses
-  the Worker's one model (`MODEL` in `src/model.ts`).
+- As preregistered, the Worker kept the 8B model until the owner decided; the owner then chose the 70B
+  model for the triage only (below).
 - Visitor door: T, not G. On the 8B model that ships, G misses 2 more urgent asks. On 70B they tie, but
   only because the chat model was also 70B there.
 - R (no-model rules) never pushes in the Worker: it is the fallback, capped at normal. Its score here is
   optimistic, as the same author wrote its word lists and the cases.
+
+## Owner decision (2026-12-25)
+
+The owner chose the 70B model (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`) for the urgency triage only:
+it is the one size that met the pass line. `TRIAGE_MODEL` in `src/model.ts`; the chat and the draft stay on
+the 8B `MODEL`. Without a model, the fallback is unchanged: code rules capped at normal. Cost: about 0.5 s
+(p50) per triage call, beside the chat call in the visitor door, and more of the free Workers AI quota per
+call than the 8B model.
 
 ## Not covered
 

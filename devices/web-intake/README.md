@@ -115,7 +115,7 @@ from the file and offers no times. The cost of the worst file these limits allow
 The owner sees each sender as "claims to be ...". Sage does not check who the sender is.
 
 Sage decides how urgent an ask is, from either door. What the sender claims is one input, never the decision:
-one model call (`src/triage.ts`, no tools) holds the ask, as data, against the "what counts as urgent" part of
+one model call (`src/triage.ts`, no tools, the 70B model; the chat uses the 8B one) holds the ask, as data, against the "what counts as urgent" part of
 your about.md. If the model fails, Sage uses code rules that never say urgent. The eval is in
 [evals/urgency](evals/urgency/RESULT.md): on main, 29 of 51 non-urgent test asks pushed; with the triage, 3.
 

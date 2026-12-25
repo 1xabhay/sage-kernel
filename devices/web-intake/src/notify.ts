@@ -17,7 +17,7 @@ export async function pushUrgent(sql: SqlStorage, env: Cloudflare.Env, origin: s
     const res = await send(env, "https://ntfy.sh/", {
       method: "POST",
       // ntfy.sh limits anonymous senders by IP, and Workers share theirs (live: 429). A token sends as the
-      // owner's account, and lets the owner reserve the topic so no one else can read or post to it.
+      // owner's account (per-account limits).
       headers: {
         "content-type": "application/json",
         ...(env.SAGE_INTAKE_NTFY_TOKEN ? { authorization: `Bearer ${env.SAGE_INTAKE_NTFY_TOKEN}` } : {}),

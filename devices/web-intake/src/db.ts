@@ -1,31 +1,77 @@
-// The Intake Durable Object's SQLite (plan C2, C13, D5): asks, approvals, the outbox, owner sessions.
+// The Intake Durable Object's SQLite (plan C2, C13, D5), one schema for every lane: asks, approvals, the
+// outbox, daily caps, owner sessions and visitor sessions. Only the constructor runs migrate().
 import type { Action, Ask } from "./types";
 
 export const DAY_MS = 24 * 3600 * 1000;
 
+// Every route uses this one object: the MCP door, the visitor door, the owner pages and the home pull.
+export const INTAKE_NAME = "intake";
+export const intake = (env: Cloudflare.Env) => env.INTAKE.getByName(INTAKE_NAME);
+
 export function migrate(sql: SqlStorage): void {
   sql.exec(`
+    -- One row per ask, from either door. seq orders the home pull; token is the sender's only way to read
+    -- the status; id names the ask to the owner. sender and contact are what the sender claims.
     CREATE TABLE IF NOT EXISTS asks (
-      id TEXT PRIMARY KEY, door TEXT NOT NULL, sender TEXT NOT NULL, contact TEXT, want TEXT NOT NULL,
-      urgency TEXT NOT NULL, createdAt INTEGER NOT NULL, draft TEXT NOT NULL DEFAULT '',
-      status TEXT NOT NULL DEFAULT 'open');
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, token TEXT UNIQUE NOT NULL,
+      channel TEXT NOT NULL, sender TEXT NOT NULL, contact TEXT, body TEXT NOT NULL, urgency TEXT NOT NULL,
+      draft TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', created_at INTEGER NOT NULL);
     -- One approval per ask and action, ever: a second one is a replay.
     CREATE TABLE IF NOT EXISTS approvals (
       askId TEXT NOT NULL, action TEXT NOT NULL, draftHash TEXT NOT NULL, createdAt INTEGER NOT NULL,
       expiresAt INTEGER NOT NULL, usedAt INTEGER, PRIMARY KEY (askId, action));
-    -- What effects.ts released; get_status and the return link read it.
+    -- What effects.ts released; get_status reads it.
     CREATE TABLE IF NOT EXISTS outbox (askId TEXT NOT NULL, action TEXT NOT NULL, text TEXT NOT NULL,
       at INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS sessions (tokenHash TEXT PRIMARY KEY, csrf TEXT NOT NULL,
+    -- Daily counters, keyed by what they count: a normalised line (ask:, session:), an ask (push:<id>),
+    -- or the whole Worker (turns, push).
+    CREATE TABLE IF NOT EXISTS caps (day INTEGER NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL,
+      PRIMARY KEY (day, key));
+    CREATE TABLE IF NOT EXISTS owner_sessions (tokenHash TEXT PRIMARY KEY, csrf TEXT NOT NULL,
       createdAt INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS setup_used (secretHash TEXT PRIMARY KEY);`);
+    CREATE TABLE IF NOT EXISTS setup_used (secretHash TEXT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS visitor_sessions (sid TEXT PRIMARY KEY, ask_id TEXT NOT NULL,
+      turns INTEGER NOT NULL, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS messages (sid TEXT, role TEXT, content TEXT, at INTEGER);`);
 }
 
-export function addAsk(sql: SqlStorage, ask: Ask, draft: string): void {
+export const hex = (bytes: number) =>
+  [...crypto.getRandomValues(new Uint8Array(bytes))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+// Inserts a new ask and returns its token (128 random bits).
+export function addAsk(sql: SqlStorage, ask: Ask, draft = ""): string {
+  const token = hex(16);
   sql.exec(
-    "INSERT INTO asks (id, door, sender, contact, want, urgency, createdAt, draft) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ask.id, ask.door, ask.from, ask.contact ?? null, ask.want, ask.urgency, ask.createdAt, draft,
+    "INSERT INTO asks (id, token, channel, sender, contact, body, urgency, draft, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ask.id, token, ask.door, ask.from, ask.contact ?? null, ask.want, ask.urgency, draft, ask.createdAt,
   );
+  return token;
+}
+
+export const utcDay = (now: number) => Math.floor(now / DAY_MS);
+
+// Adds 1 to today's counter for key if it is under limit; false when the cap is reached. Synchronous, so
+// the check and the write are one step in the DO. Counters reset at 00:00 UTC.
+export function take(sql: SqlStorage, key: string, now: number, limit: number): boolean {
+  const day = utcDay(now);
+  sql.exec("DELETE FROM caps WHERE day < ?", day);
+  const n = Number(sql.exec("SELECT n FROM caps WHERE day = ? AND key = ?", day, key).toArray()[0]?.n ?? 0);
+  if (n >= limit) return false;
+  sql.exec("INSERT INTO caps VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
+  return true;
+}
+
+// One home line, one key: IPv4 as is, IPv4-mapped IPv6 as IPv4, IPv6 as its /64 (one line holds a /64,
+// so rotating addresses inside it must not reset a cap).
+export function normaliseIp(ip: string): string {
+  const v4 = ip.match(/^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/i);
+  if (v4) return v4[1];
+  if (!ip.includes(":")) return ip;
+  const [head, tail] = ip.toLowerCase().split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail ? tail.split(":") : [];
+  const full = [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 export async function sha256(text: string): Promise<string> {
@@ -43,4 +89,12 @@ export function approve(sql: SqlStorage, askId: string, action: Action, hash: st
       askId, action, hash, now, now + DAY_MS,
     ).rowsWritten > 0
   );
+}
+
+// What get_status tells the sender: the status, and once the owner approved, the released reply.
+export function askStatus(sql: SqlStorage, token: string): { status: string; reply?: string } {
+  const a = sql.exec("SELECT id, status FROM asks WHERE token = ?", token).toArray()[0];
+  if (!a) return { status: "unknown" };
+  const out = sql.exec("SELECT text FROM outbox WHERE askId = ? ORDER BY at DESC LIMIT 1", a.id).toArray()[0];
+  return out ? { status: String(a.status), reply: String(out.text) } : { status: String(a.status) };
 }

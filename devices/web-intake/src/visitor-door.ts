@@ -1,6 +1,8 @@
 // The front Worker's visitor routes (plan C11, C15). It only routes, runs Turnstile siteverify once per
 // session, and checks the signed session token and the message size. A post that fails any of these never
 // reaches the Durable Object. The chat itself runs in the DO.
+import { intake, normaliseIp } from "./db";
+import { send } from "./effects";
 import { LIMITS } from "./visitor";
 import { WIDGET } from "./widget";
 
@@ -44,13 +46,13 @@ export async function readSession(token: string, secret: string, now: number): P
   }
 }
 
-async function verifyTurnstile(token: string, secret: string, ip: string): Promise<boolean> {
+async function verifyTurnstile(env: Cloudflare.Env, token: string, secret: string, ip: string): Promise<boolean> {
   const form = new FormData();
   form.append("secret", secret);
   form.append("response", token);
   if (ip) form.append("remoteip", ip);
   try {
-    const res = await fetch(SITEVERIFY, { method: "POST", body: form });
+    const res = await send(env, SITEVERIFY, { method: "POST", body: form });
     return ((await res.json()) as { success?: boolean }).success === true;
   } catch {
     return false;
@@ -89,13 +91,13 @@ export async function visitorRoutes(req: Request, env: Cloudflare.Env): Promise<
   } catch {
     return json({ error: "bad json" }, 400);
   }
-  const intake = env.INTAKE.getByName("intake");
+  const box = intake(env);
 
   if (pathname === "/visitor/session") {
     if (typeof body.token !== "string" || !body.token) return json({ error: "no token" }, 400);
-    if (!(await verifyTurnstile(body.token, tsSecret, ip))) return json({ error: "turnstile" }, 403);
-    const ipHash = b64url(await crypto.subtle.sign("HMAC", await hmacKey(key), new TextEncoder().encode(ip)));
-    const sid = await intake.openSession(ipHash, now);
+    if (!(await verifyTurnstile(env, body.token, tsSecret, ip))) return json({ error: "turnstile" }, 403);
+    const line = b64url(await crypto.subtle.sign("HMAC", await hmacKey(key), new TextEncoder().encode(normaliseIp(ip))));
+    const sid = await box.openSession(line, now);
     if (!sid) return json({ error: "too many sessions today" }, 429);
     return json({ session: await signSession(sid, key, now) });
   }
@@ -106,7 +108,7 @@ export async function visitorRoutes(req: Request, env: Cloudflare.Env): Promise<
     if (!sid) return json({ error: "no session" }, 401);
     if (typeof body.text !== "string" || !body.text.trim()) return json({ error: "no text" }, 400);
     if (new TextEncoder().encode(body.text).byteLength > LIMITS.messageBytes) return json({ error: "too long" }, 413);
-    const turn = await intake.chat(sid, body.text, now);
+    const turn = await box.chat(sid, body.text, now, new URL(req.url).origin);
     return json({ reply: turn.reply }, turn.status);
   }
   return json({ error: "not found" }, 404);

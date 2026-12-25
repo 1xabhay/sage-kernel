@@ -2,17 +2,17 @@
 // roots or logging. Whatever the caller says it is, the owner sees "claims to be ...".
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
-import { notifyUrgent } from "./notify";
+import { intake, normaliseIp } from "./db";
 import { Ask } from "./types";
 
 const fields = Ask.pick({ from: true, contact: true, want: true, urgency: true }).shape;
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], isError });
 
 export function agentDoor(req: Request, env: Cloudflare.Env, ctx: ExecutionContext) {
-  const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
+  const line = normaliseIp(req.headers.get("cf-connecting-ip") ?? "unknown");
   const origin = new URL(req.url).origin;
-  const intake = env.INTAKE.get(env.INTAKE.idFromName("owner"));
-  // A server per request, so each tool call knows the caller's IP for the cap.
+  const box = intake(env);
+  // A server per request, so each tool call knows the caller's line for the cap.
   return createMcpHandler(() => {
     const s = new McpServer({ name: "sage-intake", version: "0.1.0" });
     s.registerTool(
@@ -24,16 +24,20 @@ export function agentDoor(req: Request, env: Cloudflare.Env, ctx: ExecutionConte
         inputSchema: fields,
       },
       async (a) => {
-        const made = await intake.addAsk({ door: "agent", ...a }, ip);
-        if (!made) return text("Limit reached: 3 asks a day from one address. Try again tomorrow (UTC).", true);
-        if (a.urgency === "urgent") await notifyUrgent(env.SAGE_INTAKE_NTFY_TOPIC, origin, made.id);
-        return text(made.token);
+        const token = await box.submit({ door: "agent", ...a }, line, origin);
+        if (!token) return text("Limit reached: 3 asks a day from one address. Try again tomorrow (UTC).", true);
+        return text(token);
       },
     );
     s.registerTool(
       "get_status",
-      { description: "The status of an ask, by the token submit_ask gave.", inputSchema: { token: Ask.shape.id } },
-      async ({ token }) => text(await intake.askStatus(token)),
+      {
+        description:
+          'The status of an ask, by the token submit_ask gave, as JSON: {"status": "open" | "approved" | ' +
+          '"declined" | "unknown"}. Once the owner approves, "reply" holds the owner\'s reply.',
+        inputSchema: { token: Ask.shape.id },
+      },
+      async ({ token }) => text(JSON.stringify(await box.askStatus(token))),
     );
     return s;
   })(req, env, ctx);

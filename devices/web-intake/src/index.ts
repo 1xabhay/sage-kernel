@@ -1,27 +1,48 @@
 import { DurableObject } from "cloudflare:workers";
-import { migrate } from "./db";
+import { addAsk, askStatus, hex, intake, migrate, take } from "./db";
 import { owner } from "./owner";
 import { ABOUT } from "./about";
-import { workersAi } from "./model";
-import { type Turn, chatTurn, openSession } from "./visitor";
+import { type Complete, workersAi } from "./model";
+import { type Turn, chatTurn, draftReply, openSession } from "./visitor";
 import { visitorRoutes } from "./visitor-door";
 import { agentDoor } from "./agentdoor";
-import { addAsk, askStatus, asksAfter, homePull, initAsks } from "./asks";
+import { asksAfter, homePull } from "./asks";
+import { pushUrgent } from "./notify";
+import { send } from "./effects";
 import type { Ask } from "./types";
 import { busy, freeSlots, hours, promptLine, type Interval } from "./calendar";
 
 const DAY = 86_400_000;
 const REFRESH = 30 * 60_000;
+export const ASKS_PER_LINE_PER_DAY = 3;
 
-// Integration check only: the union of the lanes' Intake objects.
+// The one Durable Object (db.ts INTAKE_NAME): every ask, approval, session and cap lives in its SQLite.
 export class Intake extends DurableObject<Cloudflare.Env> {
+  // Test seams: unset, the object uses Workers AI and the owner's about.md.
+  complete?: Complete;
+  about?: string;
+
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     migrate(ctx.storage.sql);
-    initAsks(ctx.storage.sql);
   }
-  addAsk(a: Omit<Ask, "id" | "createdAt">, ip: string) {
-    return addAsk(this.ctx.storage.sql, a, ip);
+  private model(): Complete {
+    return this.complete ?? workersAi(this.env.AI);
+  }
+  private aboutMd(): string {
+    return this.about ?? ABOUT;
+  }
+
+  // The MCP door's submit_ask. Null when the line is over its cap. The cap check and the insert are one
+  // synchronous step; the urgent push comes after.
+  async submit(a: Omit<Ask, "id" | "createdAt">, line: string, origin: string): Promise<string | null> {
+    const sql = this.ctx.storage.sql;
+    const now = Date.now();
+    if (!take(sql, `ask:${line}`, now, ASKS_PER_LINE_PER_DAY)) return null;
+    const id = hex(8);
+    const token = addAsk(sql, { ...a, id, createdAt: now });
+    if (a.urgency === "urgent") await pushUrgent(sql, this.env, origin, id, now);
+    return token;
   }
   askStatus(token: string) {
     return askStatus(this.ctx.storage.sql, token);
@@ -31,14 +52,33 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   }
 
   async fetch(req: Request): Promise<Response> {
-    return owner(req, this.ctx.storage.sql, this.env.SAGE_INTAKE_OWNER_SECRET);
+    return owner(req, this.ctx.storage.sql, this.env.SAGE_INTAKE_OWNER_SECRET, (id) => this.ensureDraft(id));
   }
 
-  openSession(ipHash: string, now: number): string | null {
-    return openSession(this.ctx.storage.sql, ipHash, now);
+  // Drafts the reply for an open ask that has none yet, with the same free slots the visitor sees.
+  async ensureDraft(id: string): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const a = sql.exec("SELECT sender, urgency, body, draft, status FROM asks WHERE id = ?", id).toArray()[0];
+    if (!a || a.draft || a.status !== "open") return;
+    const about = this.aboutMd();
+    const draft = await draftReply(this.model(), about, await this.calendar(about), {
+      sender: String(a.sender), urgency: String(a.urgency), body: String(a.body),
+    });
+    sql.exec("UPDATE asks SET draft = ? WHERE id = ? AND draft = ''", draft, id);
   }
-  chat(sid: string, text: string, now: number): Promise<Turn> {
-    return chatTurn(this.ctx.storage.sql, { sid, text, now }, { complete: workersAi(this.env.AI), about: ABOUT });
+
+  openSession(lineHash: string, now: number): string | null {
+    return openSession(this.ctx.storage.sql, lineHash, now);
+  }
+  async chat(sid: string, text: string, now: number, origin: string): Promise<Turn> {
+    const sql = this.ctx.storage.sql;
+    const about = this.aboutMd();
+    return chatTurn(sql, { sid, text, now }, {
+      complete: this.model(),
+      about,
+      slots: await this.calendar(about),
+      onUrgent: (id) => pushUrgent(sql, this.env, origin, id, now),
+    });
   }
 
   async calendar(about: string): Promise<string> {
@@ -58,7 +98,12 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     await s.setAlarm(Date.now() + REFRESH);
     const url = this.env.SAGE_INTAKE_ICS_URL;
     if (!url) return;
-    const res = await fetch(url);
+    let res: Response;
+    try {
+      res = await send(this.env, url, { method: "GET" });
+    } catch {
+      return;
+    }
     if (!res.ok) return;
     const now = Date.now();
     try {
@@ -73,8 +118,10 @@ export default {
   async fetch(req, env, ctx): Promise<Response> {
     const path = new URL(req.url).pathname;
     if (path === "/mcp") return agentDoor(req, env, ctx);
+    // On purpose before /owner/*: this exact path is the home pull, bearer token only, and the owner's
+    // cookie never opens it. Every other /owner path is the owner's pages, cookie only (test/v1.test.ts).
     if (path === "/owner/asks") return homePull(req, env);
-    if (path === "/owner" || path.startsWith("/owner/")) return env.INTAKE.get(env.INTAKE.idFromName("intake")).fetch(req);
+    if (path === "/owner" || path.startsWith("/owner/")) return intake(env).fetch(req);
     return (await visitorRoutes(req, env)) ?? new Response("Not found", { status: 404 });
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

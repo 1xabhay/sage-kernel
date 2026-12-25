@@ -12,7 +12,7 @@ import {
   fakeOutside,
   intakeStub,
   ownerSession,
-  pull,
+  pullAll,
   status,
   submit,
   visitor,
@@ -23,8 +23,8 @@ afterEach(() => vi.restoreAllMocks());
 
 const go = (path: string, init?: RequestInit) => exports.default.fetch(BASE + path, { redirect: "manual", ...init });
 const sql = <T>(fn: (sql: SqlStorage) => T) => runInDurableObject(intakeStub(), (_o, s) => fn(s.storage.sql));
-const ntfy = (calls: Request[]) => calls.filter((r) => new URL(r.url).hostname === "ntfy.sh");
-const pulled = async () => ((await (await pull()).json()) as { asks: { id: string; want: string; door: string }[] }).asks;
+const ntfy = (calls: { url: string; body: string }[]) => calls.filter((r) => new URL(r.url).hostname === "ntfy.sh");
+const pulled = pullAll;
 const field = (html: string, name: string) => html.match(new RegExp(`name="${name}" value="([^"]*)"`))?.[1] ?? "";
 
 describe("one shared schema", () => {
@@ -84,7 +84,7 @@ describe("ntfy push from both doors", () => {
     });
     const pushes = ntfy(calls);
     expect(pushes).toHaveLength(1);
-    const raw = await pushes[0].text();
+    const raw = pushes[0].body;
     for (const leak of ["VIS-SENDER", "VIS-WANT", "VIS-TEXT"]) expect(raw).not.toContain(leak);
     const body = JSON.parse(raw);
     const id = body.message.split("#")[1];
@@ -98,7 +98,7 @@ describe("ntfy push from both doors", () => {
   it("an urgent MCP ask's link opens the ask on the owner page", async () => {
     const calls = fakeOutside();
     await submit({ from: "bot", want: "MCP-URGENT-WANT", urgency: "urgent" }, "198.51.100.51");
-    const id = JSON.parse(await ntfy(calls)[0].text()).message.split("#")[1];
+    const id = JSON.parse(ntfy(calls)[0].body).message.split("#")[1];
     const { cookie } = await ownerSession();
     const page = await go(`/owner/ask/${id}`, { headers: { cookie } });
     expect(page.status).toBe(200);

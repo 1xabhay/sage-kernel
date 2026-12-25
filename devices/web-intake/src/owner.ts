@@ -1,7 +1,7 @@
 // The owner's pages (plan C2, C5, C6, C13): a one-time setup link sets the cookie; then the list of asks by
 // contact, one ask with approve and decline, and per-contact erase. Every POST needs the session's CSRF token.
 // ponytail: sessions never expire on the server; Cloudflare Access or a passkey replaces this on day 2.
-import { approve, migrate, sha256 } from "./db";
+import { approve, sha256 } from "./db";
 import { mailto, release } from "./effects";
 
 const COOKIE = "owner";
@@ -47,7 +47,7 @@ function cookieValue(req: Request): string | null {
 async function session(sql: SqlStorage, req: Request): Promise<{ csrf: string } | null> {
   const t = cookieValue(req);
   if (!t) return null;
-  const row = sql.exec("SELECT csrf FROM sessions WHERE tokenHash = ?", await sha256(t)).toArray()[0];
+  const row = sql.exec("SELECT csrf FROM owner_sessions WHERE tokenHash = ?", await sha256(t)).toArray()[0];
   return row ? { csrf: String(row.csrf) } : null;
 }
 
@@ -57,7 +57,7 @@ async function setup(sql: SqlStorage, given: string, secret: string | undefined)
   const used = sql.exec("INSERT OR IGNORE INTO setup_used (secretHash) VALUES (?)", await sha256(secret));
   if (used.rowsWritten === 0) return no(403); // one time only; rotate the secret for a new device
   const t = token();
-  sql.exec("INSERT INTO sessions (tokenHash, csrf, createdAt) VALUES (?, ?, ?)", await sha256(t), token(), Date.now());
+  sql.exec("INSERT INTO owner_sessions (tokenHash, csrf, createdAt) VALUES (?, ?, ?)", await sha256(t), token(), Date.now());
   return new Response(null, {
     status: 303,
     headers: {
@@ -70,7 +70,7 @@ async function setup(sql: SqlStorage, given: string, secret: string | undefined)
 
 function list(sql: SqlStorage, csrf: string): Response {
   const rows = sql
-    .exec("SELECT id, door, sender, contact, want, urgency, status FROM asks ORDER BY COALESCE(contact, sender), createdAt")
+    .exec("SELECT id, channel, sender, contact, body, urgency, status FROM asks ORDER BY COALESCE(contact, sender), created_at")
     .toArray();
   const groups = new Map<string, typeof rows>();
   for (const r of rows) {
@@ -81,21 +81,22 @@ function list(sql: SqlStorage, csrf: string): Response {
   for (const [contact, asks] of groups) {
     html += `<h2>${esc(contact)}</h2><ul>`;
     for (const a of asks)
-      html += `<li>${esc(a.urgency)}, ${esc(a.status)}: ${esc(a.door)} that claims to be ${esc(a.sender)}: ` +
-        `<a href="/owner/ask/${encodeURIComponent(String(a.id))}">${esc(a.want)}</a></li>`;
+      html += `<li>${esc(a.urgency)}, ${esc(a.status)}: ${esc(a.channel)} that claims to be ${esc(a.sender)}: ` +
+        `<a href="/owner/ask/${encodeURIComponent(String(a.id))}">${esc(a.body)}</a></li>`;
     html += `</ul><form method="post" action="/owner/erase"><input type="hidden" name="contact" value="${esc(contact)}">` +
       `<input type="hidden" name="csrf" value="${esc(csrf)}"><button>Erase everything from this contact</button></form>`;
   }
   return page("Asks", html);
 }
 
-async function askPage(sql: SqlStorage, id: string, csrf: string): Promise<Response> {
+async function askPage(sql: SqlStorage, id: string, csrf: string, ensureDraft: Drafter): Promise<Response> {
+  await ensureDraft(id);
   const a = sql.exec("SELECT * FROM asks WHERE id = ?", id).toArray()[0];
   if (!a) return no(404);
   return page(
     `Ask #${id}`,
-    `<p>${esc(a.door)} that claims to be ${esc(a.sender)} (${esc(a.contact)}), ${esc(a.urgency)}, ${esc(a.status)}</p>` +
-      `<h2>What they want</h2><p>${esc(a.want)}</p><h2>Draft reply</h2><pre>${esc(a.draft)}</pre>` +
+    `<p>${esc(a.channel)} that claims to be ${esc(a.sender)} (${esc(a.contact)}), ${esc(a.urgency)}, ${esc(a.status)}</p>` +
+      `<h2>What they want</h2><p>${esc(a.body)}</p><h2>Draft reply</h2><pre>${esc(a.draft)}</pre>` +
       `<form method="post"><input type="hidden" name="csrf" value="${esc(csrf)}">` +
       `<input type="hidden" name="hash" value="${await sha256(String(a.draft))}">` +
       `<button name="decision" value="approve">Approve and release this reply</button> ` +
@@ -109,6 +110,7 @@ async function decideAsk(sql: SqlStorage, id: string, f: URLSearchParams): Promi
   const decision = f.get("decision");
   if (decision !== "approve" && decision !== "decline") return no(400);
   if (a.status !== "open" || f.get("hash") !== (await sha256(String(a.draft)))) return no(409);
+  if (decision === "approve" && !a.draft) return no(409); // nothing drafted yet: open the ask first
   const now = Date.now();
   if (decision === "decline") {
     sql.exec("UPDATE asks SET status = 'declined' WHERE id = ?", id);
@@ -117,7 +119,7 @@ async function decideAsk(sql: SqlStorage, id: string, f: URLSearchParams): Promi
   if (!approve(sql, id, "send_email", String(f.get("hash")), now) || !(await release(sql, id, "owner", now)))
     return no(409);
   sql.exec("UPDATE asks SET status = 'approved' WHERE id = ?", id);
-  const link = mailto(String(a.contact ?? ""), `Re: ${String(a.want).slice(0, 80)}`, String(a.draft));
+  const link = mailto(String(a.contact ?? ""), `Re: ${String(a.body).slice(0, 80)}`, String(a.draft));
   return page(
     `Ask #${id}`,
     "<p>Approved. The reply is released to the sender's status link.</p>" +
@@ -135,8 +137,11 @@ function erase(sql: SqlStorage, contact: string): Response {
   return new Response(null, { status: 303, headers: { location: "/owner" } });
 }
 
-export async function owner(req: Request, sql: SqlStorage, secret: string | undefined): Promise<Response> {
-  migrate(sql);
+// Writes the ask's draft if it has none (the Intake object's model call). Only a signed-in GET of the ask
+// page calls it, so no visitor or agent can spend the model on drafts.
+export type Drafter = (askId: string) => Promise<void>;
+
+export async function owner(req: Request, sql: SqlStorage, secret: string | undefined, ensureDraft: Drafter): Promise<Response> {
   const path = new URL(req.url).pathname;
   const setupMatch = path.match(/^\/owner\/setup\/([^/]+)$/);
   if (setupMatch) return req.method === "GET" ? setup(sql, decodeURIComponent(setupMatch[1]), secret) : no(405);
@@ -146,7 +151,7 @@ export async function owner(req: Request, sql: SqlStorage, secret: string | unde
   const askMatch = path.match(/^\/owner\/ask\/([A-Za-z0-9_-]{1,64})$/);
   if (req.method === "GET") {
     if (path === "/owner") return list(sql, s.csrf);
-    if (askMatch) return askPage(sql, askMatch[1], s.csrf);
+    if (askMatch) return askPage(sql, askMatch[1], s.csrf, ensureDraft);
     return no(404);
   }
   if (req.method !== "POST") return no(405);

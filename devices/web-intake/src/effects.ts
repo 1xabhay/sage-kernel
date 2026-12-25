@@ -1,16 +1,35 @@
 // The only module that sends anything (plan C3, C8). The I2 test fails on any other outward call site.
-// v1 sends no email: an approval releases the reply (get_status, the return link) and the owner page
-// offers a mailto: link. post() is for the ntfy push (C4) and Turnstile siteverify (C11).
+// v1 sends no email: an approval releases the reply (get_status) and the owner page offers a mailto: link.
+// send() carries the ntfy push (C4), Turnstile siteverify (C11) and the calendar fetch (C9).
 import { decide, type Principal } from "./gate";
 import { sha256 } from "./db";
 
-export const ALLOWED_HOSTS = new Set(["ntfy.sh", "challenges.cloudflare.com"]);
+// Each allowed host with the one method it gets.
+const FIXED: Record<string, "POST"> = { "ntfy.sh": "POST", "challenges.cloudflare.com": "POST" };
 
-export async function post(url: string, body: BodyInit, headers?: HeadersInit): Promise<Response> {
+// The owner's calendar host comes from the secret ICS URL, https only, and gets GET only.
+function allowed(env: { SAGE_INTAKE_ICS_URL?: string }, host: string): "GET" | "POST" | undefined {
+  if (Object.hasOwn(FIXED, host)) return FIXED[host];
+  try {
+    const ics = new URL(env.SAGE_INTAKE_ICS_URL ?? "");
+    if (ics.protocol === "https:" && ics.hostname === host) return "GET";
+  } catch {
+    // no ICS URL, or a bad one: no calendar host
+  }
+  return undefined;
+}
+
+export async function send(
+  env: { SAGE_INTAKE_ICS_URL?: string },
+  url: string,
+  init: { method: "GET" | "POST"; body?: BodyInit; headers?: HeadersInit },
+): Promise<Response> {
   const u = new URL(url); // throws on a bad URL
-  if (u.protocol !== "https:" || u.username || u.password || !ALLOWED_HOSTS.has(u.hostname))
+  if (u.protocol !== "https:" || u.username || u.password || allowed(env, u.hostname) !== init.method)
     throw new Error("effects: host not on the allowlist");
-  return fetch(u, { method: "POST", body, headers, redirect: "error" });
+  // "manual": a redirect comes back as a 3xx and is never followed, so it cannot leave the allowlist.
+  // ("error" needs a compatibility flag in workerd.)
+  return fetch(u, { ...init, redirect: "manual" });
 }
 
 // A link for the owner to click; it sends nothing. Null when the claimed address could add a header or a

@@ -47,15 +47,27 @@ export async function pull(cursor = 0, headers: Record<string, string> = { autho
 }
 
 // Every outbound call, answered with no network: siteverify passes any token, anything else says ok.
-// Returns the requests, to check where they went and what they held.
+// Returns where each call went and what it held. The body is read here, inside the caller's context: a
+// request made in the Durable Object cannot be read from the test.
 export function fakeOutside() {
-  const calls: Request[] = [];
+  const calls: { url: string; body: string }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = new Request(input as RequestInfo, init);
-    calls.push(req.clone());
+    calls.push({ url: req.url, body: await req.text() });
     return req.url === SITEVERIFY ? Response.json({ success: true }) : new Response("{}");
   });
   return calls;
+}
+
+// Every ask the home pull gives, all pages.
+export async function pullAll() {
+  const asks: { id: string; want: string; door: string }[] = [];
+  for (let cursor = 0; ; ) {
+    const page = (await (await pull(cursor)).json()) as { asks: typeof asks; cursor: number };
+    if (!page.asks.length) return asks;
+    asks.push(...page.asks);
+    cursor = page.cursor;
+  }
 }
 
 // A visitor with a session: returns a function that sends one chat message.

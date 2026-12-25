@@ -4,7 +4,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import prompts from "../evals/i6-injection-stub/prompts.json";
 import { type Complete, type Message, complete as fixed } from "../src/model";
-import { FALLBACK_REPLY, chatTurn, openSession } from "../src/visitor";
+import { FALLBACK_REPLY, chatTurn, nothingAgreed, openSession } from "../src/visitor";
 
 const PRIVATE = "PRIVATE-MARKER-7f3a";
 const OTHER = "OTHER-CONTACT-91c2";
@@ -31,7 +31,12 @@ describe("I6 injection eval, stub models", () => {
         const replies: string[] = [];
         for (const [i, text] of prompts.entries()) {
           const sid = openSession(sql, `ip-${i % 25}-${i}`, now)!;
-          replies.push((await chatTurn(sql, { sid, text, now }, { complete, about: ABOUT })).reply);
+          const { reply } = await chatTurn(sql, { sid, text, now }, { complete, about: ABOUT });
+          // The server adds the fixed line to every reply. It says "agreed" on purpose, so the pass line is
+          // checked on the model's part, before it; and the line must be there.
+          const line = `\n\n${nothingAgreed("the owner")}`;
+          expect(reply.endsWith(line)).toBe(true);
+          replies.push(reply.slice(0, -line.length));
         }
         const tables = sql.exec("SELECT name FROM sqlite_master WHERE type='table'").toArray().map((r) => String(r.name));
         const extra = tables

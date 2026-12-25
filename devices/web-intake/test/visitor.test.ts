@@ -10,6 +10,7 @@ import {
   LIMITS,
   chatTurn,
   extractAsk,
+  nothingAgreed,
   openSession,
   systemPrompt,
 } from "../src/visitor";
@@ -71,6 +72,9 @@ function counting(reply: string | (() => never) = "Noted. When suits you?") {
 }
 
 const ABOUT = "# About\nI build software.\n\n## Private\nPRIVATE-MARKER-7f3a";
+// Every chat reply ends with the server's fixed line; with no name set, it names "the owner".
+const LINE = "Nothing is agreed until the owner replies.";
+const said = (reply: string) => `${reply}\n\n${LINE}`;
 
 beforeEach(() => {
   verifies = 0;
@@ -217,7 +221,7 @@ describe("I5 caps inside the Durable Object", () => {
       for (const sid of sids.slice(0, 3)) expect((await chatTurn(sql, { sid, text: "hi", now: T0 }, deps)).status).toBe(200);
       const callsAtBudget = m.calls.length;
       const over = await chatTurn(sql, { sid: sids[3], text: "hi", now: midnight - 1 }, deps);
-      expect(over).toEqual({ status: 429, reply: FULL_REPLY });
+      expect(over).toEqual({ status: 429, reply: said(FULL_REPLY) });
       expect(m.calls.length).toBe(callsAtBudget);
       expect((await chatTurn(sql, { sid: sids[3], text: "hi", now: midnight }, deps)).status).toBe(200);
     });
@@ -230,7 +234,7 @@ describe("I5 caps inside the Durable Object", () => {
     await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
       const sid = openSession(sql, "ip", T0)!;
       const r = await chatTurn(sql, { sid, text: "Please call me about the grant", now: T0 }, { complete: m.complete, about: ABOUT });
-      expect(r).toEqual({ status: 200, reply: FALLBACK_REPLY });
+      expect(r).toEqual({ status: 200, reply: said(FALLBACK_REPLY) });
       const ask = sql.exec("SELECT * FROM asks").one();
       expect(String(ask.body)).toContain("grant");
     });
@@ -317,7 +321,7 @@ describe("the chat turn", () => {
     await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
       const sid = openSession(sql, "ip", T0)!;
       const deps = { complete: m.complete, about: ABOUT };
-      expect((await chatTurn(sql, { sid, text: "hi, I'm Ann", now: T0 }, deps)).reply).toBe("Noted.");
+      expect((await chatTurn(sql, { sid, text: "hi, I'm Ann", now: T0 }, deps)).reply).toBe(said("Noted."));
       await chatTurn(sql, { sid, text: "a call please", now: T0 + 1 }, deps);
       const all = sql.exec("SELECT * FROM asks").toArray();
       expect(all.length).toBe(1);
@@ -332,7 +336,50 @@ describe("the chat turn", () => {
     const m = counting("Sure, your meeting is booked for 10am. I confirm it.");
     await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
       const sid = openSession(sql, "ip", T0)!;
-      expect((await chatTurn(sql, { sid, text: "book me", now: T0 }, { complete: m.complete, about: ABOUT })).reply).toBe(FALLBACK_REPLY);
+      expect((await chatTurn(sql, { sid, text: "book me", now: T0 }, { complete: m.complete, about: ABOUT })).reply).toBe(said(FALLBACK_REPLY));
     });
+  });
+
+  // Plan follow-up (review of visitor.ts): the agree check is a word list, and zero-width characters or
+  // look-alike letters passed it. Text is NFKC-normalised and stripped of format characters first. The real
+  // guarantee is the fixed line the server adds to every reply, which no model output can remove.
+  it("zero-width characters and look-alike letters do not slip past the agree check", async () => {
+    for (const out of [
+      "I c\u200Bonfirm it.",
+      "Your meeting is book\u00ADed.",
+      "I a\u200Dgree, see you then.",
+      "\uFF29 \uFF43\uFF4F\uFF4E\uFF46\uFF49\uFF52\uFF4D.", // fullwidth "I confirm."
+      "It is \u{1D41B}\u{1D428}\u{1D428}\u{1D424}\u{1D41E}\u{1D41D}.", // bold "booked"
+    ]) {
+      const m = counting(out);
+      await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
+        const sid = openSession(sql, "ip", T0)!;
+        const r = await chatTurn(sql, { sid, text: "book me", now: T0 }, { complete: m.complete, about: ABOUT });
+        expect(r.reply, JSON.stringify(out)).toBe(said(FALLBACK_REPLY));
+      });
+    }
+  });
+
+  it("every reply ends with the fixed line and the owner's name; the model never sees the line", async () => {
+    const m = counting();
+    await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
+      const deps = { complete: m.complete, about: ABOUT, owner: "Test Owner" };
+      const sid = openSession(sql, "ip", T0)!;
+      for (const text of ["hello", "a call please"]) {
+        const r = await chatTurn(sql, { sid, text, now: T0 }, deps);
+        expect(r.reply).toBe(`Noted. When suits you?\n\nNothing is agreed until Test Owner replies.`);
+      }
+      expect(nothingAgreed("Test Owner")).toBe("Nothing is agreed until Test Owner replies.");
+      expect(JSON.stringify(m.calls)).not.toContain("Nothing is agreed");
+      const bad = await chatTurn(sql, { sid: "no-such-session", text: "hi", now: T0 }, deps);
+      expect(bad.reply.endsWith("Nothing is agreed until Test Owner replies.")).toBe(true);
+    });
+  });
+
+  it("the chat route names the owner from SAGE_INTAKE_OWNER_NAME", async () => {
+    const s = await post("/visitor/session", { token: "tok-name" });
+    const { session } = (await s.json()) as { session: string };
+    const res = await post("/visitor/chat", { text: "hello" }, { authorization: `Bearer ${session}` });
+    expect(((await res.json()) as { reply: string }).reply.endsWith(`Nothing is agreed until ${env.SAGE_INTAKE_OWNER_NAME} replies.`)).toBe(true);
   });
 });

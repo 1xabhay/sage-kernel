@@ -5,6 +5,9 @@ import { ABOUT } from "./about";
 import { workersAi } from "./model";
 import { type Turn, chatTurn, openSession } from "./visitor";
 import { visitorRoutes } from "./visitor-door";
+import { agentDoor } from "./agentdoor";
+import { addAsk, askStatus, asksAfter, homePull, initAsks } from "./asks";
+import type { Ask } from "./types";
 import { busy, freeSlots, hours, promptLine, type Interval } from "./calendar";
 
 const DAY = 86_400_000;
@@ -15,6 +18,16 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
     migrate(ctx.storage.sql);
+    initAsks(ctx.storage.sql);
+  }
+  addAsk(a: Omit<Ask, "id" | "createdAt">, ip: string) {
+    return addAsk(this.ctx.storage.sql, a, ip);
+  }
+  askStatus(token: string) {
+    return askStatus(this.ctx.storage.sql, token);
+  }
+  asksAfter(cursor: number) {
+    return asksAfter(this.ctx.storage.sql, cursor);
   }
 
   async fetch(req: Request): Promise<Response> {
@@ -57,8 +70,10 @@ export class Intake extends DurableObject<Cloudflare.Env> {
 }
 
 export default {
-  async fetch(req, env): Promise<Response> {
+  async fetch(req, env, ctx): Promise<Response> {
     const path = new URL(req.url).pathname;
+    if (path === "/mcp") return agentDoor(req, env, ctx);
+    if (path === "/owner/asks") return homePull(req, env);
     if (path === "/owner" || path.startsWith("/owner/")) return env.INTAKE.get(env.INTAKE.idFromName("intake")).fetch(req);
     return (await visitorRoutes(req, env)) ?? new Response("Not found", { status: 404 });
   },
@@ -76,6 +91,8 @@ declare global {
       AI: Ai;
       SAGE_INTAKE_TURNSTILE_SECRET?: string;
       SAGE_INTAKE_SESSION_KEY?: string;
+      SAGE_INTAKE_HOME_TOKEN?: string;
+      SAGE_INTAKE_NTFY_TOPIC?: string;
     }
   }
 }

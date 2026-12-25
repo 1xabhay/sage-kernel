@@ -13,6 +13,8 @@ export default defineConfig({
           SAGE_INTAKE_ICS_URL: "https://calendar.example/secret.ics",
           SAGE_INTAKE_TURNSTILE_SECRET: "1x0000000000000000000000000000000AA",
           SAGE_INTAKE_SESSION_KEY: "test-only-session-key-not-a-secret-000000",
+          SAGE_INTAKE_HOME_TOKEN: "test-home-token-not-a-secret-0123456789",
+          SAGE_INTAKE_NTFY_TOPIC: "test-topic-not-a-secret",
         },
       },
     }),

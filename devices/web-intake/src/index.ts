@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ASKS_PER_DAY, addAsk, askStatus, hex, intake, migrate, take } from "./db";
+import { ASKS_PER_48_PER_DAY, ASKS_PER_DAY, addAsk, site48, askStatus, hex, intake, migrate, take } from "./db";
 import { owner } from "./owner";
 import { ABOUT } from "./about";
 import { type Complete, workersAi } from "./model";
@@ -45,8 +45,14 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   async submit(a: Omit<Ask, "id" | "createdAt">, line: string, origin: string): Promise<string | null> {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
-    // The line's cap first: a capped line must not use up the day's ceiling.
-    if (!take(sql, `ask:${line}`, now, ASKS_PER_LINE_PER_DAY) || !take(sql, "asks", now, ASKS_PER_DAY)) return null;
+    // The line's cap first, then its /48's: a capped line must not use up the wider caps.
+    const site = site48(line);
+    if (
+      !take(sql, `ask:${line}`, now, ASKS_PER_LINE_PER_DAY) ||
+      (site && !take(sql, `ask:${site}`, now, ASKS_PER_48_PER_DAY)) ||
+      !take(sql, "asks:agent", now, ASKS_PER_DAY.agent)
+    )
+      return null;
     const id = hex(8);
     const token = addAsk(sql, { ...a, id, createdAt: now });
     if (a.urgency === "urgent") await pushUrgent(sql, this.env, origin, id, now);

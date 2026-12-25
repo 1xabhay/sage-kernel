@@ -80,7 +80,7 @@ worst file these limits allow is in `src/calendar.ts`.
 
 | Route | Who | What it does |
 |---|---|---|
-| `POST /mcp` | Any agent (MCP, Streamable HTTP, no auth) | Two tools. `submit_ask` keeps an ask and gives a token. `get_status` gives `{"status": ...}` by that token, and after you approve, `"reply"` with your reply. 3 asks for each line (an IPv4 address or an IPv6 /64) in each UTC day, and 200 for both doors together. |
+| `POST /mcp` | Any agent (MCP, Streamable HTTP, no auth) | Two tools. `submit_ask` keeps an ask and gives a token. `get_status` gives `{"status": ...}` by that token, and after you approve, `"reply"` with your reply. 3 asks for each line (an IPv4 address or an IPv6 /64) in each UTC day, 10 for each IPv6 /48, and 200 for this door. |
 | `GET /owner/asks?cursor=N` | Home Sage, with `Authorization: Bearer <SAGE_INTAKE_HOME_TOKEN>` | Gives the asks after the cursor, and the next cursor. It takes no body. No route accepts data from home. |
 
 The owner sees each sender as "claims to be ...". Sage does not check who the sender is.
@@ -120,8 +120,8 @@ Put one script tag on your contact page:
 
 Caps (`LIMITS` in `src/visitor.ts`): 2 KB per message, 20 turns per session, 5 sessions per line per day,
 200 turns a day for the whole site, and at most 50 of them from one line. A line is an IPv4 address or an
-IPv6 /64, as a keyed hash. Both doors together store at most 200 new asks a day (`ASKS_PER_DAY` in
-`src/db.ts`). Over a cap, Sage answers 429 and calls no model. The day is UTC.
+IPv6 /64, as a keyed hash. Each door stores at most 200 new asks a day (`ASKS_PER_DAY` in `src/db.ts`), so
+the MCP door cannot use up the visitor door's day. Over a cap, Sage answers 429 and calls no model. The day is UTC.
 
 Secrets: `SAGE_INTAKE_TURNSTILE_SECRET` and `SAGE_INTAKE_SESSION_KEY` (32 or more random characters). Without
 them the visitor routes answer 503.

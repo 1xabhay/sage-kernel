@@ -12,7 +12,7 @@ export const LIMITS = {
   ipSessionsPerDay: 5,
   dailyTurns: 200,
   lineTurnsPerDay: 50,
-  asksPerDay: ASKS_PER_DAY,
+  asksPerDay: ASKS_PER_DAY.visitor,
 };
 export type Limits = typeof LIMITS;
 
@@ -128,7 +128,7 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
   if (
     !take(sql, `turns:${s.line}`, t.now, limits.lineTurnsPerDay) ||
     !take(sql, "turns", t.now, limits.dailyTurns) ||
-    (isNew && !take(sql, "asks", t.now, limits.asksPerDay))
+    (isNew && !take(sql, "asks:visitor", t.now, limits.asksPerDay))
   )
     return { status: 429, reply: FULL_REPLY };
   // The ask is stored now, in the same synchronous step as the cap, so a parallel turn of this session sees

@@ -85,9 +85,9 @@ describe("the day's ceilings on stored asks", () => {
   it(`one IPv6 /48 stores at most ${ASKS_PER_48_PER_DAY} agent asks a day, across its /64s`, async () => {
     const ask = { from: "v6 farm", want: "w48", urgency: "low" };
     let kept = 0;
-    for (let i = 0; i < 6; i++) for (let j = 1; j <= 3; j++) if (!(await submit(ask, `2001:db8:48:${i}::${j}`)).isError) kept++;
+    for (let i = 0; i < 6; i++) for (let j = 1; j <= 3; j++) if (!(await submit(ask, `2001:db8:4a8:${i}::${j}`)).isError) kept++;
     expect(kept).toBe(ASKS_PER_48_PER_DAY);
-    expect((await submit(ask, "2001:db8:49::1")).isError).toBeFalsy(); // another /48
+    expect((await submit(ask, "2001:db8:4a9::1")).isError).toBeFalsy(); // another /48 (the push test uses 2001:db8:0-63)
   });
 });
 

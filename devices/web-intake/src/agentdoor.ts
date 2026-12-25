@@ -25,7 +25,7 @@ export function agentDoor(req: Request, env: Cloudflare.Env, ctx: ExecutionConte
       },
       async (a) => {
         const token = await box.submit({ door: "agent", ...a }, line, origin);
-        if (!token) return text("Limit reached: 3 asks a day from one address. Try again tomorrow (UTC).", true);
+        if (!token) return text("Limit reached for today. Try again tomorrow (UTC).", true);
         return text(token);
       },
     );

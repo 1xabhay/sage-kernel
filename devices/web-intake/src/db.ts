@@ -23,7 +23,7 @@ export function migrate(sql: SqlStorage): void {
     -- What effects.ts released; get_status reads it.
     CREATE TABLE IF NOT EXISTS outbox (askId TEXT NOT NULL, action TEXT NOT NULL, text TEXT NOT NULL,
       at INTEGER NOT NULL);
-    -- Daily counters, keyed by what they count: a normalised line (ask:, session:), an ask (push:<id>),
+    -- Daily counters, keyed by what they count: a normalised line or /48 (ask:, session:), an ask (push:<id>),
     -- or the whole Worker (turns, push).
     CREATE TABLE IF NOT EXISTS caps (day INTEGER NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL,
       PRIMARY KEY (day, key));
@@ -52,9 +52,14 @@ export function addAsk(sql: SqlStorage, ask: Ask, draft = ""): string {
 
 export const utcDay = (now: number) => Math.floor(now / DAY_MS);
 
-// Asks stored in one UTC day from both doors together, so many lines cannot fill the store or the owner's list.
-// Over it, both doors refuse new asks until 00:00 UTC (fail closed, as Sage is "full today").
-export const ASKS_PER_DAY = 200;
+// Asks stored in one UTC day, so many lines cannot fill the store or the owner's list. Each door has its own
+// ceiling (caps keys asks:agent and asks:visitor), so the anonymous MCP door cannot use up the visitor door's
+// day. Over it, that door refuses new asks until 00:00 UTC (fail closed, as Sage is "full today").
+export const ASKS_PER_DAY = { agent: 200, visitor: 200 };
+// The MCP door's cap on one IPv6 /48 (one site), across all its /64 lines.
+export const ASKS_PER_48_PER_DAY = 10;
+// The /48 of a normalised IPv6 line ("a:b:c:d::/64"); null for IPv4.
+export const site48 = (line: string) => (line.endsWith("::/64") ? `${line.split(":").slice(0, 3).join(":")}::/48` : null);
 
 // Adds 1 to today's counter for key if it is under limit; false when the cap is reached. Synchronous, so
 // the check and the write are one step in the DO. Counters reset at 00:00 UTC.

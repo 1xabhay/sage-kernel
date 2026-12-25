@@ -6,10 +6,13 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
+      remoteBindings: false,
       miniflare: {
         bindings: {
           SAGE_INTAKE_OWNER_SECRET: "test-only-not-a-secret-".padEnd(43, "0"),
           SAGE_INTAKE_ICS_URL: "https://calendar.example/secret.ics",
+          SAGE_INTAKE_TURNSTILE_SECRET: "1x0000000000000000000000000000000AA",
+          SAGE_INTAKE_SESSION_KEY: "test-only-session-key-not-a-secret-000000",
         },
       },
     }),

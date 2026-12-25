@@ -894,6 +894,13 @@ class Persona(unittest.TestCase):
         for primer in ("show feelings", "lives in", "silence is fine", "mostly answer with a move", "emote"):
             self.assertNotIn(primer, persona)
 
+    def test_the_persona_says_sage_can_look_things_up_and_never_to_deny_it(self):
+        """Live (2026-12-24, §39 B): "I don't have web access", said twice, though Sage searches when asked."""
+        persona = policy.PERSONA.lower()
+        for needle in ("look things up on the web when they ask", "never say you have no web access",
+                       "if you did not look it up, say so and offer to"):
+            self.assertIn(needle, persona)
+
     def test_a_speech_body_with_no_moves_is_told_what_it_is_by_its_manifest_alone(self):
         """A Mac's microphone and speaker, or glasses: no robot, and nobody "in front of" it."""
         body = "A Mac computer: its microphone and speaker. No camera, nothing that moves."

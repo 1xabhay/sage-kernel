@@ -6,6 +6,7 @@ The journal sequence is every device's cursor; deliveries are derived from it, s
 import json
 import os
 import sqlite3
+import sys
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -74,6 +75,8 @@ class Journal:
             head = connection.execute("SELECT coalesce(max(sequence), 0) FROM journal").fetchone()[0]
             row = connection.execute("SELECT state FROM checkpoint WHERE id = 1").fetchone()
         self.stamp = stamp
+        if head < self.head:  # another process only ever adds rows: a read raced this process's own commit
+            print(f"sage: the journal went back from {self.head} to {head}: a read raced a commit", file=sys.stderr)
         if head != self.head:
             self.head, self.state = head, replace(self.state, facts=policy.decode(json.loads(row[0])).facts)
 

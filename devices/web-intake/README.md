@@ -64,7 +64,7 @@ busy times at once. If the host is down, Sage keeps them for 90 minutes, then of
 forgets the old times before it starts, so a read cut short leaves no times, not old ones. The visitor's model and the draft get at most 3 free times.
 
 Your about.md is a secret, not a file in the repo, so its private part never lands in git:
-`npx wrangler secret put SAGE_INTAKE_ABOUT < about.md`. Only the part above `## Private` reaches the model.
+`npx wrangler secret put SAGE_INTAKE_ABOUT < about.md`. Only the part above a `Private` heading (any level, any case) reaches the model; with no such heading, all of it does.
 
 Put your hours in about.md, on one line:
 

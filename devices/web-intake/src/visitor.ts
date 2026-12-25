@@ -31,7 +31,8 @@ const SYSTEM_LINE =
   'ASK {"from": "...", "contact": "...", "want": "...", "urgency": "low" | "normal" | "urgent"}';
 
 // Only the part of about.md above "## Private" ever reaches the model.
-export const publicAbout = (md: string) => md.split(/^## Private\b/m)[0].trim();
+// Any heading level, any case, with or without a space: a heading the owner meant as private never reaches the model.
+export const publicAbout = (md: string) => md.split(/^\s{0,3}#{1,6}\s*private\b/im)[0].trim();
 // `slots` is calendar.promptLine(): at most 3 free times, never event text (I4).
 const SLOTS_LINE = "Offer only these times, and only as options: the owner confirms.";
 const withSlots = (slots: string) => (slots ? `\n\n${slots}\n${SLOTS_LINE}` : "");

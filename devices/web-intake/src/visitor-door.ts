@@ -143,9 +143,12 @@ async function replyPage(env: Cloudflare.Env, token: string, line: string, now: 
   const s = await intake(env).replyStatus(await sha256(token), line, now);
   if (s === null) return new Response(null, { status: 429, headers: { "cache-control": "no-store" } });
   if (!s) return none();
+  const name = env.SAGE_INTAKE_OWNER_NAME?.trim().slice(0, 80) || "the owner";
+  const Name = name[0].toUpperCase() + name.slice(1);
   return page(
-    "Your ask",
-    `<p>Status: ${esc(s.status)}</p>` +
-      (s.reply !== undefined ? `<h2>The owner's reply</h2><pre>${esc(s.reply)}</pre>` : "<p>The owner has not replied yet.</p>"),
+    `Your message to ${name}`,
+    s.reply !== undefined
+      ? `<p>${esc(Name)} replied:</p><div class="box">${esc(s.reply)}</div>`
+      : `<p>${esc(Name)} ${s.status === "declined" ? "can't help with this one." : "has not replied yet."}</p>`,
   );
 }

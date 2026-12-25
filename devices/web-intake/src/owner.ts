@@ -1,0 +1,158 @@
+// The owner's pages (plan C2, C5, C6, C13): a one-time setup link sets the cookie; then the list of asks by
+// contact, one ask with approve and decline, and per-contact erase. Every POST needs the session's CSRF token.
+// ponytail: sessions never expire on the server; Cloudflare Access or a passkey replaces this on day 2.
+import { approve, migrate, sha256 } from "./db";
+import { mailto, release } from "./effects";
+
+const COOKIE = "owner";
+
+const ENTITY: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITY[c]);
+
+function page(title: string, body: string, status = 200, headers: HeadersInit = {}): Response {
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+      `<meta name="referrer" content="no-referrer"><title>${esc(title)}</title><h1>${esc(title)}</h1>${body}`,
+    {
+      status,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+        ...headers,
+      },
+    },
+  );
+}
+const no = (status: number) => new Response(null, { status, headers: { "cache-control": "no-store" } });
+
+function token(): string {
+  const b = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function same(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([a, b].map((s) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))));
+  return crypto.subtle.timingSafeEqual(x, y);
+}
+
+function cookieValue(req: Request): string | null {
+  for (const part of (req.headers.get("cookie") ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === COOKIE) return v.join("=");
+  }
+  return null;
+}
+
+async function session(sql: SqlStorage, req: Request): Promise<{ csrf: string } | null> {
+  const t = cookieValue(req);
+  if (!t) return null;
+  const row = sql.exec("SELECT csrf FROM sessions WHERE tokenHash = ?", await sha256(t)).toArray()[0];
+  return row ? { csrf: String(row.csrf) } : null;
+}
+
+async function setup(sql: SqlStorage, given: string, secret: string | undefined): Promise<Response> {
+  if (!secret || secret.length < 32) return no(503); // fails closed with no or a short secret
+  if (!(await same(given, secret))) return no(403);
+  const used = sql.exec("INSERT OR IGNORE INTO setup_used (secretHash) VALUES (?)", await sha256(secret));
+  if (used.rowsWritten === 0) return no(403); // one time only; rotate the secret for a new device
+  const t = token();
+  sql.exec("INSERT INTO sessions (tokenHash, csrf, createdAt) VALUES (?, ?, ?)", await sha256(t), token(), Date.now());
+  return new Response(null, {
+    status: 303,
+    headers: {
+      location: "/owner",
+      "set-cookie": `${COOKIE}=${t}; HttpOnly; Secure; SameSite=Strict; Path=/owner; Max-Age=34560000`,
+      "cache-control": "no-store",
+    },
+  });
+}
+
+function list(sql: SqlStorage, csrf: string): Response {
+  const rows = sql
+    .exec("SELECT id, door, sender, contact, want, urgency, status FROM asks ORDER BY COALESCE(contact, sender), createdAt")
+    .toArray();
+  const groups = new Map<string, typeof rows>();
+  for (const r of rows) {
+    const key = String(r.contact ?? r.sender);
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  let html = "<p>Names and addresses are what the sender claims. They are not checked.</p>";
+  for (const [contact, asks] of groups) {
+    html += `<h2>${esc(contact)}</h2><ul>`;
+    for (const a of asks)
+      html += `<li>${esc(a.urgency)}, ${esc(a.status)}: ${esc(a.door)} that claims to be ${esc(a.sender)}: ` +
+        `<a href="/owner/ask/${encodeURIComponent(String(a.id))}">${esc(a.want)}</a></li>`;
+    html += `</ul><form method="post" action="/owner/erase"><input type="hidden" name="contact" value="${esc(contact)}">` +
+      `<input type="hidden" name="csrf" value="${esc(csrf)}"><button>Erase everything from this contact</button></form>`;
+  }
+  return page("Asks", html);
+}
+
+async function askPage(sql: SqlStorage, id: string, csrf: string): Promise<Response> {
+  const a = sql.exec("SELECT * FROM asks WHERE id = ?", id).toArray()[0];
+  if (!a) return no(404);
+  return page(
+    `Ask #${id}`,
+    `<p>${esc(a.door)} that claims to be ${esc(a.sender)} (${esc(a.contact)}), ${esc(a.urgency)}, ${esc(a.status)}</p>` +
+      `<h2>What they want</h2><p>${esc(a.want)}</p><h2>Draft reply</h2><pre>${esc(a.draft)}</pre>` +
+      `<form method="post"><input type="hidden" name="csrf" value="${esc(csrf)}">` +
+      `<input type="hidden" name="hash" value="${await sha256(String(a.draft))}">` +
+      `<button name="decision" value="approve">Approve and release this reply</button> ` +
+      `<button name="decision" value="decline">Decline</button></form>`,
+  );
+}
+
+async function decideAsk(sql: SqlStorage, id: string, f: URLSearchParams): Promise<Response> {
+  const a = sql.exec("SELECT * FROM asks WHERE id = ?", id).toArray()[0];
+  if (!a) return no(404);
+  const decision = f.get("decision");
+  if (decision !== "approve" && decision !== "decline") return no(400);
+  if (a.status !== "open" || f.get("hash") !== (await sha256(String(a.draft)))) return no(409);
+  const now = Date.now();
+  if (decision === "decline") {
+    sql.exec("UPDATE asks SET status = 'declined' WHERE id = ?", id);
+    return page(`Ask #${id}`, "<p>Declined. Nothing was released.</p>");
+  }
+  if (!approve(sql, id, "send_email", String(f.get("hash")), now) || !(await release(sql, id, "owner", now)))
+    return no(409);
+  sql.exec("UPDATE asks SET status = 'approved' WHERE id = ?", id);
+  const link = mailto(String(a.contact ?? ""), `Re: ${String(a.want).slice(0, 80)}`, String(a.draft));
+  return page(
+    `Ask #${id}`,
+    "<p>Approved. The reply is released to the sender's status link.</p>" +
+      (link ? `<p><a href="${esc(link)}">Send it as an email yourself</a></p>` : ""),
+  );
+}
+
+function erase(sql: SqlStorage, contact: string): Response {
+  const ids = sql.exec("SELECT id FROM asks WHERE COALESCE(contact, sender) = ?", contact).toArray().map((r) => r.id);
+  for (const id of ids) {
+    sql.exec("DELETE FROM approvals WHERE askId = ?", id);
+    sql.exec("DELETE FROM outbox WHERE askId = ?", id);
+    sql.exec("DELETE FROM asks WHERE id = ?", id);
+  }
+  return new Response(null, { status: 303, headers: { location: "/owner" } });
+}
+
+export async function owner(req: Request, sql: SqlStorage, secret: string | undefined): Promise<Response> {
+  migrate(sql);
+  const path = new URL(req.url).pathname;
+  const setupMatch = path.match(/^\/owner\/setup\/([^/]+)$/);
+  if (setupMatch) return req.method === "GET" ? setup(sql, decodeURIComponent(setupMatch[1]), secret) : no(405);
+
+  const s = await session(sql, req);
+  if (!s) return no(401);
+  const askMatch = path.match(/^\/owner\/ask\/([A-Za-z0-9_-]{1,64})$/);
+  if (req.method === "GET") {
+    if (path === "/owner") return list(sql, s.csrf);
+    if (askMatch) return askPage(sql, askMatch[1], s.csrf);
+    return no(404);
+  }
+  if (req.method !== "POST") return no(405);
+  const f = new URLSearchParams(await req.text());
+  if (!(await same(f.get("csrf") ?? "", s.csrf))) return no(403);
+  if (askMatch) return decideAsk(sql, askMatch[1], f);
+  if (path === "/owner/erase") return erase(sql, f.get("contact") ?? "");
+  return no(404);
+}

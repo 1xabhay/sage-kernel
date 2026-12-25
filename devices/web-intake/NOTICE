@@ -6,3 +6,6 @@ This folder is licensed under the Apache License, Version 2.0 (see ../../LICENSE
 The calendar code uses ical.js (https://github.com/kewisch/ical.js), unmodified, as an npm dependency.
 ical.js is licensed under the Mozilla Public License, Version 2.0 (https://mozilla.org/MPL/2.0/).
 Its source is available from the link above.
+
+The gate uses Cedar (@cedar-policy/cedar-wasm, https://github.com/cedar-policy/cedar), unmodified, as an
+npm dependency. Cedar is licensed under the Apache License, Version 2.0.

@@ -13,6 +13,7 @@ import {
   HOME_TOKEN,
   fakeOutside,
   intakeStub,
+  judgedUrgent,
   ownerSession,
   pullAll,
   status,
@@ -131,7 +132,7 @@ describe("ntfy push from both doors", () => {
 
   it("an urgent MCP ask's link opens the ask on the owner page", async () => {
     const calls = fakeOutside();
-    await submit({ from: "bot", want: "MCP-URGENT-WANT", urgency: "urgent" }, "198.51.100.51");
+    await withModel(judgedUrgent, () => submit({ from: "bot", want: "MCP-URGENT-WANT", urgency: "urgent" }, "198.51.100.51"));
     const id = JSON.parse(ntfy(calls)[0].body).message.split("#")[1];
     const { cookie } = await ownerSession();
     const page = await go(`/owner/ask/${id}`, { headers: { cookie } });
@@ -143,7 +144,9 @@ describe("ntfy push from both doors", () => {
     const calls = fakeOutside();
     const day = Math.floor(Date.now() / 86_400_000);
     const before = await sql((q) => Number(q.exec("SELECT n FROM caps WHERE day = ? AND key = 'push'", day).toArray()[0]?.n ?? 0));
-    for (let i = 0; i < 100; i++) await submit({ from: "flood", want: `flood ${i}`, urgency: "urgent" }, `2001:db8:${i.toString(16)}:9::1`);
+    await withModel(judgedUrgent, async () => {
+      for (let i = 0; i < 100; i++) await submit({ from: "flood", want: `flood ${i}`, urgency: "urgent" }, `2001:db8:${i.toString(16)}:9::1`);
+    });
     expect(ntfy(calls).length).toBe(URGENT_PUSHES_PER_DAY - before);
     expect((await pulled()).filter((a) => a.want.startsWith("flood ")).length).toBe(100); // the asks are all kept
   });

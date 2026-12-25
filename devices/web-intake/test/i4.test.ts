@@ -4,6 +4,7 @@ import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import secret from "./fixtures/secret-weekly.ics?raw";
+import { TRIAGE_LINE } from "../src/triage";
 import type { Intake } from "../src/index";
 import type { Message } from "../src/model";
 
@@ -62,8 +63,9 @@ describe("I4: no calendar text reaches the model", () => {
       const id = String(state.storage.sql.exec("SELECT id FROM asks").one().id);
       await o.ensureDraft(id);
     });
-    expect(seen).toHaveLength(2); // one chat turn, one draft
-    for (const m of seen) {
+    expect(seen).toHaveLength(3); // one chat turn, its urgency triage, one draft
+    expect(JSON.stringify(seen)).not.toMatch(TEXT);
+    for (const m of seen.filter((x) => !x[0].content.startsWith(TRIAGE_LINE))) {
       const system = m[0].content;
       expect(system).toContain("The owner is free at these times (America/New_York):");
       const slots = system.split("\n").filter((l) => /^- \w{3} \d/.test(l));

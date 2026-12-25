@@ -115,7 +115,7 @@ class Behaviour(unittest.TestCase):
         asked = []
         sage, prompts = self.sage("Rain until noon.", search=lambda q: asked.append(q) or [
             "weather.example: Rain until noon, then clear and windy."])
-        self.assertEqual(self.says(sage, "What's the weather like today?", SURE, addressed=True), ["Rain until noon."])
+        self.assertEqual(self.says(sage, "What's the weather like today?", SURE, addressed=True, speaker="owner"), ["Rain until noon."])
         self.assertEqual(len(asked), 1)
         newest = prompts[-1].context[-1]["content"]
         self.assertIn("found on the web", newest)
@@ -137,7 +137,7 @@ class Behaviour(unittest.TestCase):
                             ("What's your name?", SURE), ("Look it up tonight", HEARD)):  # cut off: maybe misheard
             self.hears(sage, line, input)
         self.assertEqual(asked, [])
-        self.hears(sage, "Look it up tonight.", SURE, addressed=True)  # the same words, said whole and heard well
+        self.hears(sage, "Look it up tonight.", SURE, addressed=True, speaker="owner")  # the same words, said whole and heard well
         self.assertEqual(asked, ["Look it up tonight."])
 
     # --- memory ---------------------------------------------------------------------------------------

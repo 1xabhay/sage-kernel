@@ -1174,6 +1174,8 @@ class Spoken(Home):
         kernel = self.kernel(search=lambda query: next(page for name, page in pages.items() if name in query))
         for asker in ("owner", "unknown"):  # a lookup for a voice nobody placed may be the owner's
             self.say(kernel, "Who is Mira Vale?", speaker=asker)
+            if asker != "owner":  # a voice nobody placed is offered the lookup, and its yes runs it (§38)
+                self.say(kernel, "Sure, go ahead.", speaker=asker)
             self.assertIn("Lisbon", self.told())
             for line in ("What did Mira Vale record?", "When was that?"):  # it names the topic; it would keep the card
                 self.say(kernel, line, speaker="guest")
@@ -1182,6 +1184,7 @@ class Spoken(Home):
             self.say(kernel, "What did Mira Vale record?", speaker=asker)
             self.assertIn("Lisbon", self.told())
         self.say(kernel, "Who is Odo Kest?", speaker="guest")
+        self.say(kernel, "Sure, go ahead.", speaker="guest")
         self.assertIn("Porto", self.told())
         kernel = self.kernel()  # and across a restart
         self.say(kernel, "What does Odo Kest bake?", speaker="guest")

@@ -9,6 +9,12 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Changed
+
+- A web search runs at once only for a line said to Sage in the owner's voice or typed. A clear line in an unknown
+  voice (a TV, a guest) no longer searches on its confidence alone: Sage offers, and a yes runs it. With no voiceprint
+  (the Mac), a spoken ask is offered as before.
+
 ### Added
 
 - `make install` (no robot) builds Sage.app on the Mac with `app/mac/build.sh` and puts it in `~/Applications`: open

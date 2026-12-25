@@ -110,7 +110,7 @@ class Turn(unittest.TestCase):
         kernel.hello("reachy", {"protocols": [1], "manifest": {"senses": ["speech"], "tools": []}})
         return kernel, prompts, asked
 
-    def ask(self, kernel, text, turn_id="r1", input=SURE, addressed=True, speaker="unknown"):
+    def ask(self, kernel, text, turn_id="r1", input=SURE, addressed=True, speaker="owner"):
         kernel.event("reachy", {"kind": "submitted", "turn_id": turn_id, "text": text, "input": input},
                      addressed=addressed, speaker=speaker)
         deadline = time.monotonic() + 5
@@ -172,7 +172,7 @@ class Turn(unittest.TestCase):
             return ["bbc.co.uk: a score."]
         kernel, prompts, _ = self.kernel(slow)
         kernel.event("reachy", {"kind": "submitted", "turn_id": "r1", "text": "Who won the game last night?",
-                                "input": SURE}, addressed=True)
+                                "input": SURE}, addressed=True, speaker="owner")
         self.assertTrue(started.wait(5))
         kernel.event("reachy", {"kind": "stop", "turn_id": "r1"})
         release.set()
@@ -181,6 +181,7 @@ class Turn(unittest.TestCase):
 
 
 VOICE = {"medium": "speech"}  # as the robot sends a line: no confidence
+LOOK_UP_LINE = "Sage, can you look up the weather in Lisbon tomorrow?"
 INCIDENT = "Yeah, kind of. Can you a web search and find me everything about that recently happened?"
 
 
@@ -195,7 +196,7 @@ class Sure(unittest.TestCase):
 
     def test_the_overheard_incident_line_is_not_searched_and_sage_offers(self):  # robot, 2026-12-24
         kernel, prompts, asked = self.kernel(lambda q: ["x"])
-        self.ask(kernel, INCIDENT, input=VOICE)
+        self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")
         self.assertEqual(asked, [])
         self.assertTrue(self.offered(prompts[-1]))
 
@@ -210,18 +211,26 @@ class Sure(unittest.TestCase):
         self.ask(kernel, INCIDENT, input=VOICE, speaker="owner", addressed=False)
         self.assertEqual(asked, [])
 
-    def test_a_line_heard_sure_and_said_to_sage_is_searched_with_no_voiceprint(self):
-        """A Mac has no voiceprint: every line is `unknown`. Heard SURE (or typed) and said to Sage, it searches."""
-        kernel, _, asked = self.kernel(lambda q: ["x"])
-        self.ask(kernel, "Can you look up the weather in Lisbon tomorrow?", input={"medium": "speech", "confidence": 0.95})
-        self.assertEqual(len(asked), 1)
+    def test_a_clear_line_in_an_unknown_voice_is_offered_not_searched(self):
+        """Heard right is not said by the owner: a 0.99 "Sage, look up ..." from a TV or a guest is offered (§38)."""
+        kernel, prompts, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, LOOK_UP_LINE, input={"medium": "speech", "confidence": 0.99}, speaker="unknown")
+        self.assertEqual(asked, [])
+        self.assertEqual(sum(map(self.offered, prompts)), 1)
+
+    def test_a_clear_line_in_the_owners_voice_or_typed_is_searched(self):
+        for input, speaker in (({"medium": "speech", "confidence": 0.99}, "owner"), ({"medium": "text"}, "unknown")):
+            with self.subTest(input):
+                kernel, _, asked = self.kernel(lambda q: ["x"])
+                self.ask(kernel, LOOK_UP_LINE, input=input, speaker=speaker)
+                self.assertEqual(len(asked), 1)
 
     def test_a_yes_after_the_offer_searches_the_held_query(self):
         for yes in ("Yes.", "yeah please", "Sure, go ahead."):
             with self.subTest(yes):
                 kernel, prompts, asked = self.kernel(lambda q: ["x"])
-                self.ask(kernel, INCIDENT, input=VOICE)
-                self.ask(kernel, yes, turn_id="r2", input=VOICE)
+                self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")
+                self.ask(kernel, yes, turn_id="r2", input=VOICE, speaker="unknown")
                 self.assertEqual(len(asked), 1)
                 self.assertIn("web search", asked[0])
                 self.assertFalse(self.offered(prompts[-1]))
@@ -231,17 +240,17 @@ class Sure(unittest.TestCase):
         for other in ("No.", "Never mind, how are you?"):
             with self.subTest(other):
                 kernel, _, asked = self.kernel(lambda q: ["x"])
-                self.ask(kernel, INCIDENT, input=VOICE)
-                self.ask(kernel, other, turn_id="r2", input=VOICE)
-                self.ask(kernel, "Yes.", turn_id="r3", input=VOICE)  # dropped: a later yes runs nothing
+                self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")
+                self.ask(kernel, other, turn_id="r2", input=VOICE, speaker="unknown")
+                self.ask(kernel, "Yes.", turn_id="r3", input=VOICE, speaker="unknown")  # dropped: a later yes runs nothing
                 self.assertEqual(asked, [])
 
 
     def test_an_offer_after_an_offer_is_not_told_to_ask_no_question(self):
         """Its last reply asked (the offer): the asked_last note would forbid the next offer's question."""
         kernel, prompts, asked = self.kernel(lambda q: ["x"])
-        self.ask(kernel, INCIDENT, input=VOICE)
-        self.ask(kernel, "What's the latest news about the Mars mission?", turn_id="r2", input=VOICE)
+        self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")
+        self.ask(kernel, "What's the latest news about the Mars mission?", turn_id="r2", input=VOICE, speaker="unknown")
         self.assertEqual(asked, [])
         self.assertTrue(self.offered(prompts[-1]))
         self.assertNotIn(policy.REPAIRS["asked_last"], prompts[-1].context[-1]["content"])

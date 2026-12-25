@@ -168,11 +168,13 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
     urgency: fields?.urgency ?? (old ? old.urgency : "normal"),
     createdAt: old ? Number(old.created_at) : t.now,
   });
-  // One ask per session, kept up to date while the owner has not decided; its seq and token stay.
+  // One ask per session, kept up to date while the owner has not decided; its seq and token stay. A change
+  // empties the draft (SET reads the old values), so the owner reads the new ask and a new draft.
   if (!old) addAsk(sql, ask);
   else
     sql.exec(
-      "UPDATE asks SET sender = ?, contact = ?, body = ?, urgency = ? WHERE id = ? AND status = 'open'",
+      "UPDATE asks SET draft = CASE WHEN sender IS ?1 AND contact IS ?2 AND body IS ?3 AND urgency IS ?4 THEN draft ELSE '' END, " +
+        "sender = ?1, contact = ?2, body = ?3, urgency = ?4 WHERE id = ?5 AND status = 'open'",
       ask.from, ask.contact ?? null, ask.want, ask.urgency, ask.id,
     );
   if (ask.urgency === "urgent") await deps.onUrgent?.(ask.id);

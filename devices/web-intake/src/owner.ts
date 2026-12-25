@@ -2,7 +2,7 @@
 // contact, one ask with approve and decline, per-contact erase, and log out everywhere. Every POST needs the
 // session's CSRF token. A session ends after 30 days, when the owner secret changes, or on logout-all.
 // ponytail: a cookie, not a passkey; Cloudflare Access or a passkey replaces this on day 2.
-import { approve, sha256 } from "./db";
+import { approve, askHash, sha256 } from "./db";
 import { mailto, release } from "./effects";
 
 const COOKIE = "owner";
@@ -111,7 +111,7 @@ async function askPage(sql: SqlStorage, id: string, csrf: string, ensureDraft: D
     `<p>${esc(a.channel)} that claims to be ${esc(a.sender)} (${esc(a.contact)}), ${esc(a.urgency)}, ${esc(a.status)}</p>` +
       `<h2>What they want</h2><p>${esc(a.body)}</p><h2>Draft reply</h2><pre>${esc(a.draft)}</pre>` +
       `<form method="post"><input type="hidden" name="csrf" value="${esc(csrf)}">` +
-      `<input type="hidden" name="hash" value="${await sha256(String(a.draft))}">` +
+      `<input type="hidden" name="hash" value="${await askHash(a)}">` +
       `<button name="decision" value="approve">Approve and release this reply</button> ` +
       `<button name="decision" value="decline">Decline</button></form>`,
   );
@@ -122,7 +122,8 @@ async function decideAsk(sql: SqlStorage, id: string, f: URLSearchParams): Promi
   if (!a) return no(404);
   const decision = f.get("decision");
   if (decision !== "approve" && decision !== "decline") return no(400);
-  if (a.status !== "open" || f.get("hash") !== (await sha256(String(a.draft)))) return no(409);
+  // The hash of what the owner saw: a visitor turn since the page loaded changes it.
+  if (a.status !== "open" || f.get("hash") !== (await askHash(a))) return no(409);
   if (decision === "approve" && !a.draft) return no(409); // nothing drafted yet: open the ask first
   const now = Date.now();
   if (decision === "decline") {

@@ -84,7 +84,10 @@ export async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-export const draftHash = sha256;
+// What the owner saw on the ask page: the hash goes in the approve form, is stored with the approval, and
+// release() checks it again. A change to any of these after the page loaded makes the approval void.
+export const askHash = (a: Record<string, unknown>) =>
+  sha256(JSON.stringify([a.sender, a.contact ?? null, a.body, a.urgency, a.draft]));
 
 // Records the owner's approval. False when one already exists for this ask and action (a replay).
 // Only the owner route calls this.

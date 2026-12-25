@@ -46,7 +46,9 @@ make up         # wrangler dev on 127.0.0.1:8787, local only
    Each contact has an erase button. Erase deletes the asks, approvals and released replies of that contact.
 4. `/owner/ask/<id>` shows one ask and its draft reply. The model writes the draft the first time you open the
    ask, with your free times. Approve releases that exact draft once: the agent gets it from `get_status`, and
-   you get a `mailto:` link. Sage sends no email itself. If the draft changes, the approval does not apply.
+   you get a `mailto:` link. Sage sends no email itself. The approval is bound to what you saw: the
+   sender, contact, ask, urgency and draft. If the visitor changes the ask after you open the page, approve
+   gives 409 and the draft is written again.
 
 `GET /owner/asks` is the home pull, not an owner page. It takes the home bearer token only, and your cookie
 does not open it. Every other `/owner` path takes the cookie only.

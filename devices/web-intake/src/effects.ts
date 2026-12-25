@@ -2,7 +2,7 @@
 // v1 sends no email: an approval releases the reply (get_status) and the owner page offers a mailto: link.
 // send() carries the ntfy push (C4), Turnstile siteverify (C11) and the calendar fetch (C9).
 import { decide, type Principal } from "./gate";
-import { sha256 } from "./db";
+import { askHash } from "./db";
 
 // Each allowed host with the one method it gets.
 const FIXED: Record<string, "POST"> = { "ntfy.sh": "POST", "challenges.cloudflare.com": "POST" };
@@ -39,12 +39,12 @@ export function mailto(to: string, subject: string, body: string): string | null
   return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
-// Releases the ask's draft as its reply. Needs an unused approval, under 24 h old, of this exact draft, and
-// the gate's allow for this principal. Uses the approval up.
+// Releases the ask's draft as its reply. Needs an unused approval, under 24 h old, of this exact ask and draft
+// (askHash: sender, contact, body, urgency, draft), and the gate's allow for this principal. Uses it up.
 export async function release(sql: SqlStorage, askId: string, by: Principal, now: number): Promise<boolean> {
-  const ask = sql.exec("SELECT draft FROM asks WHERE id = ?", askId).toArray()[0];
+  const ask = sql.exec("SELECT * FROM asks WHERE id = ?", askId).toArray()[0];
   if (!ask) return false;
-  const hash = await sha256(String(ask.draft));
+  const hash = await askHash(ask);
   const approved =
     sql
       .exec(

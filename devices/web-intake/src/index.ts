@@ -72,7 +72,11 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     const draft = await draftReply(this.model(), about, await this.calendar(about), {
       sender: String(a.sender), urgency: String(a.urgency), body: String(a.body),
     });
-    sql.exec("UPDATE asks SET draft = ? WHERE id = ? AND draft = ''", draft, id);
+    // Stored only if the ask is still what the model read: a visitor turn during the call changes it.
+    sql.exec(
+      "UPDATE asks SET draft = ? WHERE id = ? AND draft = '' AND sender = ? AND urgency = ? AND body = ?",
+      draft, id, a.sender, a.urgency, a.body,
+    );
   }
 
   openSession(lineHash: string, now: number): string | null {

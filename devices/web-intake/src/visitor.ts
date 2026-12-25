@@ -73,6 +73,7 @@ const AGREES = /\b(confirm\w*|promis\w*|guarantee\w*|agree\w*|approv\w*|booked|d
 // NFKC folds look-alike letters (fullwidth, mathematical bold) to plain ones; \p{Cf} drops zero-width and
 // other invisible format characters, so "con\u200Bfirm" is read as "confirm".
 const plain = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "");
+export const agreesForOwner = (text: string) => AGREES.test(plain(text));
 
 // The server adds this line to every chat reply, whatever the model wrote. owner is the display name from
 // SAGE_INTAKE_OWNER_NAME; unset, "the owner".
@@ -159,7 +160,7 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
   let fields: AskFields | null = null;
   try {
     ({ reply, fields } = extractAsk(await deps.complete([{ role: "system", content: systemPrompt(deps.about, deps.slots) }, ...history])));
-    if (!reply || AGREES.test(plain(reply))) reply = FALLBACK_REPLY;
+    if (!reply || agreesForOwner(reply)) reply = FALLBACK_REPLY;
   } catch {
     // The model failed (budget, network): the fixed reply, and the ask is still saved.
   }

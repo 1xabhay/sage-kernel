@@ -12,6 +12,7 @@ export const LIMITS = {
   ipSessionsPerDay: 5,
   dailyTurns: 200,
   lineTurnsPerDay: 50,
+  replyViewsPerDay: 50, // GETs of return links from one line, so a line cannot guess tokens for long
   asksPerDay: ASKS_PER_DAY.visitor,
 };
 export type Limits = typeof LIMITS;

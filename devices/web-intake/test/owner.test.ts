@@ -205,6 +205,7 @@ describe("no visitor or agent path approves (I1), on every merged route", () => 
       "/", "/owner", "/owner/", "/owner/ask/p1", "/owner/ask/p1/", "/owner/ask/../ask/p1", "/OWNER/ask/p1",
       "/owner//ask/p1", "/owner/ask/p1?decision=approve", "/owner/erase", "/owner/setup/", `/owner/setup/${junk()}`,
       "/owner/asks", "/visitor/session", "/visitor/chat", "/widget.js", "/mcp", "/owner/approve/p1",
+      `/visitor/reply/${junk().slice(0, 32)}`, `/visitor/reply/${"0".repeat(32)}`, "/visitor/reply/",
     ];
     const bodies = () => [
       "",

@@ -32,7 +32,7 @@ it("every route, given a home host, never calls it: visitor, MCP, owner pages an
   const { cookie, csrf } = await ownerSession();
   const body = JSON.stringify({ home: HOME, callback: `${HOME}/asks`, text: `call ${HOME}/x`, token: "t" });
   const paths = ["/", "/widget.js", "/visitor/session", "/visitor/chat", "/mcp", "/owner", "/owner/asks",
-    "/owner/ask/1", "/owner/erase", `/owner/setup/${HOME}`, "/nope"];
+    "/owner/ask/1", "/owner/erase", `/owner/setup/${HOME}`, `/visitor/reply/${"0".repeat(32)}`, "/nope"];
   for (const path of paths)
     for (const method of ["GET", "POST"])
       for (const who of [auth, { cookie }])

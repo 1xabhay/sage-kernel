@@ -42,6 +42,20 @@ make up         # wrangler dev on 127.0.0.1:8787, local only
    Each contact has an erase button. Erase deletes the asks, approvals and released replies of that contact.
 4. `/owner/ask/<id>` shows one ask and its draft reply. Approve releases that exact draft once and gives you a
    `mailto:` link. Sage sends no email itself. If the draft changes, the approval does not apply.
+## Calendar
+
+Sage reads your calendar through its secret read-only ICS link. Set it with
+`wrangler secret put SAGE_INTAKE_ICS_URL`. Sage keeps only the start, end and repeat rule of each event. It
+drops the title, place and notes when it reads the file. It stores busy times for the next 14 days and reads
+the link again every 30 minutes. A visitor sees at most 3 free times.
+
+Put your hours in about.md, on one line:
+
+```text
+Hours: Mon-Fri 09:00-17:00 America/New_York
+```
+
+The zone must be an IANA name. With no `Hours:` line, or a calendar that Sage cannot read, Sage offers no times.
 
 ## Rules for this folder
 

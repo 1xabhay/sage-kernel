@@ -79,7 +79,6 @@ function checkRule(ve: ICAL.Component): void {
   if (days.some((d) => !(d >= 1 && d <= 31))) throw 0;
   const months = (parts.BYMONTH ?? []).map(Number);
   if (months.some((m) => !(m >= 1 && m <= 12))) throw 0;
-  if (days.length && months.length && !months.some((m) => days.some((d) => d <= MONTH_DAYS[m - 1]))) throw 0;
   // An ordinal weekday with a day of the month (the 5th Monday on the 1st) may never fall: plain weekdays only.
   if (days.length && (parts.BYDAY ?? []).some((d) => /\d/.test(String(d)))) throw 0;
   // YEARLY with a day of the month needs its month, and no weekday (ical.js ran 0.48 s on YEARLY;BYDAY=MO;BYMONTHDAY=-1).

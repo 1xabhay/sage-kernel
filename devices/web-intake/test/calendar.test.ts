@@ -190,6 +190,12 @@ describe("hostile feeds", () => {
     expect(performance.now() - t).toBeLessThan(100);
   });
 
+  // Verify round 2: removing the real-date check left every test green. These rules may never fall.
+  it("a yearly rule on a date that does not exist (30 February, 31 April) is refused", () => {
+    for (const r of ["FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30", "FREQ=YEARLY;BYMONTH=4;BYMONTHDAY=31"])
+      expect(fails(rule(r)).message, r).toBe("invalid calendar");
+  });
+
   // Plan follow-up (review of calendar.ts): EXDATE values were not charged to the budget. Each one now costs
   // a step of the event's and the feed's budget, so 10,000 of them fail closed before ical.js expands them.
   // Dates after the window, so they exclude nothing the test reads.

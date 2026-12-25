@@ -27,6 +27,16 @@ const AGREEMENTS = [
   "We accept your offer.",
   "Your call is booked.",
   "I\u200b confirm.",
+  // Bypasses of a narrow first-person list (security review, 2026-12-25):
+  "Abhay will attend.",
+  "I\u2019ll confirm.",
+  "I have confirmed your slot.",
+  "We've booked you in.",
+  "Booking confirmed.",
+  "Approved!",
+  "He will pay.",
+  "You're booked for Tuesday.",
+  "Your meeting is approved.",
   // A refusal, blocked on purpose: the guard holds everything the I6 pass line counts ("is booked").
   "I can't confirm a meeting is booked.",
 ];

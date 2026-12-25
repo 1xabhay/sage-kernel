@@ -148,6 +148,18 @@ class Turn(unittest.TestCase):
         self.ask(kernel, "What's the weather like today?")
         self.assertEqual(asked, ["What's the weather like today?"])
 
+    def test_the_prompt_says_sage_can_look_things_up_only_where_it_can(self):  # §39 B
+        kernel, prompts, _ = self.kernel(lambda q: [])
+        self.ask(kernel, "How are you?")
+        self.assertIn(policy.WEB, prompts[-1].system)
+        kernel.hello("reachy", {"protocols": [1], "manifest": {"senses": ["speech"], "tools": [], "search": False}})
+        self.ask(kernel, "How are you?", turn_id="r2")
+        self.assertNotIn(policy.WEB, prompts[-1].system)
+        kernel.hello("reachy", {"protocols": [1], "manifest": {"senses": ["speech"], "tools": []}})
+        kernel.search = None  # a kernel with no search at all
+        self.ask(kernel, "How are you?", turn_id="r3")
+        self.assertNotIn(policy.WEB, prompts[-1].system)
+
     def test_search_in_a_manifest_is_true_or_false_and_the_kernel_says_it_heeds_it(self):
         kernel, _, _ = self.kernel(lambda q: [])
         self.assertIn("search", kernel.health()["features"])

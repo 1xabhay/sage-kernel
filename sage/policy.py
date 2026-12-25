@@ -24,6 +24,7 @@ _RULES, _WORDS, _CALENDAR = (character.CHARACTER[key] for key in ("patterns", "w
 # The fixed prefix: a short character sheet, then in-character examples, then the body note. Byte for byte
 # the same on every turn of a device, so Ollama reuses its cache (bench/LEDGER.md "kernel").
 PERSONA = _PROMPT["persona"]
+WEB = _PROMPT["web"]  # after the persona, only where this body's lines can be looked up (§39 B)
 # A text body (manifest output): typed lines are never misheard, and no body stands in front of the person.
 TEXT_PERSONA = _PROMPT["text_persona"]
 TEXT_EXAMPLES = "\n".join((_PROMPT["examples_head"], *_PROMPT["text_examples"]))
@@ -938,7 +939,7 @@ def _earlier(state: Companion) -> str:
     return "\n\n" + EARLIER + "".join(f'\n- "{line}"' for line in found) if found else ""
 
 
-def compile_prompt(state: Companion, device: str, declared: dict, today=None, embed=None) -> CompiledPrompt:
+def compile_prompt(state: Companion, device: str, declared: dict, today=None, embed=None, web: bool = False) -> CompiledPrompt:
     """The prompt for the current turn of `device`, whose manifest is `declared`. With the time `today`, in the
     person's zone, each record says how long ago it was said (`ago`), and what is older than FRONT_DAYS shows only
     when the newest line asks for it. With `embed`, owner lines near the newest line by meaning ride on it too.
@@ -952,6 +953,7 @@ def compile_prompt(state: Companion, device: str, declared: dict, today=None, em
     resort answered is left out: those are not the model's words, and it would say them again as its own.
     """
     persona, examples, typed = medium(declared)
+    persona += (" " + WEB) if web else ""
     # Memory is the owner's: a turn the body says a guest spoke is compiled with none of it, block or ride-along,
     # so no phrasing can read it back. A body that sends no mark cannot tell voices apart (no voiceprint
     # enrolled): every voice is its person's there, as it was before voiceprints, or the owner would lose

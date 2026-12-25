@@ -144,7 +144,8 @@ class Kernel:
         with self.lock:
             if self._running():
                 return
-            prompt = policy.compile_prompt(self.state, source, self.manifests[source], self.local(), self.embed)
+            prompt = policy.compile_prompt(self.state, source, self.manifests[source], self.local(), self.embed,
+                                            self._web(self.manifests[source]))
         started = time.monotonic()
         try:
             self.warm(prompt, heard)
@@ -215,9 +216,9 @@ class Kernel:
                 self._presence(source, data["state"], data["confidence"])
             if kind == "submitted" and more:
                 declared = self.manifests.get(source, NOTHING)
-                prompt = policy.compile_prompt(state, source, declared, self.local(), self.embed)
+                prompt = policy.compile_prompt(state, source, declared, self.local(), self.embed, self._web(declared))
                 # A body may say its lines never go to the web (manifest.search false): a notebook's file stays.
-                web = self.search and declared.get("search", True)
+                web = self._web(declared)
                 known = tuple(record["text"] for record in state.facts)
                 query = policy.needs_search(text, data.get("input"), known, frozenset(state.hushed)) if web else ""
                 query, self.held[source] = policy.asked_web(policy.lane(state, source), query, self.held.get(source, ""))
@@ -225,6 +226,10 @@ class Kernel:
                 threading.Thread(target=self._think, args=(source, turn_id, prompt, declared, query),
                                  daemon=True).start()
             return {"sequence": self.journal.head, **self.view(source)}
+
+    def _web(self, declared: dict) -> bool:
+        """Whether this body's lines can be looked up: a search, and a body that does not say no (manifest.search)."""
+        return bool(self.search) and declared.get("search", True)
 
     def _presence(self, source: str, edge: str, confidence: float) -> None:
         if edge == "seen" and confidence < MIN_CONFIDENCE:
@@ -264,7 +269,7 @@ class Kernel:
             state, rows = policy.start_proactive(state, device, turn_id, reason, when=self._when())
             self._commit(state, rows)
             declared = self.manifests.get(device, NOTHING)
-            prompt = policy.compile_prompt(state, device, declared, self.local(), self.embed)
+            prompt = policy.compile_prompt(state, device, declared, self.local(), self.embed, self._web(declared))
             threading.Thread(target=self._think, args=(device, turn_id, prompt, declared), daemon=True).start()
 
     def ticking(self, every: float = 0.25) -> None:
@@ -344,7 +349,7 @@ class Kernel:
             state, rows = policy.take_notes(policy.focus(self.state, source), source, query[:200],
                                             [p[:600] for p in passages], guest=turn.speaker == "guest")
             self._commit(state, rows)
-            return policy.compile_prompt(self.state, source, declared, self.local(), self.embed)
+            return policy.compile_prompt(self.state, source, declared, self.local(), self.embed, self._web(declared))
 
     def _think(self, source: str, turn_id: str, prompt: CompiledPrompt, declared: dict, query: str = "") -> None:
         senses = declared["senses"]

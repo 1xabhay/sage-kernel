@@ -47,8 +47,10 @@ make up         # wrangler dev on 127.0.0.1:8787, local only
    Each contact has an erase button. Erase deletes the asks, approvals and released replies of that contact,
    and the visitor's chat and session. That chat then ends.
 4. `/owner/ask/<id>` shows one ask and its draft reply. The model writes the draft the first time you open the
-   ask, with your free times. Approve releases that exact draft once: the agent gets it from `get_status`, the
-   visitor sees it on their return link, and you get a `mailto:` link. Sage sends no email itself. The approval is bound to what you saw: the
+   ask, with your free times. Approve releases that exact draft once: the agent gets it from `get_status`, and the
+   visitor sees it on their return link. The approve page then shows one button, "Send the reply from your mail
+   app". It opens your own mail app with the reply to the visitor's email filled in, and you tap Send, so their
+   answer comes straight back to you. Sage sends no email itself. The approval is bound to what you saw: the
    sender, contact, ask, urgency and draft. If the visitor changes the ask after you open the page, approve
    gives 409 and the draft is written again.
 
@@ -147,7 +149,10 @@ Put one script tag on your contact page:
 | `GET /visitor/reply/<token>` | The return link: the ask's status, and after you approve, your reply. The token is 128 random bits. Sage keeps only its hash. An unknown or erased token gives 404. |
 
 The widget shows the return link once, with one line: "Keep this link to see the reply". Erase deletes the
-link with the ask.
+link with the ask. The page says in plain words whether you replied, and shows your reply in a box that wraps on a phone.
+
+Sage asks the visitor once for an email address, and says it is optional. Only a plain address (`name@domain.tld`)
+gets the mail button; anything else is kept as what they claim, and they read your reply at their link.
 
 Caps (`LIMITS` in `src/visitor.ts`): 2 KB per message, 20 turns per session, 5 sessions per line per day,
 200 turns a day for the whole site, and at most 50 of them from one line, and 50 return-link views per line per day. A line is an IPv4 address or an

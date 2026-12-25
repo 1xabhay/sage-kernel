@@ -22,13 +22,14 @@ const STYLE =
   "a{color:inherit}.card{display:block;text-decoration:none;background:#fff;border-radius:12px;padding:.8rem 1rem;margin:.5rem 0}" +
   ".card p,.box p{margin:.25rem 0}.meta,.note{color:#6e6e73;font-size:.85rem}" +
   ".pill{display:inline-block;font-size:.75rem;font-weight:600;border-radius:99px;padding:0 .5rem;margin-left:.4rem;background:#e8e8ed}" +
-  ".urgent{background:#ff3b30;color:#fff}.box{background:#fff;border-radius:12px;padding:.8rem 1rem;white-space:pre-wrap}" +
+  ".urgent{background:#ff3b30;color:#fff}.box{background:#fff;border-radius:12px;padding:.8rem 1rem;white-space:pre-wrap;overflow-wrap:anywhere}" +
   "button{font:inherit;border:0;border-radius:12px;padding:.8rem;width:100%;margin:.3rem 0;background:#e8e8ed}" +
   ".go{background:#0071e3;color:#fff;font-weight:600}.quiet{background:none;color:#d70015;font-size:.85rem}" +
   ".back{text-decoration:none;color:#0071e3}footer{margin-top:2rem}" +
+  "a.go{display:block;text-align:center;text-decoration:none;border-radius:12px;padding:.8rem;margin:.3rem 0}" +
   "input{font:inherit;width:100%;box-sizing:border-box;padding:.8rem;border:1px solid #d2d2d7;border-radius:12px}" +
-  ".code{font:600 1.6rem ui-monospace,monospace;letter-spacing:.1em;text-align:center}";
-const STYLE_HASH = "sha256-J4ajW4MUPvugHvqOKfUF1oUWPBaul8DJ2omK1ci1ujU=";
+  ".code{font-size:1.6rem;font-weight:600;letter-spacing:.15em;text-align:center}";
+const STYLE_HASH = "sha256-XtQvK/CDR1lBjkd/VOSJ/qD+6wTSObev76BBlka7nFc=";
 const CSP = `default-src 'none'; style-src '${STYLE_HASH}'; form-action 'self'; frame-ancestors 'none'`;
 // Only the list runs a script, its own (the phone alerts button), and links the Home Screen app's manifest.
 const APP_CSP = `${CSP}; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self'`;
@@ -253,11 +254,15 @@ async function decideAsk(sql: SqlStorage, id: string, f: URLSearchParams): Promi
   if (!approve(sql, id, "send_email", String(f.get("hash")), now) || !(await release(sql, id, "owner", now)))
     return no(409);
   sql.exec("UPDATE asks SET status = 'approved' WHERE id = ?", id);
-  const link = mailto(String(a.contact ?? ""), `Re: ${String(a.body).slice(0, 80)}`, String(a.draft));
+  // The owner sends it from their own mail app and address, so the answer comes straight back to them.
+  // mailto() gives null for anything but a plain address: then the return link is the only way.
+  const link = mailto(String(a.contact ?? ""), `Re: ${String(a.body).slice(0, 80)}`, `${a.draft}\n\nSage drafted this; I approved it.`);
   return page(
     "Approved",
-    "<p>The reply is now on the sender's status link.</p>" +
-      (link ? `<p><a href="${esc(link)}">Also send it as an email yourself</a></p>` : "") +
+    (link
+      ? `<a class="go" href="${esc(link)}">Send the reply from your mail app</a>` +
+        `<p class="note">It opens your mail app with the reply to ${esc(a.contact)} filled in. Tap Send there. They can read it at their link too.</p>`
+      : "<p>They gave no email address. They can read it at their link.</p>") +
       '<a class="back" href="/owner">‹ All asks</a>',
   );
 }

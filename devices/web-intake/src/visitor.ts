@@ -129,7 +129,7 @@ export type Deps = {
   about: string;
   limits?: Limits;
   slots?: string; // calendar.promptLine()
-  onUrgent?: (askId: string) => Promise<void>; // the ntfy push; it holds its own caps
+  onUrgent?: (askId: string) => Promise<void>; // the urgent push; it holds its own caps
   owner?: string; // the owner's display name, for the fixed line
 };
 

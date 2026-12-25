@@ -251,7 +251,7 @@ describe("no visitor or agent path approves (I1), on every merged route", () => 
     expect(await total("approvals")).toBe(approvals);
     expect(await total("outbox")).toBe(outbox);
     expect(await inDO((sql) => sql.exec("SELECT status FROM asks WHERE id = 'p1'").one().status)).toBe("open");
-    // Sends went only to Turnstile and ntfy (sessions, urgent asks); never a release.
-    expect(calls.map((c) => new URL(c.url).hostname).filter((h) => h !== "challenges.cloudflare.com" && h !== "ntfy.sh")).toEqual([]);
+    // Sends went only to Turnstile and the push service (sessions, urgent asks); never a release.
+    expect(calls.map((c) => new URL(c.url).hostname).filter((h) => h !== "challenges.cloudflare.com" && h !== "web.push.apple.com")).toEqual([]);
   });
 });

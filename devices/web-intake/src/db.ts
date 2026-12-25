@@ -1,5 +1,6 @@
 // The Intake Durable Object's SQLite (plan C2, C13, D5), one schema for every lane: asks, approvals, the
-// outbox, daily caps, owner sessions and visitor sessions. Only the constructor runs migrate().
+// outbox, daily caps, owner sessions and sign-in codes, the owner's phones and visitor sessions. Only the
+// constructor runs migrate().
 import type { Action, Ask } from "./types";
 
 export const DAY_MS = 24 * 3600 * 1000;
@@ -33,6 +34,11 @@ export function migrate(sql: SqlStorage): void {
     CREATE TABLE IF NOT EXISTS owner_sessions (tokenHash TEXT PRIMARY KEY, csrf TEXT NOT NULL,
       createdAt INTEGER NOT NULL, secretHash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS setup_used (secretHash TEXT PRIMARY KEY);
+    -- A one-time code that signs in another device (a Home Screen app has its own cookies): its hash only.
+    CREATE TABLE IF NOT EXISTS device_links (codeHash TEXT PRIMARY KEY, expiresAt INTEGER NOT NULL,
+      secretHash TEXT NOT NULL);
+    -- The owner's phones for the urgent push: a push service endpoint each (notify.ts PHONES at most).
+    CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, createdAt INTEGER NOT NULL);
     -- line: the keyed hash of the visitor's normalised address, for the line's share of the day's turns.
     CREATE TABLE IF NOT EXISTS visitor_sessions (sid TEXT PRIMARY KEY, ask_id TEXT NOT NULL,
       turns INTEGER NOT NULL, created_at INTEGER NOT NULL, line TEXT NOT NULL);

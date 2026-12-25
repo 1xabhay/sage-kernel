@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BASE, mcp, pull, status, submit } from "./helpers";
+import { BASE, PHONE, addPhone, mcp, pull, status, submit } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -47,38 +47,35 @@ describe("agent door (MCP)", () => {
   });
 });
 
-describe("ntfy push (C4, C5, D1)", () => {
-  it("an urgent ask sends one push: no visitor text, no token, a view action to the owner page", async () => {
-    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
+describe("urgent push (C4, C5, D1)", () => {
+  it("an urgent ask sends one empty push to the owner's phone: no visitor text, no token", async () => {
+    await addPhone();
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 201 }));
     const token = (await submit({ from: "SECRET-SENDER", want: "SECRET-WANT", urgency: "urgent" }, "198.51.100.20"))
       .content[0].text;
     expect(spy).toHaveBeenCalledTimes(1);
     const req = new Request(spy.mock.calls[0][0] as RequestInfo, spy.mock.calls[0][1]);
-    expect(req.url).toBe("https://ntfy.sh/");
-    expect(req.method).toBe("POST");
-    const raw = await req.text();
+    expect([req.method, req.url]).toEqual(["POST", PHONE]);
+    const raw = (await req.text()) + JSON.stringify([...req.headers]);
     for (const leak of ["SECRET-SENDER", "SECRET-WANT", token]) expect(raw).not.toContain(leak);
-    const body = JSON.parse(raw);
-    expect(body.topic).toBe("test-topic-not-a-secret");
-    expect(body.message).toMatch(/^Urgent ask #[0-9a-f]+$/);
-    const id = body.message.split("#")[1];
-    expect(body.actions).toEqual([{ action: "view", label: "Open", url: `${BASE}/owner/ask/${id}` }]);
-    expect(body.actions.some((a: { action: string }) => a.action === "http")).toBe(false);
   });
 
   it("a non-urgent ask sends nothing", async () => {
+    await addPhone();
     const spy = vi.spyOn(globalThis, "fetch");
     await submit({ from: "x", want: "y", urgency: "normal" }, "198.51.100.21");
     expect(spy).not.toHaveBeenCalled();
   });
 
   it("a failed push still keeps the ask", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("ntfy down"));
-    const r = await submit({ from: "x", want: "kept although ntfy is down", urgency: "urgent" }, "198.51.100.22");
+    await addPhone();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("push service down"));
+    const r = await submit({ from: "x", want: "kept although the push failed", urgency: "urgent" }, "198.51.100.22");
     expect(r.content[0].text).toMatch(/^[0-9a-f]{32}$/);
     vi.restoreAllMocks();
     const rows = (await (await pull()).json()) as { asks: { want: string }[] };
-    expect(rows.asks.some((a) => a.want === "kept although ntfy is down")).toBe(true);
+    expect(rows.asks.some((a) => a.want === "kept although the push failed")).toBe(true);
   });
 });
 

@@ -40,8 +40,9 @@ make up         # wrangler dev on 127.0.0.1:8787, local only
 1. Make a random secret of 32 characters or more. Put it in with `wrangler secret put SAGE_INTAKE_OWNER_SECRET`.
 2. Open `/owner/setup/<the secret>` once, on your phone. It sets an owner cookie (HttpOnly, Secure,
    SameSite=Strict). The link works one time only. The session lasts 30 days. A new secret ends every
-   session made with the old one, so a new device logs out the old ones. "Log out on every device" on
-   `/owner` (`POST /owner/logout-all`) ends them all at once.
+   session made with the old one. To add a device, tap "Sign in another device" on `/owner`. It shows a code
+   that works once, for 10 minutes. On the new device, open `/owner` and type the code. "Log out on every
+   device" on `/owner` (`POST /owner/logout-all`) ends every session and every unused code.
 3. `/owner` lists the asks by contact. Names and addresses are what the sender claims; they are not checked.
    Each contact has an erase button. Erase deletes the asks, approvals and released replies of that contact,
    and the visitor's chat and session. That chat then ends.
@@ -54,7 +55,29 @@ make up         # wrangler dev on 127.0.0.1:8787, local only
    gives 409 and the draft is written again.
 
 `GET /owner/asks` is the home pull, not an owner page. It takes the home bearer token only, and your cookie
-does not open it. Every other `/owner` path takes the cookie only.
+does not open it. Every other `/owner` path takes the cookie only, except the sign-in code form and the
+phone app's static files (manifest, icon, service worker, page script).
+
+## Phone alerts
+
+Sage sends a Web Push straight to your phone for each urgent ask. No third party gets it, only your browser's
+push service (Apple, Google, Mozilla or Microsoft). The push is empty: your phone shows "Urgent ask", and a
+tap opens `/owner`. No text from the sender leaves Sage.
+
+On iPhone, Web Push works only in a Home Screen app (iOS 16.4 or later). The app has its own cookies, so you
+sign it in with a code.
+
+1. Make the keys: `make vapid`. It prints one line, a private key.
+2. Put it in: `wrangler secret put SAGE_INTAKE_VAPID_PRIVATE`, and paste the line.
+3. On your iPhone, open `/owner` in Safari, signed in.
+4. Tap Share, then Add to Home Screen.
+5. Tap "Sign in another device" in Safari. Keep the code.
+6. Open Sage from the Home Screen. Type the code.
+7. Tap "Turn on phone alerts". Allow notifications.
+8. Tap "Send a test alert". Your phone shows "Urgent ask".
+
+At most 10 urgent pushes a day in all, and one per ask. Sage keeps the 5 newest devices. A device that the push
+service says is gone (404 or 410) is deleted. With a new key, tap "Turn on phone alerts" again on each device.
 
 ## Calendar
 
@@ -91,9 +114,8 @@ from the file and offers no times. The cost of the worst file these limits allow
 
 The owner sees each sender as "claims to be ...". Sage does not check who the sender is.
 
-When an ask is urgent, from the chat or from an agent, Sage sends one ntfy push, at most 10 a day in all. The push has only "Urgent ask #id" and one Open button. It
-has no text from the sender. The button opens the owner page, which asks for owner auth. The push itself
-approves nothing. Anyone who knows the topic can read the push, so make the topic random (128 bits or more).
+When an ask is urgent, from the chat or from an agent, Sage sends one empty push to your phone (see Phone
+alerts). The push itself approves nothing.
 
 The MCP handler accepts only localhost and `*.workers.dev` hosts. A custom domain needs `allowedHostnames`.
 
@@ -101,15 +123,13 @@ The MCP handler accepts only localhost and `*.workers.dev` hosts. A custom domai
 
 - Environment and secret names start with `SAGE_INTAKE_`. Real values go in `.dev.vars` (gitignored) or in
   `wrangler secret put`, never in a tracked file.
-- Secrets: `SAGE_INTAKE_HOME_TOKEN` (32 characters or more) and `SAGE_INTAKE_NTFY_TOPIC`. If the home
-  token is not set, the home pull always gives 401. If the topic is not set, Sage sends no push.
-  Set `SAGE_INTAKE_NTFY_TOKEN` too (an access token of a free ntfy.sh account): ntfy.sh limits anonymous
-  senders by IP, and Workers share theirs, so without it pushes can fail with 429. If your ntfy plan includes
-  reserved topics, reserve yours so only you can read it.
+- Secrets: `SAGE_INTAKE_HOME_TOKEN` (32 characters or more) and `SAGE_INTAKE_VAPID_PRIVATE` (`make vapid`).
+  If the home token is not set, the home pull always gives 401. If the VAPID key is not set, Sage sends no push.
 - `wrangler.jsonc` holds placeholders only. It has no route and no domain.
 - The model sits behind one function, `complete()` in `src/model.ts`. Tests use its stub.
 - The shared records, `Ask` and `Approval`, are in `src/types.ts`.
-- Only `src/effects.ts` may send anything. To send to a new host, add it to `FIXED` there. The calendar host
+- Only `src/effects.ts` may send anything. To send to a new host, add it to `FIXED` there. The push services'
+  hosts are in `PUSH` and `PUSH_SUFFIXES`, POST only. The calendar host
   comes from `SAGE_INTAKE_ICS_URL`, and gets GET only.
 - One schema, in `src/db.ts`, and one Durable Object name, `INTAKE_NAME`, for every route.
 

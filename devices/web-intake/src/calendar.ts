@@ -50,6 +50,10 @@ const PARTS: Record<string, string[]> = {
   YEARLY: ["BYMONTH", "BYMONTHDAY", "BYDAY"],
 };
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+// The longest INTERVAL each FREQ may use. ical.js walks DAILY and WEEKLY rules day by day, so their INTERVAL
+// costs days the step budget does not see: DAILY;INTERVAL=1000;BYDAY=MO took 0.9 s for 1,000 steps, and
+// DAILY 31 or WEEKLY 52 about 60 ms, inside the 67 us a step measured below.
+const MAX_INTERVAL: Record<string, number> = { DAILY: 31, WEEKLY: 52, MONTHLY: 1000, YEARLY: 1000 };
 
 function checkRule(ve: ICAL.Component): void {
   const rules = ve.getAllProperties("rrule");
@@ -58,7 +62,7 @@ function checkRule(ve: ICAL.Component): void {
   const r = rules[0].getFirstValue() as ICAL.Recur;
   const parts = r.parts as Record<string, (string | number)[]>;
   const allowed = PARTS[r.freq];
-  if (!allowed || !(r.interval >= 1 && r.interval <= 1000)) throw 0;
+  if (!allowed || !(r.interval >= 1 && r.interval <= MAX_INTERVAL[r.freq])) throw 0;
   if (Object.keys(parts).some((k) => !allowed.includes(k))) throw 0;
   // BYDAY: a plain weekday in DAILY and WEEKLY, an ordinal up to 5 in MONTHLY and YEARLY.
   const ordinal = r.freq === "MONTHLY" || r.freq === "YEARLY" ? /^[+-]?[1-5]?(MO|TU|WE|TH|FR|SA|SU)$/ : /^(MO|TU|WE|TH|FR|SA|SU)$/;

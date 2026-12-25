@@ -14,6 +14,7 @@ export async function mcp(method: string, params: unknown, ip = "198.51.100.1") 
       accept: "application/json, text/event-stream",
       "mcp-protocol-version": "2025-11-25",
       "cf-connecting-ip": ip,
+      host: new URL(BASE).host, // a real request always carries it; the handler checks it
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params }),
   });

@@ -4,6 +4,8 @@
   "name": "sage-intake",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  // The MCP handler (agents) uses node:async_hooks.
+  "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "durable_objects": {
     "bindings": [{ "name": "INTAKE", "class_name": "Intake" }]

@@ -27,8 +27,9 @@ export function migrate(sql: SqlStorage): void {
     -- or the whole Worker (turns, push).
     CREATE TABLE IF NOT EXISTS caps (day INTEGER NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL,
       PRIMARY KEY (day, key));
+    -- secretHash: the hash of the owner secret that made the session. A new secret ends every older session.
     CREATE TABLE IF NOT EXISTS owner_sessions (tokenHash TEXT PRIMARY KEY, csrf TEXT NOT NULL,
-      createdAt INTEGER NOT NULL);
+      createdAt INTEGER NOT NULL, secretHash TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS setup_used (secretHash TEXT PRIMARY KEY);
     -- line: the keyed hash of the visitor's normalised address, for the line's share of the day's turns.
     CREATE TABLE IF NOT EXISTS visitor_sessions (sid TEXT PRIMARY KEY, ask_id TEXT NOT NULL,

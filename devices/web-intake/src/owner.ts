@@ -1,10 +1,12 @@
 // The owner's pages (plan C2, C5, C6, C13): a one-time setup link sets the cookie; then the list of asks by
-// contact, one ask with approve and decline, and per-contact erase. Every POST needs the session's CSRF token.
-// ponytail: sessions never expire on the server; Cloudflare Access or a passkey replaces this on day 2.
+// contact, one ask with approve and decline, per-contact erase, and log out everywhere. Every POST needs the
+// session's CSRF token. A session ends after 30 days, when the owner secret changes, or on logout-all.
+// ponytail: a cookie, not a passkey; Cloudflare Access or a passkey replaces this on day 2.
 import { approve, sha256 } from "./db";
 import { mailto, release } from "./effects";
 
 const COOKIE = "owner";
+const MAX_AGE_S = 30 * 86_400; // the cookie's Max-Age, and the server's own limit from createdAt
 
 const ENTITY: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITY[c]);
@@ -44,9 +46,15 @@ function cookieValue(req: Request): string | null {
   return null;
 }
 
-async function session(sql: SqlStorage, req: Request): Promise<{ csrf: string } | null> {
+// The session of this cookie, if it was made with the current secret and is under 30 days old. Sessions that
+// fail either test are deleted on the way.
+async function session(sql: SqlStorage, req: Request, secret: string | undefined): Promise<{ csrf: string } | null> {
   const t = cookieValue(req);
-  if (!t) return null;
+  if (!t || !secret) return null;
+  sql.exec(
+    "DELETE FROM owner_sessions WHERE secretHash != ? OR createdAt < ?",
+    await sha256(secret), Date.now() - MAX_AGE_S * 1000,
+  );
   const row = sql.exec("SELECT csrf FROM owner_sessions WHERE tokenHash = ?", await sha256(t)).toArray()[0];
   return row ? { csrf: String(row.csrf) } : null;
 }
@@ -57,12 +65,15 @@ async function setup(sql: SqlStorage, given: string, secret: string | undefined)
   const used = sql.exec("INSERT OR IGNORE INTO setup_used (secretHash) VALUES (?)", await sha256(secret));
   if (used.rowsWritten === 0) return no(403); // one time only; rotate the secret for a new device
   const t = token();
-  sql.exec("INSERT INTO owner_sessions (tokenHash, csrf, createdAt) VALUES (?, ?, ?)", await sha256(t), token(), Date.now());
+  sql.exec(
+    "INSERT INTO owner_sessions (tokenHash, csrf, createdAt, secretHash) VALUES (?, ?, ?, ?)",
+    await sha256(t), token(), Date.now(), await sha256(secret),
+  );
   return new Response(null, {
     status: 303,
     headers: {
       location: "/owner",
-      "set-cookie": `${COOKIE}=${t}; HttpOnly; Secure; SameSite=Strict; Path=/owner; Max-Age=34560000`,
+      "set-cookie": `${COOKIE}=${t}; HttpOnly; Secure; SameSite=Strict; Path=/owner; Max-Age=${MAX_AGE_S}`,
       "cache-control": "no-store",
     },
   });
@@ -86,6 +97,8 @@ function list(sql: SqlStorage, csrf: string): Response {
     html += `</ul><form method="post" action="/owner/erase"><input type="hidden" name="contact" value="${esc(contact)}">` +
       `<input type="hidden" name="csrf" value="${esc(csrf)}"><button>Erase everything from this contact</button></form>`;
   }
+  html += `<form method="post" action="/owner/logout-all"><input type="hidden" name="csrf" value="${esc(csrf)}">` +
+    "<button>Log out on every device</button></form>";
   return page("Asks", html);
 }
 
@@ -146,7 +159,7 @@ export async function owner(req: Request, sql: SqlStorage, secret: string | unde
   const setupMatch = path.match(/^\/owner\/setup\/([^/]+)$/);
   if (setupMatch) return req.method === "GET" ? setup(sql, decodeURIComponent(setupMatch[1]), secret) : no(405);
 
-  const s = await session(sql, req);
+  const s = await session(sql, req, secret);
   if (!s) return no(401);
   const askMatch = path.match(/^\/owner\/ask\/([A-Za-z0-9_-]{1,64})$/);
   if (req.method === "GET") {
@@ -159,5 +172,16 @@ export async function owner(req: Request, sql: SqlStorage, secret: string | unde
   if (!(await same(f.get("csrf") ?? "", s.csrf))) return no(403);
   if (askMatch) return decideAsk(sql, askMatch[1], f);
   if (path === "/owner/erase") return erase(sql, f.get("contact") ?? "");
+  if (path === "/owner/logout-all") {
+    sql.exec("DELETE FROM owner_sessions");
+    return new Response(null, {
+      status: 303,
+      headers: {
+        location: "/owner",
+        "set-cookie": `${COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/owner; Max-Age=0`,
+        "cache-control": "no-store",
+      },
+    });
+  }
   return no(404);
 }

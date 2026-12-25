@@ -39,7 +39,9 @@ make up         # wrangler dev on 127.0.0.1:8787, local only
 
 1. Make a random secret of 32 characters or more. Put it in with `wrangler secret put SAGE_INTAKE_OWNER_SECRET`.
 2. Open `/owner/setup/<the secret>` once, on your phone. It sets an owner cookie (HttpOnly, Secure,
-   SameSite=Strict). The link works one time only. For a new device, put in a new secret.
+   SameSite=Strict). The link works one time only. The session lasts 30 days. A new secret ends every
+   session made with the old one, so a new device logs out the old ones. "Log out on every device" on
+   `/owner` (`POST /owner/logout-all`) ends them all at once.
 3. `/owner` lists the asks by contact. Names and addresses are what the sender claims; they are not checked.
    Each contact has an erase button. Erase deletes the asks, approvals and released replies of that contact.
 4. `/owner/ask/<id>` shows one ask and its draft reply. The model writes the draft the first time you open the

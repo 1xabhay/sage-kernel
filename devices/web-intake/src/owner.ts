@@ -4,7 +4,7 @@
 // A signed-in device can make a one-time code to sign in another (an iPhone Home Screen app has its own
 // cookies), and turn on phone alerts (Web Push, notify.ts).
 // ponytail: a cookie, not a passkey; Cloudflare Access or a passkey replaces this on day 2.
-import { approve, askHash, sha256, take } from "./db";
+import { approve, askHash, normaliseIp, sha256, site48, take, utcDay } from "./db";
 import { mailto, pushHost, release } from "./effects";
 import { PHONES, pushAll, vapidPublic } from "./notify";
 import { phoneAsset } from "./phone";
@@ -108,10 +108,11 @@ async function signIn(sql: SqlStorage, secret: string): Promise<Response> {
 }
 
 // Sign in another device: a code of 10 characters (about 49 bits), for one use in 10 minutes, made under the
-// current secret; only its hash is kept. Guesses share a cap of 20 a day.
+// current secret; only its hash is kept. Wrong guesses are capped per line and per IPv6 /48, never for all:
+// a capped line cannot lock the owner out, and a guess while no code is live costs nothing.
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const CODE_MS = 10 * 60_000;
-const DEVICE_TRIES_PER_DAY = 20;
+export const DEVICE_TRIES_PER_DAY = 20; // wrong guesses per line, and per /48, each UTC day
 const normCode = (c: string) => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
 
 async function newCode(sql: SqlStorage, secret: string): Promise<Response> {
@@ -127,15 +128,21 @@ async function newCode(sql: SqlStorage, secret: string): Promise<Response> {
   );
 }
 
-async function useCode(sql: SqlStorage, code: string, secret: string | undefined): Promise<Response> {
+async function useCode(sql: SqlStorage, code: string, secret: string | undefined, ip: string): Promise<Response> {
   if (!secret || secret.length < 32) return no(503);
+  const [codeHash, secretHash] = [await sha256(normCode(code)), await sha256(secret)];
+  // From here to the end it is one synchronous step of the DO: the check, the use and the count.
   const now = Date.now();
-  if (!take(sql, "device-try", now, DEVICE_TRIES_PER_DAY)) return no(429);
-  const used = sql.exec(
-    "DELETE FROM device_links WHERE codeHash = ? AND expiresAt >= ? AND secretHash = ?",
-    await sha256(normCode(code)), now, await sha256(secret),
-  );
-  return used.rowsWritten === 1 ? signIn(sql, secret) : no(403);
+  const live = "FROM device_links WHERE expiresAt >= ? AND secretHash = ?";
+  if (!sql.exec(`SELECT 1 ${live}`, now, secretHash).toArray().length) return no(403); // no live code: not counted
+  const line = normaliseIp(ip);
+  const keys = [line, site48(line)].filter(Boolean).map((k) => `device-try:${k}`);
+  const day = utcDay(now);
+  const spent = (k: string) => Number(sql.exec("SELECT n FROM caps WHERE day = ? AND key = ?", day, k).toArray()[0]?.n ?? 0);
+  if (keys.some((k) => spent(k) >= DEVICE_TRIES_PER_DAY)) return no(429);
+  if (sql.exec(`DELETE ${live} AND codeHash = ?`, now, secretHash, codeHash).rowsWritten === 1) return signIn(sql, secret);
+  for (const k of keys) take(sql, k, now, DEVICE_TRIES_PER_DAY);
+  return no(403);
 }
 
 const signInPage = () =>
@@ -284,7 +291,7 @@ export async function owner(
   const asset = phoneAsset(path);
   if (asset) return req.method === "GET" ? asset : no(405);
   if (path === "/owner/device" && req.method === "POST")
-    return useCode(sql, new URLSearchParams(await req.text()).get("code") ?? "", secret);
+    return useCode(sql, new URLSearchParams(await req.text()).get("code") ?? "", secret, req.headers.get("cf-connecting-ip") ?? "unknown");
 
   const s = await session(sql, req, secret);
   if (!s) return path === "/owner" && req.method === "GET" ? signInPage() : no(401);

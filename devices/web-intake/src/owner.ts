@@ -11,16 +11,30 @@ const MAX_AGE_S = 30 * 86_400; // the cookie's Max-Age, and the server's own lim
 const ENTITY: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITY[c]);
 
+// One small style for every page, allowed by its hash alone (owner.test checks the hash against the CSS).
+const STYLE =
+  "body{font:17px/1.5 -apple-system,system-ui,sans-serif;max-width:36rem;margin:0 auto;padding:1rem;color:#1d1d1f;background:#f5f5f7}" +
+  "h1{font-size:1.6rem;margin:.5rem 0}h2{font-size:1rem;color:#6e6e73;margin:1.5rem 0 .5rem}" +
+  "a{color:inherit}.card{display:block;text-decoration:none;background:#fff;border-radius:12px;padding:.8rem 1rem;margin:.5rem 0}" +
+  ".card p,.box p{margin:.25rem 0}.meta,.note{color:#6e6e73;font-size:.85rem}" +
+  ".pill{display:inline-block;font-size:.75rem;font-weight:600;border-radius:99px;padding:0 .5rem;margin-left:.4rem;background:#e8e8ed}" +
+  ".urgent{background:#ff3b30;color:#fff}.box{background:#fff;border-radius:12px;padding:.8rem 1rem;white-space:pre-wrap}" +
+  "button{font:inherit;border:0;border-radius:12px;padding:.8rem;width:100%;margin:.3rem 0;background:#e8e8ed}" +
+  ".go{background:#0071e3;color:#fff;font-weight:600}.quiet{background:none;color:#d70015;font-size:.85rem}" +
+  ".back{text-decoration:none;color:#0071e3}footer{margin-top:2rem}";
+const STYLE_HASH = "sha256-7JUzjiA5gaqafk7knQxIkhgaRL8VjlrB8BoAhJc8cz0=";
+
 export function page(title: string, body: string, status = 200, headers: HeadersInit = {}): Response {
   return new Response(
     `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
-      `<meta name="referrer" content="no-referrer"><title>${esc(title)}</title><h1>${esc(title)}</h1>${body}`,
+      `<meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style>${STYLE}</style>` +
+      `<h1>${esc(title)}</h1>${body}`,
     {
       status,
       headers: {
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-store",
-        "content-security-policy": "default-src 'none'; form-action 'self'; frame-ancestors 'none'",
+        "content-security-policy": `default-src 'none'; style-src '${STYLE_HASH}'; form-action 'self'; frame-ancestors 'none'`,
         ...headers,
       },
     },
@@ -79,26 +93,37 @@ async function setup(sql: SqlStorage, given: string, secret: string | undefined)
   });
 }
 
+const VIA: Record<string, string> = { agent: "via an agent", visitor: "via the website chat" };
+const via = (channel: unknown) => VIA[String(channel)] ?? `via ${esc(channel)}`;
+function ago(then: unknown, now = Date.now()): string {
+  const min = Math.floor((now - Number(then)) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  return min < 1440 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} d ago`;
+}
+const urgentPill = (u: unknown) => (u === "urgent" ? '<span class="pill urgent">Urgent</span>' : "");
+const csrfField = (csrf: string) => `<input type="hidden" name="csrf" value="${esc(csrf)}">`;
+const preview = (s: unknown) => { const t = String(s ?? ""); return t.length > 140 ? `${t.slice(0, 140)}…` : t; };
+
+function card(a: Record<string, SqlStorageValue>): string {
+  const done = a.status === "open" ? "" : `<span class="pill">${esc(a.status)}</span>`;
+  return `<a class="card" href="/owner/ask/${encodeURIComponent(String(a.id))}"><p><b>${esc(a.sender)}</b>` +
+    `${urgentPill(a.urgency)}${done}</p><p>${esc(preview(a.body))}</p>` +
+    `<p class="meta">${via(a.channel)} · ${ago(a.created_at)}</p></a>`;
+}
+
 function list(sql: SqlStorage, csrf: string): Response {
   const rows = sql
-    .exec("SELECT id, channel, sender, contact, body, urgency, status FROM asks ORDER BY COALESCE(contact, sender), created_at")
+    .exec("SELECT id, channel, sender, body, urgency, status, created_at FROM asks " +
+      "ORDER BY urgency = 'urgent' DESC, created_at DESC")
     .toArray();
-  const groups = new Map<string, typeof rows>();
-  for (const r of rows) {
-    const key = String(r.contact ?? r.sender);
-    groups.set(key, [...(groups.get(key) ?? []), r]);
-  }
-  let html = "<p>Names and addresses are what the sender claims. They are not checked.</p>";
-  for (const [contact, asks] of groups) {
-    html += `<h2>${esc(contact)}</h2><ul>`;
-    for (const a of asks)
-      html += `<li>${esc(a.urgency)}, ${esc(a.status)}: ${esc(a.channel)} that claims to be ${esc(a.sender)}: ` +
-        `<a href="/owner/ask/${encodeURIComponent(String(a.id))}">${esc(a.body)}</a></li>`;
-    html += `</ul><form method="post" action="/owner/erase"><input type="hidden" name="contact" value="${esc(contact)}">` +
-      `<input type="hidden" name="csrf" value="${esc(csrf)}"><button>Erase everything from this contact</button></form>`;
-  }
-  html += `<form method="post" action="/owner/logout-all"><input type="hidden" name="csrf" value="${esc(csrf)}">` +
-    "<button>Log out on every device</button></form>";
+  const open = rows.filter((r) => r.status === "open");
+  const done = rows.filter((r) => r.status !== "open");
+  let html = '<p class="note">Unverified: names and addresses are what each sender says.</p><h2>Needs you</h2>' +
+    (open.length ? open.map(card).join("") : '<p class="note">Nothing needs you right now.</p>');
+  if (done.length) html += `<h2>Done</h2>${done.map(card).join("")}`;
+  html += `<footer><form method="post" action="/owner/logout-all">${csrfField(csrf)}` +
+    '<button class="quiet">Log out on every device</button></form></footer>';
   return page("Asks", html);
 }
 
@@ -106,14 +131,21 @@ async function askPage(sql: SqlStorage, id: string, csrf: string, ensureDraft: D
   await ensureDraft(id);
   const a = sql.exec("SELECT * FROM asks WHERE id = ?", id).toArray()[0];
   if (!a) return no(404);
+  const who = String(a.contact ?? a.sender);
+  const decide = a.status === "open"
+    ? `<form method="post">${csrfField(csrf)}<input type="hidden" name="hash" value="${await askHash(a)}">` +
+      '<button class="go" name="decision" value="approve">Approve and send this reply</button>' +
+      '<button name="decision" value="decline">Decline</button></form>'
+    : `<p class="note">You ${a.status === "approved" ? "approved" : "declined"} this ask.</p>`;
   return page(
-    `Ask #${id}`,
-    `<p>${esc(a.channel)} that claims to be ${esc(a.sender)} (${esc(a.contact)}), ${esc(a.urgency)}, ${esc(a.status)}</p>` +
-      `<h2>What they want</h2><p>${esc(a.body)}</p><h2>Draft reply</h2><pre>${esc(a.draft)}</pre>` +
-      `<form method="post"><input type="hidden" name="csrf" value="${esc(csrf)}">` +
-      `<input type="hidden" name="hash" value="${await askHash(a)}">` +
-      `<button name="decision" value="approve">Approve and release this reply</button> ` +
-      `<button name="decision" value="decline">Decline</button></form>`,
+    String(a.sender),
+    `<a class="back" href="/owner">‹ All asks</a>` +
+      `<p class="meta">${urgentPill(a.urgency)} ${via(a.channel)} · ${ago(a.created_at)} · ${esc(a.contact ?? "no contact given")} (unverified)</p>` +
+      `<h2>What they want</h2><div class="box">${esc(a.body)}</div>` +
+      `<h2>Sage's draft reply</h2><div class="box">${esc(a.draft) || "No draft yet."}</div>${decide}` +
+      `<footer><form method="post" action="/owner/erase">${csrfField(csrf)}` +
+      `<input type="hidden" name="contact" value="${esc(who)}">` +
+      `<button class="quiet">Erase everything from ${esc(who)}</button></form></footer>`,
   );
 }
 
@@ -128,16 +160,17 @@ async function decideAsk(sql: SqlStorage, id: string, f: URLSearchParams): Promi
   const now = Date.now();
   if (decision === "decline") {
     sql.exec("UPDATE asks SET status = 'declined' WHERE id = ?", id);
-    return page(`Ask #${id}`, "<p>Declined. Nothing was released.</p>");
+    return page("Declined", '<p>Nothing was sent.</p><a class="back" href="/owner">‹ All asks</a>');
   }
   if (!approve(sql, id, "send_email", String(f.get("hash")), now) || !(await release(sql, id, "owner", now)))
     return no(409);
   sql.exec("UPDATE asks SET status = 'approved' WHERE id = ?", id);
   const link = mailto(String(a.contact ?? ""), `Re: ${String(a.body).slice(0, 80)}`, String(a.draft));
   return page(
-    `Ask #${id}`,
-    "<p>Approved. The reply is released to the sender's status link.</p>" +
-      (link ? `<p><a href="${esc(link)}">Send it as an email yourself</a></p>` : ""),
+    "Approved",
+    "<p>The reply is now on the sender's status link.</p>" +
+      (link ? `<p><a href="${esc(link)}">Also send it as an email yourself</a></p>` : "") +
+      '<a class="back" href="/owner">‹ All asks</a>',
   );
 }
 

@@ -42,6 +42,7 @@ export function stripped(ics: string): ICAL.Component[] {
 const MAX_CHARS = 5_000_000;
 // The step budget bounds the CPU of any RRULE, SECONDLY included: no FREQ list needed.
 const STEPS_PER_EVENT = 20_000; // a daily event from about 1972 on; older ones fail closed
+const STEPS_PER_FEED = 200_000; // about 1 s of CPU, measured on the Mac
 
 // Any problem, hostile or broken, throws one constant error: no cause, so no calendar text in a log.
 export function busy(ics: string, from: number, to: number, tz: string): Interval[] {
@@ -57,6 +58,7 @@ export function busy(ics: string, from: number, to: number, tz: string): Interva
 function expand(ics: string, from: number, to: number, tz: string): Interval[] {
   if (ics.length > MAX_CHARS) throw 0;
   const out: Interval[] = [];
+  let feed = 0;
   for (const ve of stripped(ics)) {
     const ev = new ICAL.Event(ve);
     const tzid = (ve.getFirstProperty("dtstart")?.getParameter("tzid") as string | undefined) ?? null;
@@ -65,7 +67,7 @@ function expand(ics: string, from: number, to: number, tz: string): Interval[] {
     const len = ev.duration.toSeconds() * 1000;
     let steps = 0;
     for (let next = it.next(); next; next = it.next()) {
-      if (++steps > STEPS_PER_EVENT) throw 0;
+      if (++steps > STEPS_PER_EVENT || ++feed > STEPS_PER_FEED) throw 0;
       // Cheap skip: wall clock read as UTC is within 1 day of the real instant.
       if (next.toUnixTime() * 1000 + len < from - DAY) continue;
       const { startDate, endDate } = ev.getOccurrenceDetails(next);

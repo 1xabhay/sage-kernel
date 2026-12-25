@@ -11,7 +11,13 @@ export const MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 export const workersAi =
   (ai: Ai): Complete =>
   async (messages) => {
-    const out = (await ai.run(MODEL, { messages, max_tokens: 300 })) as { response?: string };
-    if (typeof out.response !== "string") throw new Error("no response");
-    return out.response;
+    const out = (await ai.run(MODEL, { messages, max_tokens: 300 })) as { response?: unknown };
+    return responseText(out.response);
   };
+
+// Workers AI hands back JSON-looking output already parsed, as an object (urgency eval, run 1).
+export function responseText(r: unknown): string {
+  if (typeof r === "string") return r;
+  if (r && typeof r === "object") return JSON.stringify(r);
+  throw new Error("no response");
+}

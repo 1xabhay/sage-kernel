@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import jsonl from "../evals/urgency/cases.jsonl?raw";
 import ABOUT from "../evals/urgency/about.md?raw";
 import type { Intake } from "../src/index";
-import type { Complete } from "../src/model";
+import { type Complete, responseText } from "../src/model";
 import { TRIAGE_LINE, parseTriage, rulesUrgency } from "../src/triage";
 import { chatTurn, extractAsk, openSession } from "../src/visitor";
 import { type Urgency, meetsPassLine, parseCases, score } from "../test/urgency-score";
@@ -25,9 +25,9 @@ const rest = (model: string): Complete => async (messages) => {
     headers: { authorization: `Bearer ${e.CF_AI_TOKEN}`, "content-type": "application/json" },
     body: JSON.stringify({ messages, max_tokens: 300 }),
   });
-  const out = (await res.json()) as { result?: { response?: string } };
-  if (typeof out.result?.response !== "string") throw new Error(`no response: ${res.status} ${JSON.stringify(out).slice(0, 200)}`);
-  return out.result.response;
+  const out = (await res.json()) as { result?: { response?: unknown } };
+  if (out.result?.response == null) throw new Error(`no response: ${res.status} ${JSON.stringify(out).slice(0, 200)}`);
+  return responseText(out.result.response);
 };
 
 it("R, the no-model rules", () => {

@@ -1,10 +1,11 @@
 // The front Worker's visitor routes (plan C11, C15). It only routes, runs Turnstile siteverify once per
 // session, and checks the signed session token and the message size. A post that fails any of these never
 // reaches the Durable Object. The chat itself runs in the DO.
-import { intake, normaliseIp } from "./db";
+import { intake, normaliseIp, sha256 } from "./db";
 import { send } from "./effects";
 import { LIMITS } from "./visitor";
 import { WIDGET } from "./widget";
+import { esc, page } from "./owner";
 
 export const SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const SESSION_MS = 86_400_000;
@@ -89,13 +90,17 @@ export async function visitorRoutes(req: Request, env: Cloudflare.Env): Promise<
   }
   if (!pathname.startsWith("/visitor/")) return null;
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-  if (req.method !== "POST") return json({ error: "method" }, 405);
+  const reply = pathname.startsWith("/visitor/reply/");
+  if (req.method !== (reply ? "GET" : "POST")) return json({ error: "method" }, 405);
 
   const key = env.SAGE_INTAKE_SESSION_KEY;
   const tsSecret = env.SAGE_INTAKE_TURNSTILE_SECRET;
   if (!key || key.length < 32 || !tsSecret) return json({ error: "not set up" }, 503); // fail closed
   const ip = req.headers.get("cf-connecting-ip") ?? "";
   const now = Date.now();
+  const line = async () =>
+    b64url(await crypto.subtle.sign("HMAC", await hmacKey(key), new TextEncoder().encode(normaliseIp(ip))));
+  if (reply) return replyPage(env, pathname.slice("/visitor/reply/".length), await line(), now);
   if (pathname !== "/visitor/session" && pathname !== "/visitor/chat") return json({ error: "not found" }, 404);
   // The chat's session is in a header: it is checked before a byte of the body is read.
   let sid: string | null = null;
@@ -117,14 +122,30 @@ export async function visitorRoutes(req: Request, env: Cloudflare.Env): Promise<
   if (sid === null) { // /visitor/session
     if (typeof body.token !== "string" || !body.token) return json({ error: "no token" }, 400);
     if (!(await verifyTurnstile(env, body.token, tsSecret, ip))) return json({ error: "turnstile" }, 403);
-    const line = b64url(await crypto.subtle.sign("HMAC", await hmacKey(key), new TextEncoder().encode(normaliseIp(ip))));
-    const opened = await box.openSession(line, now);
+    const opened = await box.openSession(await line(), now);
     if (!opened) return json({ error: "too many sessions today" }, 429);
     return json({ session: await signSession(opened, key, now) });
   }
 
   if (typeof body.text !== "string" || !body.text.trim()) return json({ error: "no text" }, 400);
   if (new TextEncoder().encode(body.text).byteLength > LIMITS.messageBytes) return json({ error: "too long" }, 413);
-  const turn = await box.chat(sid, body.text, now, new URL(req.url).origin);
-  return json({ reply: turn.reply }, turn.status);
+  const origin = new URL(req.url).origin;
+  const turn = await box.chat(sid, body.text, now, origin);
+  // The return link goes out once, on the turn that stored the ask.
+  return json(turn.link ? { reply: turn.reply, link: `${origin}/visitor/reply/${turn.link}` } : { reply: turn.reply }, turn.status);
+}
+
+// GET /visitor/reply/<token>: the ask's status, and the reply once the owner approved. An unknown token is a
+// bare 404. The line's cap is taken first, so guessing tokens costs the guesser's day.
+async function replyPage(env: Cloudflare.Env, token: string, line: string, now: number): Promise<Response> {
+  const none = () => new Response(null, { status: 404, headers: { "cache-control": "no-store" } });
+  if (!/^[0-9a-f]{32}$/.test(token)) return none();
+  const s = await intake(env).replyStatus(await sha256(token), line, now);
+  if (s === null) return new Response(null, { status: 429, headers: { "cache-control": "no-store" } });
+  if (!s) return none();
+  return page(
+    "Your ask",
+    `<p>Status: ${esc(s.status)}</p>` +
+      (s.reply !== undefined ? `<h2>The owner's reply</h2><pre>${esc(s.reply)}</pre>` : "<p>The owner has not replied yet.</p>"),
+  );
 }

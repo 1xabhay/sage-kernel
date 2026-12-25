@@ -236,7 +236,8 @@ describe("I5 caps inside the Durable Object", () => {
     await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
       const sid = openSession(sql, "ip", T0)!;
       const r = await chatTurn(sql, { sid, text: "Please call me about the grant", now: T0 }, { complete: m.complete, about: ABOUT });
-      expect(r).toEqual({ status: 200, reply: said(FALLBACK_REPLY) });
+      // The ask is saved, so the visitor still gets the return link's token.
+      expect(r).toEqual({ status: 200, reply: said(FALLBACK_REPLY), link: expect.stringMatching(/^[0-9a-f]{32}$/) });
       const ask = sql.exec("SELECT * FROM asks").one();
       expect(String(ask.body)).toContain("grant");
     });

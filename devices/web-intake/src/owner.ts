@@ -9,9 +9,9 @@ const COOKIE = "owner";
 const MAX_AGE_S = 30 * 86_400; // the cookie's Max-Age, and the server's own limit from createdAt
 
 const ENTITY: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITY[c]);
+export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ENTITY[c]);
 
-function page(title: string, body: string, status = 200, headers: HeadersInit = {}): Response {
+export function page(title: string, body: string, status = 200, headers: HeadersInit = {}): Response {
   return new Response(
     `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
       `<meta name="referrer" content="no-referrer"><title>${esc(title)}</title><h1>${esc(title)}</h1>${body}`,

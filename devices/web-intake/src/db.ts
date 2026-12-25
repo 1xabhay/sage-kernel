@@ -10,10 +10,12 @@ export const intake = (env: Cloudflare.Env) => env.INTAKE.getByName(INTAKE_NAME)
 
 export function migrate(sql: SqlStorage): void {
   sql.exec(`
-    -- One row per ask, from either door. seq orders the home pull; token is the sender's only way to read
-    -- the status; id names the ask to the owner. sender and contact are what the sender claims.
+    -- One row per ask, from either door. seq orders the home pull; token is the agent's only way to read
+    -- the status; reply_hash is the hash of the visitor's return-link token (the token itself is not kept);
+    -- id names the ask to the owner. sender and contact are what the sender claims.
     CREATE TABLE IF NOT EXISTS asks (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, token TEXT UNIQUE NOT NULL,
+      reply_hash TEXT UNIQUE,
       channel TEXT NOT NULL, sender TEXT NOT NULL, contact TEXT, body TEXT NOT NULL, urgency TEXT NOT NULL,
       draft TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'open', created_at INTEGER NOT NULL);
     -- One approval per ask and action, ever: a second one is a replay.
@@ -105,9 +107,12 @@ export function approve(sql: SqlStorage, askId: string, action: Action, hash: st
   );
 }
 
-// What get_status tells the sender: the status, and once the owner approved, the released reply.
-export function askStatus(sql: SqlStorage, token: string): { status: string; reply?: string } {
-  const a = sql.exec("SELECT id, status FROM asks WHERE token = ?", token).toArray()[0];
+// What get_status (by token) or the visitor's return link (by reply_hash) tells the sender: the status, and
+// once the owner approved, the released reply.
+export function askStatus(
+  sql: SqlStorage, key: string, by: "token" | "reply_hash" = "token",
+): { status: string; reply?: string } {
+  const a = sql.exec(`SELECT id, status FROM asks WHERE ${by} = ?`, key).toArray()[0];
   if (!a) return { status: "unknown" };
   const out = sql.exec("SELECT text FROM outbox WHERE askId = ? ORDER BY at DESC LIMIT 1", a.id).toArray()[0];
   return out ? { status: String(a.status), reply: String(out.text) } : { status: String(a.status) };

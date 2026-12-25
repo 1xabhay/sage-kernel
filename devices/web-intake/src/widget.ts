@@ -47,6 +47,12 @@ export const WIDGET = `(() => {
       input.value = "";
       const [, r] = await post("/visitor/chat", { text });
       say("Sage", r.reply || "Something went wrong. Please try again.");
+      if (r.link) {
+        const keep = el("p", "Keep this link to see the reply: "), a = el("a", r.link);
+        a.href = r.link;
+        keep.append(a);
+        log.append(keep);
+      }
     } finally {
       send.disabled = false;
     }

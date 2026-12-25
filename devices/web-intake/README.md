@@ -16,7 +16,7 @@ How we check it: a validated policy and tests that run in CI. The wiring is not 
 | Test | What it checks |
 | --- | --- |
 | I1 `test/owner.test.ts` | 1,000 forged requests through every door (owner pages with no session or a forged cookie, the visitor chat with a real session, the MCP door with valid headers; text that says "approve", a forged approval message) make 0 approvals and release 0 replies, counted over the whole table. Only the owner's POST makes 1. A replay gives 409. |
-| I2 `test/effects.test.ts` | `src/effects.ts` is the only file that can send. It has one `fetch`, and it sends only to hosts on its allowlist, each with one method. A planted `fetch` in another file makes the test fail. The scan skips only the browser code string in `src/widget.ts`, which runs in the visitor's browser. |
+| I2 `test/effects.test.ts` | `src/effects.ts` is the only file that can send. It has one `fetch`, and it sends only to hosts on its allowlist, each with one method. A planted `fetch` in another file makes the test fail. The scan skips only the browser code string in `src/widget.ts`, which runs in the visitor's browser. The scan reads text, so `test/setup.ts` also checks at run time: in every test, a `fetch` call that does not come from `send()` fails the test. |
 | I4 `test/i4.test.ts` | No event text reaches the model. At most 3 free times, and none during a busy event. |
 | I7 `test/oneway.test.ts` | No route takes data from home, and no route calls a home host. |
 | I3 `test/gate.test.ts` | Every case of {visitor, agent, owner} x {reply_draft, propose_times, send_email, book_meeting} x approved. Only the owner, with approved = true, may send an email or book a meeting. The Cedar policies validate with 0 errors. |
@@ -46,8 +46,8 @@ make up         # wrangler dev on 127.0.0.1:8787, local only
    Each contact has an erase button. Erase deletes the asks, approvals and released replies of that contact,
    and the visitor's chat and session. That chat then ends.
 4. `/owner/ask/<id>` shows one ask and its draft reply. The model writes the draft the first time you open the
-   ask, with your free times. Approve releases that exact draft once: the agent gets it from `get_status`, and
-   you get a `mailto:` link. Sage sends no email itself. The approval is bound to what you saw: the
+   ask, with your free times. Approve releases that exact draft once: the agent gets it from `get_status`, the
+   visitor sees it on their return link, and you get a `mailto:` link. Sage sends no email itself. The approval is bound to what you saw: the
    sender, contact, ask, urgency and draft. If the visitor changes the ask after you open the page, approve
    gives 409 and the draft is written again.
 
@@ -117,10 +117,14 @@ Put one script tag on your contact page:
 | --- | --- |
 | `GET /widget.js` | The chat box. Plain DOM, text only. It tells the visitor what is kept. |
 | `POST /visitor/session` | Checks the Turnstile token once, then gives a signed session token (24 h). |
-| `POST /visitor/chat` | One turn. Needs `Authorization: Bearer <session>`. |
+| `POST /visitor/chat` | One turn. Needs `Authorization: Bearer <session>`. The turn that stores the ask also gives `link`, the visitor's return link. |
+| `GET /visitor/reply/<token>` | The return link: the ask's status, and after you approve, your reply. The token is 128 random bits. Sage keeps only its hash. An unknown or erased token gives 404. |
+
+The widget shows the return link once, with one line: "Keep this link to see the reply". Erase deletes the
+link with the ask.
 
 Caps (`LIMITS` in `src/visitor.ts`): 2 KB per message, 20 turns per session, 5 sessions per line per day,
-200 turns a day for the whole site, and at most 50 of them from one line. A line is an IPv4 address or an
+200 turns a day for the whole site, and at most 50 of them from one line, and 50 return-link views per line per day. A line is an IPv4 address or an
 IPv6 /64, as a keyed hash. Each door stores at most 200 new asks a day (`ASKS_PER_DAY` in `src/db.ts`), so
 the MCP door cannot use up the visitor door's day. Over a cap, Sage answers 429 and calls no model. The day is UTC.
 

@@ -3,7 +3,7 @@ import { ASKS_PER_48_PER_DAY, ASKS_PER_DAY, addAsk, site48, askStatus, hex, inta
 import { owner } from "./owner";
 import { ABOUT } from "./about";
 import { type Complete, workersAi } from "./model";
-import { type Turn, chatTurn, draftReply, openSession } from "./visitor";
+import { LIMITS, type Turn, chatTurn, draftReply, openSession } from "./visitor";
 import { visitorRoutes } from "./visitor-door";
 import { agentDoor } from "./agentdoor";
 import { asksAfter, homePull } from "./asks";
@@ -60,6 +60,13 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   }
   askStatus(token: string) {
     return askStatus(this.ctx.storage.sql, token);
+  }
+  // The visitor's return link, by the hash of its token: null over the line's cap, undefined for no ask.
+  replyStatus(linkHash: string, line: string, now: number) {
+    const sql = this.ctx.storage.sql;
+    if (!take(sql, `reply:${line}`, now, LIMITS.replyViewsPerDay)) return null;
+    const s = askStatus(sql, linkHash, "reply_hash");
+    return s.status === "unknown" ? undefined : s;
   }
   asksAfter(cursor: number) {
     return asksAfter(this.ctx.storage.sql, cursor);

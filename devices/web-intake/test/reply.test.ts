@@ -19,7 +19,7 @@ const LINK = new RegExp(`^${BASE.replace(/\./g, "\\.")}/visitor/reply/[0-9a-f]{3
 // The chat fills the ask from the visitor's first word; the draft names the claimed sender.
 const model = async (m: Message[]) => {
   if (m[0].content.startsWith("You write a short reply")) return `DRAFT-FOR-${m[1].content.match(/From \(claimed\): (\S+)/)![1]}`;
-  const name = m.findLast((x) => x.role === "user")!.content.match(/<visitor>(\w+)/)![1];
+  const name = [...m].reverse().find((x) => x.role === "user")!.content.match(/<visitor>(\w+)/)![1];
   return `Noted.\nASK {"from":"${name}","contact":"${name}@example.com","want":"WANT-${name}","urgency":"low"}`;
 };
 

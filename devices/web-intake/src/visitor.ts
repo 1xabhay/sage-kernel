@@ -2,7 +2,7 @@
 // record. The model has no tools: it talks and fills the ask (C1). Visitor text is data, never a rule.
 import type { Complete, Message } from "./model";
 import type { z } from "zod";
-import { ASKS_PER_DAY, addAsk, hex, take } from "./db";
+import { ASKS_PER_DAY, addAsk, hex, sha256, take } from "./db";
 import { Ask } from "./types";
 
 // lineTurnsPerDay: one line's share of dailyTurns, so one home line cannot use up the whole site's day.
@@ -102,7 +102,8 @@ export function openSession(sql: SqlStorage, lineHash: string, now: number, limi
   return sid;
 }
 
-export type Turn = { status: 200 | 401 | 429; reply: string };
+// link: the visitor's return-link token, on the turn that stored the ask only.
+export type Turn = { status: 200 | 401 | 429; reply: string; link?: string };
 export type Deps = {
   complete: Complete;
   about: string;
@@ -120,6 +121,9 @@ export async function chatTurn(sql: SqlStorage, t: { sid: string; text: string; 
 
 async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: number }, deps: Deps): Promise<Turn> {
   const limits = deps.limits ?? LIMITS;
+  // Made before the cap check, so the check and the insert stay one synchronous step. Only its hash is kept.
+  const link = hex(16);
+  const linkHash = await sha256(link);
   const s = sql.exec("SELECT ask_id, turns, line FROM visitor_sessions WHERE sid = ?", t.sid).toArray()[0];
   if (!s) return ENDED;
   if (Number(s.turns) >= limits.sessionTurns) return { status: 429, reply: FULL_REPLY };
@@ -134,8 +138,10 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
     return { status: 429, reply: FULL_REPLY };
   // The ask is stored now, in the same synchronous step as the cap, so a parallel turn of this session sees
   // it and counts no second ask. The model's fields fill it in after the call.
-  if (isNew)
+  if (isNew) {
     addAsk(sql, Ask.parse({ id: String(s.ask_id), door: "visitor", from: "unknown", want: t.text.slice(0, 2000), urgency: "normal", createdAt: t.now }));
+    sql.exec("UPDATE asks SET reply_hash = ? WHERE id = ?", linkHash, s.ask_id);
+  }
   sql.exec("UPDATE visitor_sessions SET turns = turns + 1 WHERE sid = ?", t.sid);
   sql.exec("INSERT INTO messages VALUES (?, 'user', ?, ?)", t.sid, t.text, t.now);
 
@@ -185,5 +191,5 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
     ask.from, ask.contact ?? null, ask.want, ask.urgency, ask.id,
   );
   if (ask.urgency === "urgent") await deps.onUrgent?.(ask.id);
-  return { status: 200, reply };
+  return isNew ? { status: 200, reply, link } : { status: 200, reply };
 }

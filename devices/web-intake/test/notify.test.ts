@@ -31,7 +31,7 @@ describe("the urgent push", () => {
 describe("a failed push", () => {
   it("logs ntfy's own reason, not just the status", async () => {
     const body = '{"code":42901,"http":429,"error":"limit reached: too many requests"}';
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body, { status: 429 }));
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(body, { status: 429 }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
       await pushUrgent(sql, env, "https://x.example", "abc123", Date.now());

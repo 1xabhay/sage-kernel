@@ -108,6 +108,7 @@ describe("hostile feeds", () => {
   const event = (lines: string) =>
     `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:h@l2\r\n${lines}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
   const from = nyMidnight("2027-01-04");
+  const DAY14 = 14 * 86_400_000;
   const fails = (ics: string) => {
     try {
       busy(ics, from, from + 14 * 86_400_000, tz);
@@ -125,6 +126,16 @@ describe("hostile feeds", () => {
   it("an RRULE that needs too many steps to reach the window is refused", () => {
     const e = fails(event("DTSTART:19000101T100000Z\r\nDTEND:19000101T110000Z\r\nRRULE:FREQ=DAILY"));
     expect(e.message).toBe("invalid calendar");
+  });
+
+  it("a feed whose events together need too many steps is refused", () => {
+    // 11 daily events from 1973: each is under the per-event budget, together they are over the feed budget.
+    const one = (i: number) =>
+      `BEGIN:VEVENT\r\nUID:f${i}@l2\r\nDTSTART:19730101T100000Z\r\nDTEND:19730101T110000Z\r\nRRULE:FREQ=DAILY\r\nEND:VEVENT\r\n`;
+    const feed = (n: number) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${Array.from({ length: n }, (_, i) => one(i)).join("")}END:VCALENDAR\r\n`;
+    expect(busy(feed(1), from, from + DAY14, tz)).toHaveLength(14); // one alone is fine
+    const ics = feed(11);
+    expect(fails(ics).message).toBe("invalid calendar");
   });
 
   it("a feed over 5 MB is refused", () => {

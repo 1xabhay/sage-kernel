@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BASE, mcp, pull, submit } from "./helpers";
+import { BASE, mcp, pull, status, submit } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -13,10 +13,8 @@ describe("agent door (MCP)", () => {
     const r = await submit({ from: "Acme scheduling bot", want: "a call", urgency: "normal" }, "198.51.100.10");
     const token = r.content[0].text;
     expect(token).toMatch(/^[0-9a-f]{32}$/);
-    const s = await mcp("tools/call", { name: "get_status", arguments: { token } });
-    expect(s.result.content[0].text).toBe("new");
-    const u = await mcp("tools/call", { name: "get_status", arguments: { token: "0".repeat(32) } });
-    expect(u.result.content[0].text).toBe("unknown");
+    expect(await status(token)).toEqual({ status: "open" });
+    expect(await status("0".repeat(32))).toEqual({ status: "unknown" });
   });
 
   it("the home pull shows the agent as 'claims to be', and never the token", async () => {

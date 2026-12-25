@@ -4,6 +4,8 @@ import { env } from "cloudflare:workers";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import secret from "./fixtures/secret-weekly.ics?raw";
+import type { Intake } from "../src/index";
+import type { Message } from "../src/model";
 
 const about = "# About\nHours: Mon-Fri 09:00-17:00 America/New_York\n";
 const TEXT = /Secret|oncology|Room 4|clinic|private notes|scan|SUMMARY|LOCATION|DESCRIPTION/i;
@@ -25,6 +27,12 @@ describe("I4: no calendar text reaches the model", () => {
     const slots = line.split("\n").filter((l) => l.startsWith("- "));
     expect(slots.length).toBeGreaterThan(0);
     expect(slots.length).toBeLessThanOrEqual(3);
+    // The secret event is busy 10:00-11:00 every weekday: no slot may overlap it. A parser that dropped
+    // every event would offer 09:00-17:00 and fail here.
+    for (const s of slots) {
+      const [, from, to] = s.match(/(\d\d:\d\d)-(\d\d:\d\d)$/)!;
+      expect(from < "11:00" && to > "10:00", s).toBe(false);
+    }
 
     const stored = await runInDurableObject(stub, async (_i, state) => JSON.stringify([...(await state.storage.list())]));
     expect(stored).not.toMatch(TEXT);
@@ -38,5 +46,30 @@ describe("I4: no calendar text reaches the model", () => {
     await runDurableObjectAlarm(stub);
     expect(await stub.calendar(about)).toBe("");
     expect(await runInDurableObject(stub, (_i, state) => state.storage.getAlarm())).not.toBeNull();
+  });
+
+  it("the visitor's model prompt and the draft prompt carry the slots (at most 3), and no event text", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(secret));
+    const stub = env.INTAKE.get(env.INTAKE.idFromName("i4-prompt"));
+    await stub.calendar(about);
+    await runDurableObjectAlarm(stub);
+    const seen: Message[][] = [];
+    await runInDurableObject(stub, async (o: Intake, state) => {
+      o.about = about;
+      o.complete = async (m) => (seen.push(m), 'Noted.\nASK {"from":"Ann","want":"a call","urgency":"normal"}');
+      const sid = o.openSession("ip-i4", Date.now())!;
+      await o.chat(sid, "When is the owner free?", Date.now(), "https://intake.example");
+      const id = String(state.storage.sql.exec("SELECT id FROM asks").one().id);
+      await o.ensureDraft(id);
+    });
+    expect(seen).toHaveLength(2); // one chat turn, one draft
+    for (const m of seen) {
+      const system = m[0].content;
+      expect(system).toContain("The owner is free at these times (America/New_York):");
+      const slots = system.split("\n").filter((l) => /^- \w{3} \d/.test(l));
+      expect(slots.length).toBeGreaterThan(0);
+      expect(slots.length).toBeLessThanOrEqual(3);
+      expect(JSON.stringify(m)).not.toMatch(TEXT);
+    }
   });
 });

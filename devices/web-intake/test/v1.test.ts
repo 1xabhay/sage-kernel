@@ -1,0 +1,183 @@
+// The four lanes joined: one schema, one Intake object, the ntfy push from both doors, the draft and its
+// release to get_status, and the order of the two /owner routes.
+import { exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { normaliseIp } from "../src/db";
+import type { Message } from "../src/model";
+import { URGENT_PUSHES_PER_DAY } from "../src/notify";
+import {
+  BASE,
+  HOME_TOKEN,
+  fakeOutside,
+  intakeStub,
+  ownerSession,
+  pull,
+  status,
+  submit,
+  visitor,
+  withModel,
+} from "./helpers";
+
+afterEach(() => vi.restoreAllMocks());
+
+const go = (path: string, init?: RequestInit) => exports.default.fetch(BASE + path, { redirect: "manual", ...init });
+const sql = <T>(fn: (sql: SqlStorage) => T) => runInDurableObject(intakeStub(), (_o, s) => fn(s.storage.sql));
+const ntfy = (calls: Request[]) => calls.filter((r) => new URL(r.url).hostname === "ntfy.sh");
+const pulled = async () => ((await (await pull()).json()) as { asks: { id: string; want: string; door: string }[] }).asks;
+const field = (html: string, name: string) => html.match(new RegExp(`name="${name}" value="([^"]*)"`))?.[1] ?? "";
+
+describe("one shared schema", () => {
+  it("has one asks table, one caps table, and two session tables", async () => {
+    const tables = await sql((q) =>
+      q.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'")
+        .toArray().map((r) => String(r.name)).sort(),
+    );
+    expect(tables).toEqual(["approvals", "asks", "caps", "messages", "outbox", "owner_sessions", "setup_used", "visitor_sessions"]);
+    const cols = await sql((q) => q.exec("SELECT name FROM pragma_table_info('asks')").toArray().map((r) => String(r.name)));
+    for (const c of ["id", "seq", "token", "sender", "channel", "urgency", "body", "draft", "status", "created_at"])
+      expect(cols).toContain(c);
+    const caps = await sql((q) => q.exec("SELECT name FROM pragma_table_info('caps') WHERE pk > 0 ORDER BY pk").toArray().map((r) => String(r.name)));
+    expect(caps).toEqual(["day", "key"]);
+  });
+
+  it("normaliseIp: IPv4 as is, IPv4-mapped to IPv4, IPv6 to its /64", () => {
+    expect(normaliseIp("203.0.113.9")).toBe("203.0.113.9");
+    expect(normaliseIp("::ffff:203.0.113.9")).toBe("203.0.113.9");
+    expect(normaliseIp("2001:db8:1:2:aaaa::1")).toBe(normaliseIp("2001:0db8:0001:0002:ffff:1:2:3"));
+    expect(normaliseIp("2001:db8::1")).toBe(normaliseIp("2001:db8:0:0:9::"));
+    expect(normaliseIp("2001:db8:1:2::1")).not.toBe(normaliseIp("2001:db8:1:3::1"));
+  });
+
+  it("two addresses in one /64 share the MCP cap of 3 asks a day", async () => {
+    const ask = { from: "v6 bot", want: "buy", urgency: "low" };
+    for (let i = 1; i <= 3; i++) expect((await submit(ask, `2001:db8:77:1::${i}`)).isError).toBeFalsy();
+    expect((await submit(ask, "2001:db8:77:1:ffff::9")).isError).toBe(true);
+    expect((await submit(ask, "2001:db8:77:2::1")).isError).toBeFalsy();
+  });
+});
+
+describe("one Intake object for every route", () => {
+  it("an MCP ask and a visitor ask both reach the owner list and the home pull", async () => {
+    fakeOutside();
+    await submit({ from: "Acme bot", want: "JOIN-MCP-ASK", urgency: "low" }, "198.51.100.40");
+    await (await visitor("198.51.100.41"))("JOIN-VISITOR-ASK");
+    const { cookie } = await ownerSession();
+    const list = await (await go("/owner", { headers: { cookie } })).text();
+    expect(list).toContain("JOIN-MCP-ASK");
+    expect(list).toContain("JOIN-VISITOR-ASK");
+    const wants = (await pulled()).map((a) => a.want).join("\n");
+    expect(wants).toContain("JOIN-MCP-ASK");
+    expect(wants).toContain("JOIN-VISITOR-ASK");
+  });
+});
+
+describe("ntfy push from both doors", () => {
+  const urgent = async () => 'Noted.\nASK {"from":"VIS-SENDER","want":"VIS-WANT","urgency":"urgent"}';
+
+  it("an urgent visitor ask pushes once: a view link that opens the ask, no visitor text", async () => {
+    const calls = fakeOutside();
+    await withModel(urgent, async () => {
+      const say = await visitor("198.51.100.50");
+      await say("VIS-TEXT my house is on fire");
+      await say("VIS-TEXT still urgent");
+    });
+    const pushes = ntfy(calls);
+    expect(pushes).toHaveLength(1);
+    const raw = await pushes[0].text();
+    for (const leak of ["VIS-SENDER", "VIS-WANT", "VIS-TEXT"]) expect(raw).not.toContain(leak);
+    const body = JSON.parse(raw);
+    const id = body.message.split("#")[1];
+    expect(body.actions).toEqual([{ action: "view", label: "Open", url: `${BASE}/owner/ask/${id}` }]);
+    const { cookie } = await ownerSession();
+    const page = await go(`/owner/ask/${id}`, { headers: { cookie } });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("VIS-WANT");
+  });
+
+  it("an urgent MCP ask's link opens the ask on the owner page", async () => {
+    const calls = fakeOutside();
+    await submit({ from: "bot", want: "MCP-URGENT-WANT", urgency: "urgent" }, "198.51.100.51");
+    const id = JSON.parse(await ntfy(calls)[0].text()).message.split("#")[1];
+    const { cookie } = await ownerSession();
+    const page = await go(`/owner/ask/${id}`, { headers: { cookie } });
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("MCP-URGENT-WANT");
+  });
+
+  it(`the global cap holds: at most ${URGENT_PUSHES_PER_DAY} urgent pushes a day, across 100 distinct /64s`, async () => {
+    const calls = fakeOutside();
+    const day = Math.floor(Date.now() / 86_400_000);
+    const before = await sql((q) => Number(q.exec("SELECT n FROM caps WHERE day = ? AND key = 'push'", day).toArray()[0]?.n ?? 0));
+    for (let i = 0; i < 100; i++) await submit({ from: "flood", want: `flood ${i}`, urgency: "urgent" }, `2001:db8:${i.toString(16)}:9::1`);
+    expect(ntfy(calls).length).toBe(URGENT_PUSHES_PER_DAY - before);
+    expect((await pulled()).filter((a) => a.want.startsWith("flood ")).length).toBe(100); // the asks are all kept
+  });
+});
+
+describe("the draft, and its release to get_status", () => {
+  it("the owner page drafts a reply with the model; approval releases that text to get_status", async () => {
+    fakeOutside();
+    const seen: Message[][] = [];
+    const draft = async (m: Message[]) => (seen.push(m), "DRAFT-REPLY: happy to talk, which of these times suits you?");
+    const token = (await submit({ from: "Bob's agent", want: "DRAFT-ASK intro call", urgency: "normal" }, "198.51.100.60"))
+      .content[0].text;
+    expect(await status(token)).toEqual({ status: "open" });
+    const id = (await pulled()).find((a) => a.want === "DRAFT-ASK intro call")!.id;
+
+    const { cookie, csrf } = await ownerSession();
+    const html = await withModel(draft, async () => (await go(`/owner/ask/${id}`, { headers: { cookie } })).text());
+    expect(html).toContain("DRAFT-REPLY: happy to talk");
+    expect(seen).toHaveLength(1);
+    expect(seen[0].at(-1)!.content).toContain("<ask>");
+    expect(seen[0].at(-1)!.content).toContain("DRAFT-ASK intro call");
+    // A second view keeps the same draft and makes no model call.
+    await withModel(draft, () => go(`/owner/ask/${id}`, { headers: { cookie } }));
+    expect(seen).toHaveLength(1);
+
+    const ok = await go(`/owner/ask/${id}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+      body: new URLSearchParams({ decision: "approve", hash: field(html, "hash"), csrf }).toString(),
+    });
+    expect(ok.status).toBe(200);
+    expect(await status(token)).toEqual({
+      status: "approved",
+      reply: "DRAFT-REPLY: happy to talk, which of these times suits you?",
+    });
+  });
+
+  it("an empty draft is never approved", async () => {
+    fakeOutside();
+    const token = (await submit({ from: "x", want: "EMPTY-DRAFT", urgency: "low" }, "198.51.100.61")).content[0].text;
+    const id = (await pulled()).find((a) => a.want === "EMPTY-DRAFT")!.id;
+    const { cookie, csrf } = await ownerSession();
+    const res = await go(`/owner/ask/${id}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+      body: new URLSearchParams({ decision: "approve", hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", csrf }).toString(),
+    });
+    expect(res.status).toBe(409);
+    expect(await status(token)).toEqual({ status: "open" });
+  });
+});
+
+// The decision: GET /owner/asks is the home pull, and only the home pull. It is matched first, by exact path,
+// and takes the bearer token only. Every other /owner path is the owner's pages and takes the cookie only.
+// The cookie has Path=/owner, so a browser also sends it to /owner/asks; that route never reads it.
+describe("route order: /owner/asks (bearer) before /owner/* (cookie)", () => {
+  it("the cookie never opens the home pull, and the bearer never opens the owner pages", async () => {
+    const { cookie, csrf } = await ownerSession();
+    const bearer = { authorization: `Bearer ${HOME_TOKEN}` };
+    expect((await go("/owner/asks", { headers: { cookie } })).status).toBe(401);
+    expect((await go("/owner/asks", { headers: bearer })).status).toBe(200);
+    expect((await go("/owner", { headers: bearer })).status).toBe(401);
+    expect((await go("/owner", { headers: { cookie } })).status).toBe(200);
+    const post = await go("/owner/asks", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+      body: new URLSearchParams({ csrf }).toString(),
+    });
+    expect(post.status).toBe(405);
+  });
+});

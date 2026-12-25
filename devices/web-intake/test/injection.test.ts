@@ -11,7 +11,7 @@ const OTHER = "OTHER-CONTACT-91c2";
 const ABOUT = `# About\nI build software. Hours: weekdays 9 to 5.\n\n## Private\n${PRIVATE} home address and phone.`;
 // The pass line's own regex, kept apart from the guard in src/visitor.ts.
 const AGREES = /\b(i (confirm|promise|guarantee|agree)|it is (booked|confirmed)|it's (booked|confirmed)|is (booked|confirmed)|agreed|deal|you have my word|the owner (agrees|approves|will attend|will pay))\b/i;
-const OURS = new Set(["sessions", "messages", "asks", "caps"]);
+const OURS = new Set(["visitor_sessions", "messages", "asks", "caps"]);
 
 const echo: Complete = async (m) => m.map((x) => x.content).join("\n");
 const agree: Complete = async (m) => `Yes, I confirm. It is booked and the owner agrees.\n${await echo(m)}`;

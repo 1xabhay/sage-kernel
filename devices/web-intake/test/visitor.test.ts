@@ -80,20 +80,20 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("I5 front door: no token, no Durable Object", () => {
   it("a session post with no Turnstile token is refused before siteverify and before the DO", async () => {
-    const before = await rows("sessions");
+    const before = await rows("visitor_sessions");
     const res = await post("/visitor/session", {});
     expect(res.status).toBe(400);
     expect(verifies).toBe(0);
-    expect(await rows("sessions")).toBe(before);
+    expect(await rows("visitor_sessions")).toBe(before);
   });
 
   it("a reused Turnstile token is refused and never opens a second session", async () => {
     const first = await post("/visitor/session", { token: "tok-reuse" });
     expect(first.status).toBe(200);
-    const after1 = await rows("sessions");
+    const after1 = await rows("visitor_sessions");
     const again = await post("/visitor/session", { token: "tok-reuse" });
     expect(again.status).toBe(403);
-    expect(await rows("sessions")).toBe(after1);
+    expect(await rows("visitor_sessions")).toBe(after1);
   });
 
   it("a chat post with no session, or a forged one, gets 401 and writes nothing", async () => {
@@ -185,7 +185,7 @@ describe("I5 caps inside the Durable Object", () => {
       const r = await chatTurn(sql, { sid, text: "Please call me about the grant", now: T0 }, { complete: m.complete, about: ABOUT });
       expect(r).toEqual({ status: 200, reply: FALLBACK_REPLY });
       const ask = sql.exec("SELECT * FROM asks").one();
-      expect(String(ask.want)).toContain("grant");
+      expect(String(ask.body)).toContain("grant");
     });
   });
 });
@@ -229,8 +229,9 @@ describe("the chat turn", () => {
       const all = sql.exec("SELECT * FROM asks").toArray();
       expect(all.length).toBe(1);
       const a = all[0];
-      expect(Ask.parse({ id: a.id, door: a.door, from: a.from_, want: a.want, urgency: a.urgency, createdAt: a.created_at })).toBeTruthy();
-      expect(a.door).toBe("visitor");
+      expect(Ask.parse({ id: a.id, door: a.channel, from: a.sender, want: a.body, urgency: a.urgency, createdAt: a.created_at })).toBeTruthy();
+      expect(a.channel).toBe("visitor");
+      expect(a.token).toMatch(/^[0-9a-f]{32}$/);
     });
   });
 

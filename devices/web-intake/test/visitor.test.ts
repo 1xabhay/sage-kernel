@@ -287,6 +287,22 @@ describe("I5 caps per line and per day", () => {
   });
 });
 
+// Plan follow-up (review of visitor.ts): the ask cap was checked before the model await, so parallel first
+// turns of one session each passed it and each counted an ask.
+describe("the ask cap under parallel turns", () => {
+  it("5 concurrent first turns in one session count 1 ask", async () => {
+    const slow: Complete = async () => (await new Promise((r) => setTimeout(r, 10)), "Noted.");
+    await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
+      const sid = openSession(sql, "line-race", T0)!;
+      const deps = { complete: slow, about: ABOUT };
+      const turns = await Promise.all([1, 2, 3, 4, 5].map((i) => chatTurn(sql, { sid, text: `race ${i}`, now: T0 }, deps)));
+      expect(turns.map((t) => t.status)).toEqual([200, 200, 200, 200, 200]);
+      expect(sql.exec("SELECT SUM(n) AS n FROM caps WHERE key LIKE 'asks%'").one().n).toBe(1);
+      expect(sql.exec("SELECT COUNT(*) AS n FROM asks").one().n).toBe(1);
+    });
+  });
+});
+
 describe("the chat turn", () => {
   it("the model gets the fixed system line, only the public about, and this session's text as data", async () => {
     const m = counting();

@@ -4,8 +4,8 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import type { Complete, Message } from "../src/model";
-import { TRIAGE_LINE, fallbackUrgency, rulesUrgency, triage } from "../src/triage";
+import { type Complete, type Message, workersAi } from "../src/model";
+import { TRIAGE_LINE, fallbackUrgency, parseTriage, rulesUrgency, triage } from "../src/triage";
 import { chatTurn, openSession } from "../src/visitor";
 import type { Intake } from "../src/index";
 
@@ -106,4 +106,13 @@ describe("the agent door: the claimed urgency alone never pushes", () => {
     expect(await submit("low", says("urgent"))).toEqual({ urgency: "urgent", pushes: 1 }));
   it("claimed urgent with no model: no push", async () =>
     expect(await submit("urgent", async () => { throw new Error("down"); })).toEqual({ urgency: "normal", pushes: 0 }));
+});
+
+// Urgency eval run 1: Workers AI hands back JSON-looking output already parsed, as an object in `response`,
+// so every triage call failed with "no response".
+describe("workersAi", () => {
+  it("gives a parsed JSON answer back as JSON text", async () => {
+    const ai = { run: async () => ({ response: { urgency: "urgent", reason: "r" } }) } as unknown as Ai;
+    expect(parseTriage(await workersAi(ai)([]))).toBe("urgent");
+  });
 });

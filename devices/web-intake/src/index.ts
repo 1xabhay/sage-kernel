@@ -36,8 +36,9 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   private model(): Complete {
     return this.complete ?? workersAi(this.env.AI);
   }
-  private aboutMd(): string {
-    return this.about ?? ABOUT;
+  // The owner's about.md is a secret, so its private part never lands in git; the repo holds a placeholder.
+  aboutMd(): string {
+    return this.about ?? this.env.SAGE_INTAKE_ABOUT ?? ABOUT;
   }
 
   // The MCP door's submit_ask. Null when the line is over its cap. The cap check and the insert are one
@@ -174,6 +175,7 @@ declare global {
       SAGE_INTAKE_HOME_TOKEN?: string;
       SAGE_INTAKE_NTFY_TOPIC?: string;
       SAGE_INTAKE_OWNER_NAME?: string;
+      SAGE_INTAKE_ABOUT?: string;
     }
   }
 }

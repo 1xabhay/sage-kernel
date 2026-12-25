@@ -181,6 +181,30 @@ describe("hostile feeds", () => {
     expect(performance.now() - t).toBeLessThan(100);
   });
 
+  // Plan follow-up (review of calendar.ts): EXDATE values were not charged to the budget. Each one now costs
+  // a step of the event's and the feed's budget, so 10,000 of them fail closed before ical.js expands them.
+  // Dates after the window, so they exclude nothing the test reads.
+  const stamps = (n: number, from = Date.UTC(2028, 0, 1, 10)) =>
+    Array.from({ length: n }, (_, i) => new Date(from + i * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, ""));
+  const daily = (uid: string, ex: string) =>
+    `BEGIN:VEVENT\r\nUID:${uid}@l2\r\nDTSTART:20260101T100000Z\r\nDTEND:20260101T110000Z\r\nRRULE:FREQ=DAILY\r\n${ex}END:VEVENT\r\n`;
+  const cal = (events: string) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${events}END:VCALENDAR\r\n`;
+
+  it("10,000 EXDATEs are refused (fail closed, no slots), in bounded CPU", () => {
+    const t = performance.now();
+    const oneLine = cal(daily("x1", `EXDATE:${stamps(10_000).join(",")}\r\n`));
+    const manyLines = cal(daily("x2", stamps(10_000).map((d) => `EXDATE:${d}\r\n`).join("")));
+    for (const ics of [oneLine, manyLines]) expect(fails(ics).message).toBe("invalid calendar");
+    expect(performance.now() - t).toBeLessThan(500);
+  });
+
+  it("EXDATEs count against the feed budget too", () => {
+    // 600 EXDATEs each: one event is under the per-event budget; two together are over the feed budget.
+    const ev = (i: number) => daily(`xf${i}`, `EXDATE:${stamps(600).join(",")}\r\n`);
+    expect(busy(cal(ev(0)), from, from + DAY14, tz)).toHaveLength(14);
+    expect(fails(cal(ev(0) + ev(1))).message).toBe("invalid calendar");
+  });
+
   it("the rules real calendars write still read", () => {
     for (const r of [
       "FREQ=DAILY;INTERVAL=2;COUNT=5",

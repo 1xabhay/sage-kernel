@@ -26,6 +26,21 @@ make bundle     # wrangler deploy --dry-run: it bundles and sends nothing
 make up         # wrangler dev on 127.0.0.1:8787, local only
 ```
 
+## Calendar
+
+Sage reads your calendar through its secret read-only ICS link. Set it with
+`wrangler secret put SAGE_INTAKE_ICS_URL`. Sage keeps only the start, end and repeat rule of each event. It
+drops the title, place and notes when it reads the file. It stores busy times for the next 14 days and reads
+the link again every 30 minutes. A visitor sees at most 3 free times.
+
+Put your hours in about.md, on one line:
+
+```text
+Hours: Mon-Fri 09:00-17:00 America/New_York
+```
+
+The zone must be an IANA name. With no `Hours:` line, or a calendar that Sage cannot read, Sage offers no times.
+
 ## Rules for this folder
 
 - Environment and secret names start with `SAGE_INTAKE_`. Real values go in `.dev.vars` (gitignored) or in

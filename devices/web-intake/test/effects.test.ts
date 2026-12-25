@@ -3,6 +3,7 @@ import { env, runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addAsk, approve, askHash, migrate } from "../src/db";
 import { mailto, release, send } from "../src/effects";
+import { takeOutside } from "./setup";
 
 // Every way a Worker can reach the outside. A DO stub's `.fetch` and a handler's `async fetch(` are not.
 // ponytail: a regex over the source with comments taken out, not a parser; fetch built from strings would
@@ -193,4 +194,15 @@ describe("release() needs a fresh, unused owner approval of this exact draft", (
         expect(outbox(sql, id)).toBe(0);
       }
     }));
+});
+
+// Verify round 2: a disguised fetch (globalThis["fe" + "tch"]) passed the scan above. test/setup.ts catches it
+// at run time, in every test.
+describe("only send() fetches, at run time (I2)", () => {
+  it("a fetch outside send() is caught, and send()'s own is not", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+    await globalThis[("fe" + "tch") as "fetch"]("https://ntfy.sh/", { method: "POST" });
+    await send({}, "https://ntfy.sh/", { method: "POST" });
+    expect(takeOutside()).toEqual(["https://ntfy.sh/"]);
+  });
 });

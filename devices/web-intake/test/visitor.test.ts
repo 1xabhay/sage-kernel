@@ -25,8 +25,10 @@ const T0 = Date.UTC(2027, 0, 5, 12); // noon UTC
 let verifies = 0;
 const spent = new Set<string>();
 function fakeSiteverify() {
-  const real = globalThis.fetch;
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+  // test/setup.ts already spies on fetch: its implementation is the real fetch behind the I2 check.
+  const spy = vi.spyOn(globalThis, "fetch");
+  const real = spy.getMockImplementation() ?? globalThis.fetch;
+  return spy.mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     if (url !== SITEVERIFY) return real(input, init);
     verifies++;

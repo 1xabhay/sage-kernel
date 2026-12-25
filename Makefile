@@ -37,7 +37,7 @@ DOCKER_ONLY = @[ -z "$(NATIVE)" ] || { echo "make $@: this Sage runs without Doc
 # Every project in the monorepo.
 PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
 .PHONY: claude-code conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
-  conformance eval source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
+  conformance eval prompt-lock source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
   prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill uninstall native-on memory
 
 help:
@@ -285,6 +285,11 @@ endif
 eval: test-image
 	$(TEST_RUN) -e SAGE_EVAL_MODEL_URL=http://host.docker.internal:11434 -e SAGE_MODEL conformance \
 	  python -m unittest discover -s evals -v
+
+# The exact requests the model bench sends, hashed: run a model guard only when this fails (evals/README.md).
+# No model runs. After a change that should alter what the model sees: CHECK=write make prompt-lock.
+prompt-lock:
+	$(PYTHON) -m evals.prompt_lock $(or $(CHECK),check)
 
 # Source-tree checks on the host (sealed containers, ignore files, hooks, no machine names, the core's
 # imports); they need the checkout, so they skip inside the image.

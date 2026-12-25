@@ -35,7 +35,7 @@ class PromptLockTests(unittest.TestCase):
         self.assertEqual(head, f"model {prompt_lock.MODEL}")
         self.assertGreater(len(lines), 5)
         for line in lines:
-            key, digest = line.split(" ")
+            _, digest = line.split(" ")
             self.assertRegex(digest, r"^[0-9a-f]{64}$")
         self.assertEqual(len({line.split(" ")[0] for line in lines}), len(lines))
 
@@ -72,11 +72,15 @@ class PromptLockTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no lock", said)
 
-    def test_only_what_the_model_sees_is_hashed(self):
+    def test_the_whole_body_is_hashed_but_keep_alive_stream_and_timings(self):
         body = {"model": "m", "messages": [{"role": "user", "content": "hi"}], "format": {}, "options": {"seed": 1}}
-        noisy = {**body, "keep_alive": -1, "stream": True, "think": False}
+        noisy = {**body, "keep_alive": -1, "stream": True, "timings": {"total": 3}}
         self.assertEqual(prompt_lock.digest(noisy), prompt_lock.digest(body))
-        self.assertNotEqual(prompt_lock.digest({**body, "options": {"seed": 2}}), prompt_lock.digest(body))
+        for more in ({"options": {"seed": 2}}, {"tools": []}, {"think": False}):
+            self.assertNotEqual(prompt_lock.digest({**body, **more}), prompt_lock.digest(body))
+
+    def test_meaning_recall_is_locked_too(self):
+        self.assertTrue(any("/embed-" in line for line in self.lock.read_text().splitlines()))
 
 
 if __name__ == "__main__":

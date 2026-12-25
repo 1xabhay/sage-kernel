@@ -14,6 +14,8 @@ and every protocol change is listed under **Protocol**.
 - `make install` (no robot) builds Sage.app on the Mac with `app/mac/build.sh` and puts it in `~/Applications`: open
   Sage from Applications, or type `sage talk`. It replaces only a Sage.app of its own (bundle id `ai.sage.app`), and
   a build that fails stops nothing. `make uninstall` removes only that app.
+- `make prompt-lock` (`python3 -m evals.prompt_lock check`): the sha256 of every request the model bench sends,
+  against a fake model, in `evals/prompts.lock`. A model guard is run only when the lock changes.
 
 ## [0.5.4] - 2026-12-24
 

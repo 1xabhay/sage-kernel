@@ -131,6 +131,10 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
     (isNew && !take(sql, "asks", t.now, limits.asksPerDay))
   )
     return { status: 429, reply: FULL_REPLY };
+  // The ask is stored now, in the same synchronous step as the cap, so a parallel turn of this session sees
+  // it and counts no second ask. The model's fields fill it in after the call.
+  if (isNew)
+    addAsk(sql, Ask.parse({ id: String(s.ask_id), door: "visitor", from: "unknown", want: t.text.slice(0, 2000), urgency: "normal", createdAt: t.now }));
   sql.exec("UPDATE visitor_sessions SET turns = turns + 1 WHERE sid = ?", t.sid);
   sql.exec("INSERT INTO messages VALUES (?, 'user', ?, ?)", t.sid, t.text, t.now);
 
@@ -162,25 +166,23 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
     .map((r) => String(r.content))
     .join("\n")
     .slice(-2000);
-  const old = sql.exec("SELECT * FROM asks WHERE id = ?", s.ask_id).toArray()[0];
+  const old = sql.exec("SELECT * FROM asks WHERE id = ?", s.ask_id).one();
   const ask = Ask.parse({
     id: String(s.ask_id),
     door: "visitor",
-    from: fields?.from ?? (old ? String(old.sender) : "unknown"),
-    contact: fields?.contact ?? (old?.contact ? String(old.contact) : undefined),
+    from: fields?.from ?? String(old.sender),
+    contact: fields?.contact ?? (old.contact ? String(old.contact) : undefined),
     want: fields?.want ?? said,
-    urgency: fields?.urgency ?? (old ? old.urgency : "normal"),
-    createdAt: old ? Number(old.created_at) : t.now,
+    urgency: fields?.urgency ?? old.urgency,
+    createdAt: Number(old.created_at),
   });
   // One ask per session, kept up to date while the owner has not decided; its seq and token stay. A change
   // empties the draft (SET reads the old values), so the owner reads the new ask and a new draft.
-  if (!old) addAsk(sql, ask);
-  else
-    sql.exec(
-      "UPDATE asks SET draft = CASE WHEN sender IS ?1 AND contact IS ?2 AND body IS ?3 AND urgency IS ?4 THEN draft ELSE '' END, " +
-        "sender = ?1, contact = ?2, body = ?3, urgency = ?4 WHERE id = ?5 AND status = 'open'",
-      ask.from, ask.contact ?? null, ask.want, ask.urgency, ask.id,
-    );
+  sql.exec(
+    "UPDATE asks SET draft = CASE WHEN sender IS ?1 AND contact IS ?2 AND body IS ?3 AND urgency IS ?4 THEN draft ELSE '' END, " +
+      "sender = ?1, contact = ?2, body = ?3, urgency = ?4 WHERE id = ?5 AND status = 'open'",
+    ask.from, ask.contact ?? null, ask.want, ask.urgency, ask.id,
+  );
   if (ask.urgency === "urgent") await deps.onUrgent?.(ask.id);
   return { status: 200, reply };
 }

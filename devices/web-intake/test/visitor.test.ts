@@ -190,6 +190,52 @@ describe("I5 caps inside the Durable Object", () => {
   });
 });
 
+// Plan follow-ups (review of visitor-door.ts and asks.ts): one home line holds an IPv6 /64, so the caps key
+// on normaliseIp(); one line may use only a share of the day's turns; and the asks stored a day have a ceiling.
+describe("I5 caps per line and per day", () => {
+  it("two addresses in one /64 share the 5 sessions a day of their line", async () => {
+    const from = (ip: string) => post("/visitor/session", { token: crypto.randomUUID() }, { "cf-connecting-ip": ip });
+    for (let i = 1; i <= LIMITS.ipSessionsPerDay; i++) expect((await from(`2001:db8:5e:1::${i}`)).status).toBe(200);
+    expect((await from("2001:db8:5e:1:ffff:ffff:ffff:9")).status).toBe(429);
+    expect((await from("2001:db8:5e:2::1")).status).toBe(200);
+  });
+
+  it("one line gets at most its share of the day's turns, with no model call over it; other lines go on", async () => {
+    const m = counting();
+    const limits = { ...LIMITS, lineTurnsPerDay: 3 };
+    await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
+      const deps = { complete: m.complete, about: ABOUT, limits };
+      const [a1, a2] = [openSession(sql, "line-a", T0, limits)!, openSession(sql, "line-a", T0, limits)!];
+      for (const sid of [a1, a1, a2]) expect((await chatTurn(sql, { sid, text: "hi", now: T0 }, deps)).status).toBe(200);
+      const calls = m.calls.length;
+      expect((await chatTurn(sql, { sid: a2, text: "hi", now: T0 }, deps)).status).toBe(429);
+      expect(m.calls.length).toBe(calls);
+      const b = openSession(sql, "line-b", T0, limits)!;
+      expect((await chatTurn(sql, { sid: b, text: "hi", now: T0 }, deps)).status).toBe(200);
+      expect((await chatTurn(sql, { sid: a1, text: "hi", now: T0 + DAY }, deps)).status).toBe(200); // next UTC day
+    });
+  });
+
+  it("a line's share is a quarter of the day's turns", () => {
+    expect(LIMITS.lineTurnsPerDay).toBe(LIMITS.dailyTurns / 4);
+  });
+
+  it("over the day's ceiling on stored asks, a new chat gets 429 and no model call; a saved ask's chat goes on", async () => {
+    const m = counting();
+    const limits = { ...LIMITS, asksPerDay: 2 };
+    await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
+      const deps = { complete: m.complete, about: ABOUT, limits };
+      const sids = [1, 2, 3].map((i) => openSession(sql, `ip${i}`, T0, limits)!);
+      for (const sid of sids.slice(0, 2)) expect((await chatTurn(sql, { sid, text: "hi", now: T0 }, deps)).status).toBe(200);
+      const calls = m.calls.length;
+      expect(await chatTurn(sql, { sid: sids[2], text: "hi", now: T0 }, deps)).toMatchObject({ status: 429 });
+      expect(m.calls.length).toBe(calls);
+      expect(sql.exec("SELECT COUNT(*) AS n FROM asks").one().n).toBe(2);
+      expect((await chatTurn(sql, { sid: sids[0], text: "more", now: T0 }, deps)).status).toBe(200);
+    });
+  });
+});
+
 describe("the chat turn", () => {
   it("the model gets the fixed system line, only the public about, and this session's text as data", async () => {
     const m = counting();

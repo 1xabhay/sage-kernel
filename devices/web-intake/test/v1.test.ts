@@ -3,7 +3,9 @@
 import { exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { normaliseIp } from "../src/db";
+import { env } from "cloudflare:workers";
+import { ASKS_PER_DAY, normaliseIp } from "../src/db";
+import type { Intake } from "../src/index";
 import type { Message } from "../src/model";
 import { URGENT_PUSHES_PER_DAY } from "../src/notify";
 import {
@@ -54,6 +56,23 @@ describe("one shared schema", () => {
     for (let i = 1; i <= 3; i++) expect((await submit(ask, `2001:db8:77:1::${i}`)).isError).toBeFalsy();
     expect((await submit(ask, "2001:db8:77:1:ffff::9")).isError).toBe(true);
     expect((await submit(ask, "2001:db8:77:2::1")).isError).toBeFalsy();
+  });
+});
+
+// Plan follow-up (review of asks.ts): a global daily ceiling on stored asks, so many lines cannot fill the
+// store or the owner's list. Both doors share it.
+describe("the day's ceiling on stored asks", () => {
+  it(`after ${ASKS_PER_DAY} asks from any lines, the MCP door and a new visitor chat are refused`, async () => {
+    const calls: unknown[] = [];
+    await runInDurableObject(env.INTAKE.getByName("ask-ceiling"), async (o: Intake) => {
+      o.complete = async (m) => (calls.push(m), "Noted.");
+      const ask = { door: "agent" as const, from: "bot", want: "w", urgency: "low" as const };
+      for (let i = 0; i < ASKS_PER_DAY; i++) expect(await o.submit(ask, `line-${i}`, BASE), `ask ${i}`).toBeTruthy();
+      expect(await o.submit(ask, "a-new-line", BASE)).toBeNull();
+      const sid = o.openSession("a-new-visitor", Date.now())!;
+      expect((await o.chat(sid, "hello", Date.now(), BASE)).status).toBe(429);
+      expect(calls).toHaveLength(0);
+    });
   });
 });
 

@@ -54,7 +54,9 @@ does not open it. Every other `/owner` path takes the cookie only.
 Sage reads your calendar through its secret read-only ICS link. Set it with
 `wrangler secret put SAGE_INTAKE_ICS_URL`. Sage keeps only the start, end and repeat rule of each event. It
 drops the title, place and notes when it reads the file. It stores busy times for the next 14 days and reads
-the link again every 30 minutes. The visitor's model and the draft get at most 3 free times.
+the link again every 30 minutes. If the link gives 401, 403, 404 or 410, or is not set, Sage forgets the
+busy times at once. If the host is down, Sage keeps them for 90 minutes, then offers no times. A new read
+forgets the old times before it starts, so a read cut short leaves no times, not old ones. The visitor's model and the draft get at most 3 free times.
 
 Put your hours in about.md, on one line:
 

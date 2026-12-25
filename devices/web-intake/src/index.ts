@@ -14,13 +14,20 @@ import { busy, freeSlots, hours, promptLine, type Interval } from "./calendar";
 
 const DAY = 86_400_000;
 const REFRESH = 30 * 60_000;
+// The busy times, the time they were read, and the end of the window they cover.
+type Cache = { busy: Interval[]; fetchedAt: number; to: number };
+// A cache older than this is not trusted: the reads since have failed (host down, CPU cut).
+const STALE = 3 * REFRESH;
+// The calendar host says the link is wrong or gone: the cache is dropped at once.
+const GONE = new Set([401, 403, 404, 410]);
 export const ASKS_PER_LINE_PER_DAY = 3;
 
 // The one Durable Object (db.ts INTAKE_NAME): every ask, approval, session and cap lives in its SQLite.
 export class Intake extends DurableObject<Cloudflare.Env> {
-  // Test seams: unset, the object uses Workers AI and the owner's about.md.
+  // Test seams: unset, the object uses Workers AI, the owner's about.md and the ICS URL secret.
   complete?: Complete;
   about?: string;
+  icsUrl?: string;
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
@@ -87,29 +94,36 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     const s = this.ctx.storage;
     if ((await s.get("tz")) !== h.tz) await s.put("tz", h.tz);
     if ((await s.getAlarm()) === null) await s.setAlarm(Date.now());
-    const cached = await s.get<Interval[]>("busy");
-    if (!cached) return "";
-    const slots = freeSlots(cached, { from: Date.now(), days: 14, tz: h.tz, hours: h.hours, minutes: 30, max: 3 });
+    const now = Date.now();
+    const c = await s.get<Cache>("cal");
+    if (!c || now - c.fetchedAt > STALE || now >= c.to) return "";
+    const slots = freeSlots(c.busy, { from: now, days: 14, tz: h.tz, hours: h.hours, minutes: 30, max: 3 });
     return promptLine(slots, h.tz);
   }
 
+  // Every 30 minutes. Fails closed: a refused link or no link drops the cache, and the old cache is gone
+  // before the new file is read, so a CPU kill mid-parse leaves no cache, not a stale one. A host that is
+  // down keeps the cache until it is STALE.
   async alarm(): Promise<void> {
     const s = this.ctx.storage;
     await s.setAlarm(Date.now() + REFRESH);
-    const url = this.env.SAGE_INTAKE_ICS_URL;
-    if (!url) return;
+    const url = this.icsUrl ?? this.env.SAGE_INTAKE_ICS_URL;
+    if (!url) return void (await s.delete("cal"));
     let res: Response;
     try {
       res = await send(this.env, url, { method: "GET" });
     } catch {
       return;
     }
+    if (GONE.has(res.status)) return void (await s.delete("cal"));
     if (!res.ok) return;
+    await s.delete("cal");
     const now = Date.now();
+    const to = now + 14 * DAY;
     try {
-      await s.put("busy", busy(await res.text(), now, now + 14 * DAY, (await s.get<string>("tz")) ?? "UTC"));
+      await s.put("cal", { busy: busy(await res.text(), now, to, (await s.get<string>("tz")) ?? "UTC"), fetchedAt: now, to });
     } catch {
-      await s.delete("busy");
+      // an unreadable file: the cache stays dropped
     }
   }
 }

@@ -61,9 +61,10 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     const id = hex(8);
     // Stored at once with the no-model urgency (never urgent), then Sage's judgment: the claim alone never pushes.
     const token = addAsk(sql, { ...a, urgency: fallbackUrgency(a.want), id, createdAt: now });
-    const urgency = await triage(this.triageModel(), this.aboutMd(), { door: "agent", from: a.from, claimed: a.urgency, text: a.want });
-    sql.exec("UPDATE asks SET urgency = ? WHERE id = ? AND status = 'open'", urgency, id);
-    if (urgency === "urgent") await pushUrgent(sql, this.env, origin, id, now);
+    const { urgency, spam } = await triage(this.triageModel(), this.aboutMd(), { door: "agent", from: a.from, claimed: a.urgency, text: a.want });
+    sql.exec("UPDATE asks SET urgency = ?, spam = ? WHERE id = ? AND status = 'open'", urgency, Number(spam), id);
+    // Spam never pushes; the agent still gets its token, as for any ask.
+    if (urgency === "urgent" && !spam) await pushUrgent(sql, this.env, origin, id, now);
     return token;
   }
   askStatus(token: string) {

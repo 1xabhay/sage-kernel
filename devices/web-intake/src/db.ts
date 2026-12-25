@@ -43,6 +43,9 @@ export function migrate(sql: SqlStorage): void {
     CREATE TABLE IF NOT EXISTS visitor_sessions (sid TEXT PRIMARY KEY, ask_id TEXT NOT NULL,
       turns INTEGER NOT NULL, created_at INTEGER NOT NULL, line TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS messages (sid TEXT, role TEXT, content TEXT, at INTEGER);`);
+  // spam: 1 when the triage judged the ask spam (evals/spam). Added after the first deploy.
+  if (!sql.exec("SELECT 1 FROM pragma_table_info('asks') WHERE name = 'spam'").toArray().length)
+    sql.exec("ALTER TABLE asks ADD COLUMN spam INTEGER NOT NULL DEFAULT 0");
 }
 
 export const hex = (bytes: number) =>

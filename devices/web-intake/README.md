@@ -64,6 +64,11 @@ Hours: Mon-Fri 09:00-17:00 America/New_York
 
 The zone must be an IANA name. With no `Hours:` line, or a calendar that Sage cannot read, Sage offers no times.
 
+Limits, so a hostile invite cannot use up the CPU: the file is at most 1 MB, a repeat rule is DAILY, WEEKLY,
+MONTHLY or YEARLY (never hourly or faster) with one rule per event, and rules that may never fall (such as
+30 February) are refused. Over a limit, Sage reads nothing from the file and offers no times. The cost of the
+worst file these limits allow is in `src/calendar.ts`.
+
 ## The agent door and the home pull
 
 | Route | Who | What it does |

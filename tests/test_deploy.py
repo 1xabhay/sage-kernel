@@ -488,7 +488,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_the_root_fans_out_to_every_project(self):
         makefile = (ROOT / "Makefile").read_text()
-        self.assertRegex(makefile, r"(?m)^PROJECTS := \. devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling$")
+        self.assertRegex(makefile, r"(?m)^PROJECTS := \. devices/common/sage_device devices/reachy-mini devices/web-intake experiments/sage-os experiments/music-telling$")
         self.assertIn("for p in $(PROJECTS); do", makefile)
         for target in ("test-all", "hygiene-all"):
             with self.subTest(target=target):

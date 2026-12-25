@@ -55,7 +55,8 @@ async function approve(id: string) {
   expect(res.status).toBe(200);
 }
 
-const released = (html: string) => html.match(/<pre>([\s\S]*)<\/pre>/)?.[1];
+// The reply sits in a wrapping box: no <pre>, no monospace (owner, 2026-12-25: the page "can do better").
+const released = (html: string) => html.match(/<div class="box">([\s\S]*?)<\/div>/)?.[1];
 
 describe("the visitor's return link", () => {
   it("the turn that stores the ask gives the link once; later turns give none", async () => {
@@ -71,19 +72,44 @@ describe("the visitor's return link", () => {
     const before = await get(link);
     expect(before.status).toBe(200);
     const page = await before.text();
-    expect(page).toContain("open");
-    expect(page).toContain("The owner has not replied yet.");
+    expect(page).toContain("Test Owner has not replied yet.");
+    expect(page).not.toContain("Status:"); // no jargon
     expect(page).not.toContain("DRAFT-FOR-Cy");
 
     await approve(id);
     const after = await (await get(link)).text();
-    expect(after).toContain("approved");
+    expect(after).toContain("Test Owner replied:");
     expect(after).not.toContain("not replied yet");
+    expect(after).not.toContain("<pre");
     const outbox = await runInDurableObject(intakeStub(), (_o, s) =>
       String(s.storage.sql.exec("SELECT text FROM outbox WHERE askId = ?", id).one().text),
     );
     expect(outbox).toBe("DRAFT-FOR-Cy");
     expect(released(after)).toBe(outbox);
+  });
+
+  it("reads well on a phone: the shared style, allowed by its hash, wraps the reply", async () => {
+    fakeOutside();
+    const { link, id } = await ask("Jo", "203.0.113.9");
+    await approve(id);
+    const res = await get(link);
+    const html = await res.text();
+    const css = html.match(/<style>([\s\S]*?)<\/style>/)![1];
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(css));
+    expect(res.headers.get("content-security-policy")).toContain(`style-src 'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`);
+    expect(html).toContain('name="viewport"');
+    expect(css).toMatch(/\.box\{[^}]*white-space:pre-wrap/);
+    expect(css).toMatch(/\.box\{[^}]*overflow-wrap:anywhere/); // a long URL wraps at 320px
+    expect(css).not.toContain("monospace");
+  });
+
+  it("a declined ask says so plainly", async () => {
+    fakeOutside();
+    const { link, id } = await ask("Kai", "203.0.113.10");
+    await runInDurableObject(intakeStub(), (_o, s) => void s.storage.sql.exec("UPDATE asks SET status = 'declined' WHERE id = ?", id));
+    const html = await (await get(link)).text();
+    expect(html).toContain("Test Owner can't help with this one.");
+    expect(html).not.toContain("not replied yet");
   });
 
   it("a wrong, short or malformed token is 404 with no detail", async () => {

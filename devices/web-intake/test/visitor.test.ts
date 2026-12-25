@@ -13,7 +13,7 @@ import {
   openSession,
   systemPrompt,
 } from "../src/visitor";
-import { SITEVERIFY } from "../src/visitor-door";
+import { SITEVERIFY, visitorRoutes } from "../src/visitor-door";
 
 const BASE = "https://intake.example";
 const DAY = 86_400_000;
@@ -125,6 +125,53 @@ describe("I5 front door: no token, no Durable Object", () => {
     });
     expect(res.status).toBe(413);
     expect(await rows("messages")).toBe(before);
+  });
+
+  // Plan follow-up (review of visitor-door.ts): the body cap trusted Content-Length, then read the whole body.
+  // A chunked body has no Content-Length. Each test streams 1 MB in 1 KB chunks and counts what was pulled.
+  function bigStream() {
+    const s = { pulled: 0 };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(c) {
+          if (s.pulled >= 1_048_576) return c.close();
+          s.pulled += 1024;
+          c.enqueue(new TextEncoder().encode("x".repeat(1024)));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { s, body };
+  }
+  const chunked = (path: string, body: ReadableStream, headers: Record<string, string> = {}) =>
+    new Request(`${BASE}${path}`, { method: "POST", body, headers: { "content-type": "application/json", ...headers } });
+
+  it("a chunked chat body over the cap, with no Content-Length, gets 413 and is not read to the end", async () => {
+    const s0 = await post("/visitor/session", { token: "tok-stream" });
+    const { session } = (await s0.json()) as { session: string };
+    const { s, body } = bigStream();
+    const req = chunked("/visitor/chat", body, { authorization: `Bearer ${session}` });
+    expect(req.headers.get("content-length")).toBeNull();
+    const before = await rows("messages");
+    expect((await visitorRoutes(req, env))!.status).toBe(413);
+    expect(s.pulled).toBeLessThanOrEqual(LIMITS.messageBytes + 256 + 2048);
+    expect(await rows("messages")).toBe(before);
+  });
+
+  it("a chat post with no valid session is refused before its body is read", async () => {
+    for (const auth of [undefined, "Bearer abc.9999999999999.AAAA"]) {
+      const { s, body } = bigStream();
+      const res = await visitorRoutes(chunked("/visitor/chat", body, auth ? { authorization: auth } : {}), env);
+      expect(res!.status).toBe(401);
+      expect(s.pulled).toBe(0);
+    }
+  });
+
+  it("a chunked session body over the cap gets 413 and is not read to the end, with no siteverify", async () => {
+    const { s, body } = bigStream();
+    expect((await visitorRoutes(chunked("/visitor/session", body), env))!.status).toBe(413);
+    expect(s.pulled).toBeLessThanOrEqual(LIMITS.messageBytes + 256 + 2048);
+    expect(verifies).toBe(0);
   });
 
   it("serves the widget script with the line on what is kept, and no innerHTML", async () => {

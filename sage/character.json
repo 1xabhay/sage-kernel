@@ -40,6 +40,7 @@
     "unclear_again": "[You already asked them to say it again. Do not ask again: answer your best guess at what they meant, or go back to what you were talking about.]",
     "unknown_again": "[You just said you did not know. Do not say that again: say what you do know, or ask them about it.]",
     "asked_last": "[Your last reply was a question. No question in this one.]",
+    "offer_search": "[Nothing was looked up: you are not sure this was asked of you. Do not answer it from what you know. Ask in a few words if they want you to look it up, like \"Want me to look that up?\"]",
     "alive_note": "[You are not alive or conscious, and you have no feelings. Do not say you are or do; say so kindly, in a few words.]",
     "proactive": {
       "greet": "[The person has just come back into view. Greet them in a few words, by name only if they told you it, or say nothing. You may ask after one thing they told you lately, never more than one.]",
@@ -348,6 +349,23 @@
       "bye",
       "good night",
       "good morning"
+    ],
+    "agrees": [
+      "yes",
+      "yeah",
+      "yep",
+      "yup",
+      "sure",
+      "ok",
+      "okay",
+      "please",
+      "go",
+      "ahead",
+      "do",
+      "it",
+      "look",
+      "that",
+      "up"
     ],
     "backchannel": [
       "yeah",

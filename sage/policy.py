@@ -570,12 +570,17 @@ def _failures(exchange: Exchange) -> list[dict]:
 COMMON = set(_WORDS["common"])
 
 
+def sure(input: dict | None) -> bool:
+    """Whether a line was typed or heard with confidence SURE or more. The voice sends no confidence: never sure."""
+    return (input or {}).get("medium") == "text" or (input or {}).get("confidence", 0) >= SURE
+
+
 def misheard(line: str, input: dict | None = None) -> bool:
     """Whether a line was only partly heard. Never when typed, a note of the kernel's own, or heard with
     confidence SURE or more. Otherwise: unsure (confidence below SURE), unfinished (no end mark), or repeating
     itself as song lyrics do. Who a line was said to is the body's to judge, before it sends one."""
     input = input or {}
-    if line.startswith("[") or input.get("medium") == "text" or input.get("confidence", 0) >= SURE:
+    if line.startswith("[") or sure(input):
         return False
     said, end = re.findall(r"[\w']+", line.lower()), line.rstrip()[-1:]
     if not said or " ".join(said) in COMMON:
@@ -715,6 +720,30 @@ def needs_search(line: str, input: dict | None, facts: tuple[str, ...], told: fr
     words = [w for w in line.split() if _bare(w) not in names]
     query = " ".join(words) + (f" {about}" if about else "")  # "Who's leading?" while a race is on
     return query if _terms(re.sub(_RULES["search_drop"], "", query, flags=re.IGNORECASE)) else ""
+
+
+OFFER_SEARCH, AGREES = _PROMPT["offer_search"], set(_WORDS["agrees"])
+
+
+def asked_web(turn: Turn, query: str, held: str = "") -> tuple[str, str]:
+    """(the query to search now, the query to hold and offer) for the newest line `turn`, whose own query is `query`
+    (`needs_search`); `held`: offered on this body's line before. A search runs only when Sage is sure it was asked:
+    the line was said to Sage, in the owner's voice or heard `sure`; a yes to the offer, said to Sage, runs the held
+    query. Otherwise nothing leaves: an overheard line (a TV's, 2026-12-24) once sent the person's words to the web.
+    ponytail: anything but a yes drops the held query, an overheard line between offer and yes too."""
+    if held and turn.addressed and _normal(turn.text) and set(_normal(turn.text).split()) <= AGREES:
+        return held, ""
+    if not query or turn.addressed and (turn.speaker == "owner" or sure(turn.input)):
+        return query, ""
+    return "", query
+
+
+def offering(prompt: CompiledPrompt) -> CompiledPrompt:
+    """`prompt` with its newest line telling the model to offer the search it did not run (`asked_web`), and not
+    to end on no question: the offer is one, even after the last reply asked (an offer too, as often as not)."""
+    *before, newest = prompt.context
+    content = newest["content"].replace("\n\n" + REPAIRS["asked_last"], "") + "\n\n" + OFFER_SEARCH
+    return replace(prompt, context=(*before, {**newest, "content": content}))
 
 
 def _heard(line: str, input: dict | None = None) -> str:

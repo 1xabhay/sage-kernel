@@ -4,7 +4,7 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
-import { type Complete, type Message, workersAi } from "../src/model";
+import { type Complete, MODEL, type Message, TRIAGE_MODEL, workersAi } from "../src/model";
 import { TRIAGE_LINE, fallbackUrgency, parseTriage, rulesUrgency, triage } from "../src/triage";
 import { chatTurn, openSession } from "../src/visitor";
 import type { Intake } from "../src/index";
@@ -116,5 +116,29 @@ describe("workersAi", () => {
   it("gives a parsed JSON answer back as JSON text", async () => {
     const ai = { run: async () => ({ response: { urgency: "urgent", reason: "r" } }) } as unknown as Ai;
     expect(parseTriage(await workersAi(ai)([]))).toBe("urgent");
+  });
+});
+
+// Owner decision 2026-12-25 (evals/urgency/RESULT.md): only the 70B model met the pass line, so the triage
+// uses it; the chat and the draft stay on the 8B model.
+describe("the triage model", () => {
+  it("the triage calls the 70B model, the chat keeps the 8B one", async () => {
+    const seen: { model: string; triage: boolean }[] = [];
+    const ai = {
+      run: async (model: string, { messages }: { messages: Message[] }) => {
+        seen.push({ model, triage: isTriage(messages) });
+        return { response: isTriage(messages) ? { urgency: "normal" } : "Noted." };
+      },
+    };
+    await runInDurableObject(env.INTAKE.getByName(`triage-model-${Math.random()}`), async (o: Intake) => {
+      (o as unknown as { env: Cloudflare.Env }).env = { ...env, AI: ai as unknown as Ai };
+      o.about = ABOUT;
+      await o.submit({ door: "agent", from: "bot", want: "w", urgency: "urgent" }, "198.51.100.98", "https://x.example");
+      await o.chat(o.openSession("line-m", Date.now())!, "hello", Date.now(), "https://x.example");
+    });
+    expect(seen.filter((x) => x.triage).map((x) => x.model)).toEqual([TRIAGE_MODEL, TRIAGE_MODEL]);
+    expect(seen.filter((x) => !x.triage).map((x) => x.model)).toEqual([MODEL]);
+    expect(TRIAGE_MODEL).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    expect(MODEL).toBe("@cf/meta/llama-3.1-8b-instruct-fp8-fast");
   });
 });

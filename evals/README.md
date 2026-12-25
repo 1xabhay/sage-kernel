@@ -67,6 +67,28 @@ if it is larger than any change worth having, run more (it shrinks with the squa
 trust that metric. An MDE of 0 means the metric did not move in these K runs, not that it never will. With
 few runs (under about 10) the interval is narrower than the truth.
 
+## Prompt lock: run a model guard only when the lock changes
+
+A model samples, so a guard run on it judges noise when a change leaves every prompt the same. `prompt_lock.py`
+runs the whole layer of `model_bench.py` against a fake model, no model loaded, and keeps the sha256 of each
+request in `prompts.lock` (preregistered §37; the practice of Inspect AI's cache key and Bazel):
+
+```sh
+python3 -m evals.prompt_lock check   # or make prompt-lock: exit 1 names changed, added and removed requests
+python3 -m evals.prompt_lock write   # a change that should alter the prompts: commit the new lock with it
+```
+
+- **The rule:** run a model guard only when the lock changes. A change with an identical lock is judged by its
+  targeted test alone.
+- **What is hashed:** the whole request body as JSON with sorted keys (model, messages, format, options, and any
+  field added later), without `keep_alive`, `stream` and `timings`. Requests to `/api/chat` and to
+  `/api/embed` (recall by meaning is on, `all-minilm`; the fake gives vectors made from the sha256 of each text).
+  A key is the story and the request's place in it: `surf-app/chat-3`.
+- **What is not:** the fake always replies `{"reply": "Okay."}`, so the code that parses a real reply is not
+  exercised here; its unit tests cover it. Later requests can depend on earlier replies, which a real model varies.
+- **Header:** `model qwen3:4b-instruct`. When real replies are cached against this lock, the Ollama version and
+  the model's digest join the key.
+
 ## Compare: is a change better, worse, or neither
 
 ```sh

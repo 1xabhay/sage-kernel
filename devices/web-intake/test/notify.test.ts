@@ -25,3 +25,19 @@ describe("the urgent push", () => {
     expect((await pushWith({ SAGE_INTAKE_NTFY_TOKEN: "" })).get("authorization")).toBeNull();
   });
 });
+
+// Live, the Worker still got 429 with a token set (2026-12-25), and the log held only the status. ntfy's
+// error body (a code and a reason, never visitor text) is logged too, so the cause can be read.
+describe("a failed push", () => {
+  it("logs ntfy's own reason, not just the status", async () => {
+    const body = '{"code":42901,"http":429,"error":"limit reached: too many requests"}';
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(body, { status: 429 }));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await runInDurableObject(fresh(), async (_o, { storage: { sql } }) => {
+      await pushUrgent(sql, env, "https://x.example", "abc123", Date.now());
+    });
+    expect(warn.mock.calls.flat().join(" ")).toContain("42901");
+    fetchSpy.mockRestore();
+    warn.mockRestore();
+  });
+});

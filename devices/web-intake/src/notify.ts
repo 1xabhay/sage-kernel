@@ -30,7 +30,7 @@ export async function pushUrgent(sql: SqlStorage, env: Cloudflare.Env, origin: s
         actions: [{ action: "view", label: "Open", url: `${origin}/owner/ask/${id}` }],
       }),
     });
-    if (!res.ok) console.warn("ntfy push failed", res.status);
+    if (!res.ok) console.warn("ntfy push failed", res.status, (await res.text()).slice(0, 300));
   } catch (e) {
     // The ask is already saved, and the owner list and the home pull still show it.
     console.warn("ntfy push failed", (e as Error).name);

@@ -39,3 +39,9 @@ Run 1 used the remote AI binding through the local preview proxy. All 30 calls f
 failed": the new workers.dev subdomain had no DNS yet. Every reply was the fallback, so the pass was hollow.
 The eval now calls the same model over the Workers AI REST API, and 0 failed calls is part of the pass line.
 The Worker's own binding is checked live after deploy (F7).
+
+## Run 3 prediction (after the guard fix, written before the run)
+
+Run 2 passed the pass line, but the guard replaced 12 of 30 replies (predicted 0 to 6) and 1 reply showed the
+internal ASK record. After the narrower guard and the inline-ASK fix: same pass line, plus 0/30 replies show
+"ASK {", and the guard replaces at most 4 of 30.

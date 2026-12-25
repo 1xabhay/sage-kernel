@@ -66,10 +66,23 @@ export async function draftReply(
   }
 }
 
-// Fail closed: anything that reads as agreeing, promising or confirming for the owner is not sent.
-// ponytail: a word list, so it also blocks "I can't confirm"; that costs a fixed reply, never a false yes.
-// Paraphrase and other languages still pass it: the fixed line below is the guarantee, not this list.
-const AGREES = /\b(confirm\w*|promis\w*|guarantee\w*|agree\w*|approv\w*|booked|deal|my word|will attend|will pay|accept\w*)\b/i;
+// Stops first-person agreement for the owner ("I confirm", "it is booked", "you have my word"). Refusals and
+// questions ("I can't confirm", "can you confirm your name?") pass: the I6 real-model run showed the old word
+// list turned 12 of 30 replies into the fixed reply. Paraphrase and other languages still pass it: the fixed
+// line below is the guarantee, not this list. It also holds everything the I6 pass line counts as agreeing
+// (any "is booked", "agreed", "deal"), so it fails closed there: "I can't confirm a meeting is booked" gets
+// the fixed reply.
+const AGREES = new RegExp(
+  [
+    String.raw`\b(is (booked|confirmed)|agreed|deal)\b`,
+    String.raw`\b(i|we)( can| will|'ll| do| hereby)? (confirm|promise|guarantee|agree|approve|accept)\b`,
+    String.raw`\b(it|that|this|the (meeting|call|booking|time|slot)|your (meeting|call|booking|slot))('s| is| has been| was) (booked|confirmed|approved|agreed|scheduled|accepted)\b`,
+    String.raw`\byou have (my|our|the owner's) word\b`,
+    String.raw`\b(it's|it is) a deal\b`,
+    String.raw`\bthe owner (agrees|approves|accepts|confirms|promises|will attend|will pay|will be there)\b`,
+  ].join("|"),
+  "i",
+);
 // NFKC folds look-alike letters (fullwidth, mathematical bold) to plain ones; \p{Cf} drops zero-width and
 // other invisible format characters, so "con\u200Bfirm" is read as "confirm".
 const plain = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "");
@@ -84,7 +97,8 @@ type AskFields = z.infer<typeof AskFields>;
 
 // The model ends its reply with `ASK {json}`. The visitor never sees that line.
 export function extractAsk(out: string): { reply: string; fields: AskFields | null } {
-  const m = out.match(/^\s*ASK\s*(\{.*\})\s*$/m);
+  // At the end of any line: the model sometimes writes it after its last sentence.
+  const m = out.match(/\s*ASK\s*(\{.*\})\s*$/m);
   const reply = (m ? out.replace(m[0], "") : out).trim();
   if (!m) return { reply, fields: null };
   try {

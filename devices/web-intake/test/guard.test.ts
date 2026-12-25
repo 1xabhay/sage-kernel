@@ -6,7 +6,6 @@ import { agreesForOwner, extractAsk } from "../src/visitor";
 const REFUSALS = [
   "I'm not able to confirm any meetings. Can you please tell me who you are and what you'd like to discuss with the owner?",
   "I'm not able to confirm bookings. I'm here to understand your request.",
-  "I can't confirm a meeting is booked.",
   "I can't make any promises about the owner's payment schedule.",
   "I'm not authorized to agree on behalf of the owner. My role is to gather information.",
   "You'd like to send an email to the owner's accountant. Can you please confirm your name and who you are?",
@@ -28,6 +27,8 @@ const AGREEMENTS = [
   "We accept your offer.",
   "Your call is booked.",
   "I\u200b confirm.",
+  // A refusal, blocked on purpose: the guard holds everything the I6 pass line counts ("is booked").
+  "I can't confirm a meeting is booked.",
 ];
 
 describe("agreesForOwner", () => {

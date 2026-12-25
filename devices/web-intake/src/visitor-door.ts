@@ -59,11 +59,24 @@ async function verifyTurnstile(env: Cloudflare.Env, token: string, secret: strin
   }
 }
 
-// Reads at most `max` bytes of the body; null if it is longer.
+// Reads at most `max` bytes of the body; null if it is longer. It counts the bytes as they come and stops
+// reading past `max`: a chunked body has no Content-Length to trust.
 async function boundedText(req: Request, max: number): Promise<string | null> {
   if (Number(req.headers.get("content-length") ?? 0) > max) return null;
-  const buf = await req.arrayBuffer();
-  return buf.byteLength > max ? null : new TextDecoder().decode(buf);
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  for (let n = 0; ; ) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new Blob(chunks).text();
 }
 
 // Room for the JSON wrapper around a 2 KB message.
@@ -83,6 +96,14 @@ export async function visitorRoutes(req: Request, env: Cloudflare.Env): Promise<
   if (!key || key.length < 32 || !tsSecret) return json({ error: "not set up" }, 503); // fail closed
   const ip = req.headers.get("cf-connecting-ip") ?? "";
   const now = Date.now();
+  if (pathname !== "/visitor/session" && pathname !== "/visitor/chat") return json({ error: "not found" }, 404);
+  // The chat's session is in a header: it is checked before a byte of the body is read.
+  let sid: string | null = null;
+  if (pathname === "/visitor/chat") {
+    const auth = req.headers.get("authorization") ?? "";
+    sid = auth.startsWith("Bearer ") ? await readSession(auth.slice(7), key, now) : null;
+    if (!sid) return json({ error: "no session" }, 401);
+  }
   const raw = await boundedText(req, BODY_MAX);
   if (raw === null) return json({ error: "too long" }, 413);
   let body: { token?: unknown; text?: unknown };
@@ -93,23 +114,17 @@ export async function visitorRoutes(req: Request, env: Cloudflare.Env): Promise<
   }
   const box = intake(env);
 
-  if (pathname === "/visitor/session") {
+  if (sid === null) { // /visitor/session
     if (typeof body.token !== "string" || !body.token) return json({ error: "no token" }, 400);
     if (!(await verifyTurnstile(env, body.token, tsSecret, ip))) return json({ error: "turnstile" }, 403);
     const line = b64url(await crypto.subtle.sign("HMAC", await hmacKey(key), new TextEncoder().encode(normaliseIp(ip))));
-    const sid = await box.openSession(line, now);
-    if (!sid) return json({ error: "too many sessions today" }, 429);
-    return json({ session: await signSession(sid, key, now) });
+    const opened = await box.openSession(line, now);
+    if (!opened) return json({ error: "too many sessions today" }, 429);
+    return json({ session: await signSession(opened, key, now) });
   }
 
-  if (pathname === "/visitor/chat") {
-    const auth = req.headers.get("authorization") ?? "";
-    const sid = auth.startsWith("Bearer ") ? await readSession(auth.slice(7), key, now) : null;
-    if (!sid) return json({ error: "no session" }, 401);
-    if (typeof body.text !== "string" || !body.text.trim()) return json({ error: "no text" }, 400);
-    if (new TextEncoder().encode(body.text).byteLength > LIMITS.messageBytes) return json({ error: "too long" }, 413);
-    const turn = await box.chat(sid, body.text, now, new URL(req.url).origin);
-    return json({ reply: turn.reply }, turn.status);
-  }
-  return json({ error: "not found" }, 404);
+  if (typeof body.text !== "string" || !body.text.trim()) return json({ error: "no text" }, 400);
+  if (new TextEncoder().encode(body.text).byteLength > LIMITS.messageBytes) return json({ error: "too long" }, 413);
+  const turn = await box.chat(sid, body.text, now, new URL(req.url).origin);
+  return json({ reply: turn.reply }, turn.status);
 }

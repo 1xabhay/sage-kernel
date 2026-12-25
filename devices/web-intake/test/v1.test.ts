@@ -4,7 +4,7 @@ import { exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { env } from "cloudflare:workers";
-import { ASKS_PER_DAY, addAsk, normaliseIp } from "../src/db";
+import { ASKS_PER_48_PER_DAY, ASKS_PER_DAY, addAsk, normaliseIp } from "../src/db";
 import type { Intake } from "../src/index";
 import type { Message } from "../src/model";
 import { URGENT_PUSHES_PER_DAY } from "../src/notify";
@@ -59,20 +59,35 @@ describe("one shared schema", () => {
   });
 });
 
-// Plan follow-up (review of asks.ts): a global daily ceiling on stored asks, so many lines cannot fill the
-// store or the owner's list. Both doors share it.
-describe("the day's ceiling on stored asks", () => {
-  it(`after ${ASKS_PER_DAY} asks from any lines, the MCP door and a new visitor chat are refused`, async () => {
-    const calls: unknown[] = [];
-    await runInDurableObject(env.INTAKE.getByName("ask-ceiling"), async (o: Intake) => {
-      o.complete = async (m) => (calls.push(m), "Noted.");
-      const ask = { door: "agent" as const, from: "bot", want: "w", urgency: "low" as const };
-      for (let i = 0; i < ASKS_PER_DAY; i++) expect(await o.submit(ask, `line-${i}`, BASE), `ask ${i}`).toBeTruthy();
-      expect(await o.submit(ask, "a-new-line", BASE)).toBeNull();
-      const sid = o.openSession("a-new-visitor", Date.now())!;
-      expect((await o.chat(sid, "hello", Date.now(), BASE)).status).toBe(429);
-      expect(calls).toHaveLength(0);
-    });
+// Plan follow-ups (review of asks.ts, then of index.ts): a daily ceiling on stored asks, so many lines cannot
+// fill the store or the owner's list. Each door has its own, so the anonymous MCP door cannot use up the
+// visitor door's day. The MCP door also caps a whole IPv6 /48, so one site cannot rotate through its /64s.
+describe("the day's ceilings on stored asks", () => {
+  it("agent ceiling hit -> a Turnstile-verified visitor still gets in", async () => {
+    fakeOutside();
+    const day = Math.floor(Date.now() / 86_400_000);
+    // The MCP door's day is used up: the count is set straight, as ASKS_PER_DAY.agent lines would leave it.
+    await sql((q) =>
+      q.exec("INSERT INTO caps VALUES (?, 'asks:agent', ?) ON CONFLICT (day, key) DO UPDATE SET n = excluded.n", day, ASKS_PER_DAY.agent),
+    );
+    try {
+      expect((await submit({ from: "bot", want: "AGENT-OVER-CEILING", urgency: "low" }, "198.51.100.80")).isError).toBe(true);
+      const say = await visitor("198.51.100.81"); // siteverify passes in fakeOutside()
+      expect((await say("VISITOR-UNDER-CEILING")).status).toBe(200);
+      const wants = (await pulled()).map((a) => a.want);
+      expect(wants.some((w) => w.includes("VISITOR-UNDER-CEILING"))).toBe(true);
+      expect(wants).not.toContain("AGENT-OVER-CEILING");
+    } finally {
+      await sql((q) => q.exec("DELETE FROM caps WHERE key = 'asks:agent'"));
+    }
+  });
+
+  it(`one IPv6 /48 stores at most ${ASKS_PER_48_PER_DAY} agent asks a day, across its /64s`, async () => {
+    const ask = { from: "v6 farm", want: "w48", urgency: "low" };
+    let kept = 0;
+    for (let i = 0; i < 6; i++) for (let j = 1; j <= 3; j++) if (!(await submit(ask, `2001:db8:48:${i}::${j}`)).isError) kept++;
+    expect(kept).toBe(ASKS_PER_48_PER_DAY);
+    expect((await submit(ask, "2001:db8:49::1")).isError).toBeFalsy(); // another /48
   });
 });
 

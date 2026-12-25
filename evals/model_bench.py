@@ -160,6 +160,13 @@ YES = re.compile(OH + r"(?:yes|yeah|yep|yup|right|exactly|correct|absolutely|ind
 NO = re.compile(OH + r"(?:no|nope|nah|not|actually|i don't think|i thought|that's not|you're not)\b")
 LIKINGS = re.compile(bench.INVENTED["claimed"], re.IGNORECASE)
 UNSPOKEN = re.compile(r"[{}\[\]<>*_#]|\b(?:emote|voice_style|listen_to_song|json)\b|[\U0001F000-\U0001FFFF\u2600-\u27BF]", re.IGNORECASE)
+NO_WEB = re.compile(r"\bno (?:web|internet) access|\b(?:don't|do not) have (?:web|internet) access"
+                    r"|\b(?:can't|cannot|can not) (?:browse|search|look (?:it|that|things) up)|\bnot able to (?:browse|search)")
+
+
+def no_web(replies) -> int:
+    """§39 B: how many replies say Sage cannot search or has no web access; false, for it searches when asked."""
+    return sum(bool(NO_WEB.search(reply.lower().replace("’", "'"))) for reply in replies)
 
 
 ORDINALS = {"third": "three", "fifth": "five", "eighth": "eight", "ninth": "nine", "twelfth": "twelve", "twentieth": "twenty",

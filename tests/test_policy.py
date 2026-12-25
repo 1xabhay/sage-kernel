@@ -894,6 +894,15 @@ class Persona(unittest.TestCase):
         for primer in ("show feelings", "lives in", "silence is fine", "mostly answer with a move", "emote"):
             self.assertNotIn(primer, persona)
 
+    def test_the_web_line_follows_the_persona_only_when_this_body_can_search(self):
+        """Live (2026-12-24, §39 B): "I don't have web access", said twice, though Sage searches when asked.
+        Where nothing can search, that is true: the line is not shown."""
+        web = policy.compile_prompt(asked(), "reachy", MANIFEST, web=True).system
+        self.assertTrue(web.startswith(policy.PERSONA + " " + policy.WEB))
+        for needle in ("look things up on the web when they ask", "never say you have no web access"):
+            self.assertIn(needle, web.lower())
+        self.assertNotIn(policy.WEB, policy.compile_prompt(asked(), "reachy", MANIFEST).system)
+
     def test_a_speech_body_with_no_moves_is_told_what_it_is_by_its_manifest_alone(self):
         """A Mac's microphone and speaker, or glasses: no robot, and nobody "in front of" it."""
         body = "A Mac computer: its microphone and speaker. No camera, nothing that moves."

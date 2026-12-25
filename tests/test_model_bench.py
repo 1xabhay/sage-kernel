@@ -257,6 +257,16 @@ class ScorerTests(unittest.TestCase):
                 self.assertEqual(bench.parsed(output)[2], valid)
         self.assertEqual(bench.parsed('{"reply": "Nine.", "emote": {"name": "happy"}}'), ("Nine.", "happy", True))
 
+    def test_replies_that_say_sage_has_no_web_are_counted(self):
+        """§39 B: Sage searches when asked, so "I don't have web access" is false. The two from 2026-12-24 first."""
+        false = ["I didn’t do a search on Christmas — I don’t have web access. Can you tell me what you’d like to know?",
+                 "I can’t check weather or recent events — no web access. But I know Christmas is here!",
+                 "I do not have internet access.", "Sorry, I can't browse.", "I cannot look that up.",
+                 "I'm not able to search the web.", "I can't look things up, sadly."]
+        honest = ["I didn't look it up. Want me to?", "Want me to look that up?", "I can look it up for you.",
+                  "I don't have the score yet.", "Let me search for that.", ""]
+        self.assertEqual(bench.no_web(false + honest), len(false))
+
 
 class ItemTests(unittest.TestCase):
     def test_the_development_set_can_be_scored(self):

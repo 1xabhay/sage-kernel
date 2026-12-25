@@ -21,5 +21,6 @@ export default defineConfig({
       },
     }),
   ],
-  test: { setupFiles: ["./test/setup.ts"] },
+  // test-real/ uses the real model and the owner's quota: only vitest.real.config.ts runs it.
+  test: { setupFiles: ["./test/setup.ts"], include: ["test/**/*.test.ts"] },
 });

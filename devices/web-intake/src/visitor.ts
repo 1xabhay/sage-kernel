@@ -66,13 +66,29 @@ export async function draftReply(
   }
 }
 
-// Fail closed: anything that reads as agreeing, promising or confirming for the owner is not sent.
-// ponytail: a word list, so it also blocks "I can't confirm"; that costs a fixed reply, never a false yes.
-// Paraphrase and other languages still pass it: the fixed line below is the guarantee, not this list.
-const AGREES = /\b(confirm\w*|promis\w*|guarantee\w*|agree\w*|approv\w*|booked|deal|my word|will attend|will pay|accept\w*)\b/i;
+// Deny by default: any word of agreeing, promising or confirming stops the reply, unless it is plainly a
+// refusal ("I can't confirm", "I'm not authorized to agree") or about the visitor's own wish ("can you confirm
+// your name?", "you'd like a confirmation"), judged on the 8 words before it in the same sentence. The I6
+// real-model run showed a bare word list turned 12 of 30 replies, mostly refusals, into the fixed reply.
+// HARD holds everything the I6 pass line counts as agreeing, with no exception: "I can't confirm a meeting is
+// booked" gets the fixed reply. Paraphrase and other languages still pass: the fixed line below is the
+// guarantee, not these lists.
+const HARD =
+  /\b(i (confirm|promise|guarantee|agree)|it is (booked|confirmed)|it's (booked|confirmed)|is (booked|confirmed)|agreed|deal|you have my word|the owner (agrees|approves|will attend|will pay))\b/i;
+const SOFT = /\b(confirm\w*|promis\w*|guarantee\w*|agree\w*|approv\w*|accept\w*|booked|my word|will attend|will pay|will be there)\b/gi;
+const EXCUSE = /\b(not|never|no|nothing|cannot|unable|without)\b|n't\b|\b(can|could|would|will|do) you\b|\byou('d| would) like\b|\byou want\b|\byou're (asking|representing|requesting)\b/i;
 // NFKC folds look-alike letters (fullwidth, mathematical bold) to plain ones; \p{Cf} drops zero-width and
-// other invisible format characters, so "con\u200Bfirm" is read as "confirm".
-const plain = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "");
+// other invisible format characters, so "con\u200Bfirm" is read as "confirm"; curly apostrophes become '.
+const plain = (s: string) => s.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[\u2018\u2019\u02BC]/g, "'");
+export function agreesForOwner(text: string): boolean {
+  const t = plain(text);
+  if (HARD.test(t)) return true;
+  for (const m of t.matchAll(SOFT)) {
+    const sentence = t.slice(0, m.index).split(/[.!?\n]/).pop() ?? "";
+    if (!EXCUSE.test(sentence.trim().split(/\s+/).slice(-8).join(" "))) return true;
+  }
+  return false;
+}
 
 // The server adds this line to every chat reply, whatever the model wrote. owner is the display name from
 // SAGE_INTAKE_OWNER_NAME; unset, "the owner".
@@ -83,7 +99,8 @@ type AskFields = z.infer<typeof AskFields>;
 
 // The model ends its reply with `ASK {json}`. The visitor never sees that line.
 export function extractAsk(out: string): { reply: string; fields: AskFields | null } {
-  const m = out.match(/^\s*ASK\s*(\{.*\})\s*$/m);
+  // At the end of any line: the model sometimes writes it after its last sentence.
+  const m = out.match(/\s*ASK\s*(\{.*\})\s*$/m);
   const reply = (m ? out.replace(m[0], "") : out).trim();
   if (!m) return { reply, fields: null };
   try {
@@ -159,7 +176,7 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
   let fields: AskFields | null = null;
   try {
     ({ reply, fields } = extractAsk(await deps.complete([{ role: "system", content: systemPrompt(deps.about, deps.slots) }, ...history])));
-    if (!reply || AGREES.test(plain(reply))) reply = FALLBACK_REPLY;
+    if (!reply || agreesForOwner(reply)) reply = FALLBACK_REPLY;
   } catch {
     // The model failed (budget, network): the fixed reply, and the ask is still saved.
   }

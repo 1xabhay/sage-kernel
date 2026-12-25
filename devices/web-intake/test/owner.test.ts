@@ -3,7 +3,8 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addAsk, draftHash, migrate } from "../src/db";
+import { addAsk, draftHash, migrate, sha256 } from "../src/db";
+import { owner } from "../src/owner";
 import type { Ask } from "../src/types";
 import { BASE, fakeOutside, mcp, visitor } from "./helpers";
 
@@ -40,7 +41,7 @@ describe("owner pages", () => {
     expect(setup.status).toBe(303);
     const set = setup.headers.get("set-cookie") ?? "";
     expect(set).toMatch(/^owner=[A-Za-z0-9_-]{43,};/);
-    for (const attr of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/owner"]) expect(set).toContain(attr);
+    for (const attr of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/owner", "Max-Age=2592000"]) expect(set).toContain(attr);
     const cookie = set.split(";")[0];
     expect((await go(`/owner/setup/${env.SAGE_INTAKE_OWNER_SECRET}`)).status).toBe(403); // used once
 
@@ -92,6 +93,80 @@ describe("owner pages", () => {
     expect(await count("outbox", "o1")).toBe(0);
     expect(await inDO((sql) => sql.exec("SELECT COUNT(*) AS n FROM asks WHERE id = 'o2'").one().n)).toBe(1);
   });
+});
+
+// Plan follow-up (review of owner.ts): sessions never expired and outlived a new secret. Now each session
+// holds the hash of the secret that made it (a new secret ends them all), lives at most 30 days on the
+// server, and POST /owner/logout-all ends every session. owner() is called straight, in its own object.
+describe("owner sessions end", () => {
+  const A = "secret-a-for-tests-only-".padEnd(40, "a");
+  const B = "secret-b-for-tests-only-".padEnd(40, "b");
+  const DAYS_30 = 30 * 86_400_000;
+  let n = 0;
+  const box = () => env.INTAKE.get(env.INTAKE.idFromName(`sessions-${++n}`));
+  const noDraft = async () => {};
+  const call = (sql: SqlStorage, secret: string, path: string, init: RequestInit = {}) =>
+    owner(new Request(BASE + path, init), sql, secret, noDraft);
+  async function login(sql: SqlStorage, secret: string) {
+    const res = await call(sql, secret, `/owner/setup/${secret}`);
+    expect(res.status).toBe(303);
+    const cookie = (res.headers.get("set-cookie") ?? "").split(";")[0];
+    const csrf = field(await (await call(sql, secret, "/owner", { headers: { cookie } })).text(), "csrf");
+    return { cookie, csrf };
+  }
+  const status = async (sql: SqlStorage, secret: string, cookie: string) =>
+    (await call(sql, secret, "/owner", { headers: { cookie } })).status;
+
+  it("a new secret ends every session made with the old one", () =>
+    runInDurableObject(box(), async (_o, state) => {
+      const sql = state.storage.sql;
+      const { cookie } = await login(sql, A);
+      expect(await status(sql, A, cookie)).toBe(200);
+      expect(await status(sql, B, cookie)).toBe(401); // the owner rotated the secret
+      const fresh = await login(sql, B);
+      expect(await status(sql, B, fresh.cookie)).toBe(200);
+      expect(await status(sql, B, cookie)).toBe(401);
+      expect(await status(sql, A, fresh.cookie)).toBe(401);
+    }));
+
+  it("a session older than 30 days gets 401, whatever the cookie's own Max-Age", () =>
+    runInDurableObject(box(), async (_o, state) => {
+      const sql = state.storage.sql;
+      const { cookie } = await login(sql, A);
+      sql.exec("UPDATE owner_sessions SET createdAt = createdAt - ?", DAYS_30 - 60_000);
+      expect(await status(sql, A, cookie)).toBe(200);
+      sql.exec("UPDATE owner_sessions SET createdAt = createdAt - ?", 120_000);
+      expect(await status(sql, A, cookie)).toBe(401);
+    }));
+
+  it("POST /owner/logout-all, with the CSRF token, ends every session", () =>
+    runInDurableObject(box(), async (_o, state) => {
+      const sql = state.storage.sql;
+      const { cookie, csrf } = await login(sql, A);
+      // A second device: another session row for the same secret.
+      const other = "second-device-token-".padEnd(43, "x");
+      sql.exec(
+        "INSERT INTO owner_sessions (tokenHash, csrf, createdAt, secretHash) SELECT ?, csrf, createdAt, secretHash FROM owner_sessions LIMIT 1",
+        await sha256(other),
+      );
+      expect(await status(sql, A, `owner=${other}`)).toBe(200);
+      const post = (fields: Record<string, string>) => call(sql, A, "/owner/logout-all", form(fields, cookie));
+      expect((await post({})).status).toBe(403);
+      expect(await status(sql, A, cookie)).toBe(200);
+      const out = await post({ csrf });
+      expect(out.status).toBe(303);
+      expect(out.headers.get("set-cookie")).toMatch(/^owner=; .*Max-Age=0/);
+      expect(await status(sql, A, cookie)).toBe(401);
+      expect(await status(sql, A, `owner=${other}`)).toBe(401);
+      expect(sql.exec("SELECT COUNT(*) AS n FROM owner_sessions").one().n).toBe(0);
+    }));
+
+  it("the owner list has the log-out-everywhere button", () =>
+    runInDurableObject(box(), async (_o, state) => {
+      const { cookie } = await login(state.storage.sql, A);
+      const html = await (await call(state.storage.sql, A, "/owner", { headers: { cookie } })).text();
+      expect(html).toContain('action="/owner/logout-all"');
+    }));
 });
 
 // mulberry32: a seeded generator, so a failing case can be run again.

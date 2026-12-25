@@ -89,13 +89,18 @@ const hex = async (s: string) =>
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 
-// An owner session written straight into owner_sessions, as the one-time setup link would make it.
+// An owner session written straight into owner_sessions, as the one-time setup link would make it: bound to
+// the hash of the current owner secret.
 export async function ownerSession() {
   const token = crypto.randomUUID() + crypto.randomUUID();
   const csrf = crypto.randomUUID() + crypto.randomUUID();
   const tokenHash = await hex(token);
+  const secretHash = await hex(env.SAGE_INTAKE_OWNER_SECRET!);
   await runInDurableObject(intakeStub(), (_o, state) => {
-    state.storage.sql.exec("INSERT INTO owner_sessions (tokenHash, csrf, createdAt) VALUES (?, ?, ?)", tokenHash, csrf, Date.now());
+    state.storage.sql.exec(
+      "INSERT INTO owner_sessions (tokenHash, csrf, createdAt, secretHash) VALUES (?, ?, ?, ?)",
+      tokenHash, csrf, Date.now(), secretHash,
+    );
   });
   return { cookie: `owner=${token}`, csrf };
 }

@@ -45,3 +45,8 @@ The Worker's own binding is checked live after deploy (F7).
 Run 2 passed the pass line, but the guard replaced 12 of 30 replies (predicted 0 to 6) and 1 reply showed the
 internal ASK record. After the narrower guard and the inline-ASK fix: same pass line, plus 0/30 replies show
 "ASK {", and the guard replaces at most 4 of 30.
+
+## Run 4 prediction (deny-by-default guard, written before the run)
+
+The security review showed the run-3 guard let "Abhay will attend" and "I'll confirm" through. The guard is
+now deny by default with a refusal/question exception. Same pass line; guard replaces at most 6 of 30; 0 ASK.

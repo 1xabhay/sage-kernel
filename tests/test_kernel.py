@@ -73,6 +73,31 @@ def rejected(kernel):
                 connection.execute("SELECT body FROM journal WHERE kind = 'rejected'")]
 
 
+class ReadDuringCommit(unittest.TestCase):
+    def test_a_read_from_another_thread_never_sets_the_journal_back(self):
+        """CI, 12-24 and 12-25: a test's read of `kernel.state` took the journal's head, a model thread then
+        committed its reply, and the read set the head back over it. The reply was never delivered."""
+        kernel = started(self, answers()[0])
+        connect, journal = kernel.journal._connect, kernel.journal
+        journal.stamp = None  # as after any commit: the read opens the journal
+
+        def snapshot_taken():  # the read has its snapshot; now another thread commits
+            journal._connect = connect
+            connection = connect()
+            # A proxy: sqlite3's close is read-only. The commit runs where `closing` ends the read.
+            proxy = type("Racing", (), {"__getattr__": lambda _, name: getattr(connection, name),
+                                        "close": lambda _: (connection.close(), committer.start(), committer.join(1))})
+            return proxy()
+        committer = threading.Thread(target=kernel.event, daemon=True,
+                                     args=("reachy", {"kind": "presence", "state": "lost", "confidence": 0.9}))
+        journal._connect = snapshot_taken
+        kernel.state  # noqa: B018 -- the read under test
+        committer.join(5)
+        with closing(sqlite3.connect(journal.path)) as connection:
+            [(rows,)] = connection.execute("SELECT max(sequence) FROM journal")
+        self.assertEqual(journal.head, rows)
+
+
 class CappedStream(unittest.TestCase):
     def test_what_streams_is_always_a_prefix_of_the_journaled_reply_when_the_cap_cuts_it(self):
         long = ("Softer voices can be fun! I'll try my best to keep things light and engaging for you. If there's "

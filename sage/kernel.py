@@ -73,9 +73,11 @@ class Kernel:
 
     @property
     def state(self) -> policy.Companion:
-        """The state every step starts from, with what the owner's `python -m sage memory` changed meanwhile."""
-        self.journal.refresh()
-        return self.journal.state
+        """The state every step starts from, with what the owner's `python -m sage memory` changed meanwhile.
+        Under the lock: a refresh between another thread's commit and its bookkeeping set the head back."""
+        with self.lock:
+            self.journal.refresh()
+            return self.journal.state
 
     def local(self) -> datetime:
         """Now, in the person's zone."""

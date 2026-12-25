@@ -1,6 +1,6 @@
 # Sage's web intake body (devices/web-intake): a Cloudflare Worker. TypeScript; the tests run in workerd
 # through @cloudflare/vitest-plugin, with a stub model and no network. Needs Node and npm; no account.
-.PHONY: test lint imports vuln secrets up down hygiene bundle
+.PHONY: test lint imports vuln secrets up down hygiene bundle vapid
 
 node_modules: package.json package-lock.json
 	npm ci --no-fund --no-audit
@@ -31,6 +31,11 @@ up: node_modules
 
 down:
 	@echo "no service: make up runs in the foreground; stop it with Ctrl-C"
+
+# A new VAPID key for phone alerts: one line, the private key as a JWK (it holds the public key too).
+# Put it in with `wrangler secret put SAGE_INTAKE_VAPID_PRIVATE`. It is printed, never written to a file.
+vapid:
+	@node -e 'crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign"]).then(k=>crypto.subtle.exportKey("jwk",k.privateKey)).then(j=>console.log(JSON.stringify(j)))'
 
 # The Worker bundles as it would deploy, and nothing is sent.
 bundle: node_modules

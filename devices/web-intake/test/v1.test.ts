@@ -1,4 +1,4 @@
-// The four lanes joined: one schema, one Intake object, the ntfy push from both doors, the draft and its
+// The four lanes joined: one schema, one Intake object, the urgent push from both doors, the draft and its
 // release to get_status, and the order of the two /owner routes.
 import { exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
@@ -11,6 +11,8 @@ import { URGENT_PUSHES_PER_DAY } from "../src/notify";
 import {
   BASE,
   HOME_TOKEN,
+  PHONE,
+  addPhone,
   fakeOutside,
   intakeStub,
   judgedUrgent,
@@ -26,7 +28,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const go = (path: string, init?: RequestInit) => exports.default.fetch(BASE + path, { redirect: "manual", ...init });
 const sql = <T>(fn: (sql: SqlStorage) => T) => runInDurableObject(intakeStub(), (_o, s) => fn(s.storage.sql));
-const ntfy = (calls: { url: string; body: string }[]) => calls.filter((r) => new URL(r.url).hostname === "ntfy.sh");
+const pushes = (calls: { url: string; body: string }[]) => calls.filter((r) => r.url === PHONE);
 const pulled = pullAll;
 const field = (html: string, name: string) => html.match(new RegExp(`name="${name}" value="([^"]*)"`))?.[1] ?? "";
 
@@ -36,7 +38,7 @@ describe("one shared schema", () => {
       q.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'")
         .toArray().map((r) => String(r.name)).sort(),
     );
-    expect(tables).toEqual(["approvals", "asks", "caps", "messages", "outbox", "owner_sessions", "setup_used", "visitor_sessions"]);
+    expect(tables).toEqual(["approvals", "asks", "caps", "device_links", "messages", "outbox", "owner_sessions", "push_subs", "setup_used", "visitor_sessions"]);
     const cols = await sql((q) => q.exec("SELECT name FROM pragma_table_info('asks')").toArray().map((r) => String(r.name)));
     for (const c of ["id", "seq", "token", "sender", "channel", "urgency", "body", "draft", "status", "created_at"])
       expect(cols).toContain(c);
@@ -107,47 +109,34 @@ describe("one Intake object for every route", () => {
   });
 });
 
-describe("ntfy push from both doors", () => {
+describe("urgent push from both doors", () => {
   const urgent = async () => 'Noted.\nASK {"from":"VIS-SENDER","want":"VIS-WANT","urgency":"urgent"}';
 
-  it("an urgent visitor ask pushes once: a view link that opens the ask, no visitor text", async () => {
+  it("an urgent visitor ask pushes once, empty; the owner list it opens shows the ask", async () => {
+    await addPhone();
     const calls = fakeOutside();
     await withModel(urgent, async () => {
       const say = await visitor("198.51.100.50");
       await say("VIS-TEXT my house is on fire");
       await say("VIS-TEXT still urgent");
     });
-    const pushes = ntfy(calls);
-    expect(pushes).toHaveLength(1);
-    const raw = pushes[0].body;
-    for (const leak of ["VIS-SENDER", "VIS-WANT", "VIS-TEXT"]) expect(raw).not.toContain(leak);
-    const body = JSON.parse(raw);
-    const id = body.message.split("#")[1];
-    expect(body.actions).toEqual([{ action: "view", label: "Open", url: `${BASE}/owner/ask/${id}` }]);
+    expect(pushes(calls)).toHaveLength(1);
+    expect(pushes(calls)[0].body).toBe("");
     const { cookie } = await ownerSession();
-    const page = await go(`/owner/ask/${id}`, { headers: { cookie } });
+    const page = await go("/owner", { headers: { cookie } });
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("VIS-WANT");
   });
 
-  it("an urgent MCP ask's link opens the ask on the owner page", async () => {
-    const calls = fakeOutside();
-    await withModel(judgedUrgent, () => submit({ from: "bot", want: "MCP-URGENT-WANT", urgency: "urgent" }, "198.51.100.51"));
-    const id = JSON.parse(ntfy(calls)[0].body).message.split("#")[1];
-    const { cookie } = await ownerSession();
-    const page = await go(`/owner/ask/${id}`, { headers: { cookie } });
-    expect(page.status).toBe(200);
-    expect(await page.text()).toContain("MCP-URGENT-WANT");
-  });
-
   it(`the global cap holds: at most ${URGENT_PUSHES_PER_DAY} urgent pushes a day, across 100 distinct /64s`, async () => {
+    await addPhone();
     const calls = fakeOutside();
     const day = Math.floor(Date.now() / 86_400_000);
     const before = await sql((q) => Number(q.exec("SELECT n FROM caps WHERE day = ? AND key = 'push'", day).toArray()[0]?.n ?? 0));
     await withModel(judgedUrgent, async () => {
       for (let i = 0; i < 100; i++) await submit({ from: "flood", want: `flood ${i}`, urgency: "urgent" }, `2001:db8:${i.toString(16)}:9::1`);
     });
-    expect(ntfy(calls).length).toBe(URGENT_PUSHES_PER_DAY - before);
+    expect(pushes(calls).length).toBe(URGENT_PUSHES_PER_DAY - before);
     expect((await pulled()).filter((a) => a.want.startsWith("flood ")).length).toBe(100); // the asks are all kept
   });
 });

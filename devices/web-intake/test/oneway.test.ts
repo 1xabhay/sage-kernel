@@ -1,7 +1,7 @@
 // I7, the one-way rule: no route accepts home data, and no route calls out to home.
 import { exports } from "cloudflare:workers";
 import { afterEach, expect, it, vi } from "vitest";
-import { BASE, HOME_TOKEN, fakeOutside, judgedUrgent, mcp, ownerSession, pull, pullAll, submit, visitor, withModel } from "./helpers";
+import { BASE, HOME_TOKEN, addPhone, fakeOutside, judgedUrgent, mcp, ownerSession, pull, pullAll, submit, visitor, withModel } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -28,6 +28,7 @@ it("the pull GET ignores home data in the query and headers, and writing verbs c
 });
 
 it("every route, given a home host, never calls it: visitor, MCP, owner pages and the pull", async () => {
+  await addPhone();
   const calls = fakeOutside();
   const { cookie, csrf } = await ownerSession();
   const body = JSON.stringify({ home: HOME, callback: `${HOME}/asks`, text: `call ${HOME}/x`, token: "t" });
@@ -55,6 +56,6 @@ it("every route, given a home host, never calls it: visitor, MCP, owner pages an
   await pull();
   const hosts = calls.map((c) => new URL(c.url).hostname);
   expect(hosts.filter((h) => h.includes("home.sage.test"))).toEqual([]);
-  // Only the two fixed hosts: Turnstile for the one real session, ntfy for the one urgent ask.
-  expect([...new Set(hosts)].sort()).toEqual(["challenges.cloudflare.com", "ntfy.sh"]);
+  // Only Turnstile for the one real session, and the owner's push service for the one urgent ask.
+  expect([...new Set(hosts)].sort()).toEqual(["challenges.cloudflare.com", "web.push.apple.com"]);
 });

@@ -78,7 +78,7 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   }
 
   async fetch(req: Request): Promise<Response> {
-    return owner(req, this.ctx.storage.sql, this.env.SAGE_INTAKE_OWNER_SECRET, (id) => this.ensureDraft(id));
+    return owner(req, this.ctx.storage.sql, this.env.SAGE_INTAKE_OWNER_SECRET, (id) => this.ensureDraft(id), this.env);
   }
 
   // Drafts the reply for an open ask that has none yet, with the same free slots the visitor sees.
@@ -177,8 +177,7 @@ declare global {
       SAGE_INTAKE_TURNSTILE_SECRET?: string;
       SAGE_INTAKE_SESSION_KEY?: string;
       SAGE_INTAKE_HOME_TOKEN?: string;
-      SAGE_INTAKE_NTFY_TOPIC?: string;
-      SAGE_INTAKE_NTFY_TOKEN?: string;
+      SAGE_INTAKE_VAPID_PRIVATE?: string;
       SAGE_INTAKE_OWNER_NAME?: string;
       SAGE_INTAKE_ABOUT?: string;
     }

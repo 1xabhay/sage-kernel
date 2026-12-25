@@ -8,6 +8,7 @@ import { type Complete, type Message, workersAi } from "../src/model";
 import { TRIAGE_LINE, fallbackUrgency, parseTriage, rulesUrgency, triage } from "../src/triage";
 import { chatTurn, openSession } from "../src/visitor";
 import type { Intake } from "../src/index";
+import { PHONE } from "./helpers";
 
 const ABOUT = "# About\nUrgent: a security problem in Sage.\n\n## Private\nPRIVATE-TRIAGE-MARKER";
 const says = (u: string): Complete => async () => `{"urgency": "${u}", "reason": "test"}`;
@@ -88,14 +89,15 @@ describe("the visitor door: urgency comes from the triage, not the chat model", 
 
 describe("the agent door: the claimed urgency alone never pushes", () => {
   async function submit(claimed: "low" | "urgent", model: Complete) {
-    const push = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
+    const push = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 201 }));
     const urgency = await runInDurableObject(env.INTAKE.getByName(`triage-agent-${Math.random()}`), async (o: Intake, { storage: { sql } }) => {
       o.complete = model;
       o.about = ABOUT;
+      sql.exec("INSERT INTO push_subs (endpoint, createdAt) VALUES (?, 0)", PHONE);
       await o.submit({ door: "agent", from: "bot", want: "w", urgency: claimed }, "198.51.100.99", "https://x.example");
       return String(sql.exec("SELECT urgency FROM asks").one().urgency);
     });
-    const pushes = push.mock.calls.filter(([u]) => String(u).startsWith("https://ntfy.sh")).length;
+    const pushes = push.mock.calls.filter(([u]) => String(u) === PHONE).length;
     push.mockRestore();
     return { urgency, pushes };
   }

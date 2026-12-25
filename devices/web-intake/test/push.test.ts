@@ -6,7 +6,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addAsk, migrate } from "../src/db";
 import { URGENT_PUSHES_PER_DAY, pushUrgent } from "../src/notify";
-import { owner } from "../src/owner";
+import { DEVICE_TRIES_PER_DAY, owner } from "../src/owner";
 import { BASE, PHONE } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -229,6 +229,27 @@ describe("sign in another device", () => {
       const c2 = code(await (await call("/owner/device/new", form({ csrf }, cookie))).text());
       await call("/owner/logout-all", form({ csrf }, cookie));
       expect((await call("/owner/device", form({ code: c2 }))).status).toBe(403);
+    }));
+
+  // Review: one global cap let anyone lock the owner out. Failures count per line (and per IPv6 /48); a guess
+  // with no live code costs nothing; a capped line does not stop the owner's right code from another line.
+  it("failed guesses are capped per line, and never block the owner's correct code from another line", () =>
+    signedIn(async (call, sql, { cookie, csrf }) => {
+      const guess = (code: string, ip: string) =>
+        call("/owner/device", { ...form({ code }), headers: { ...form({}).headers, "cf-connecting-ip": ip } });
+      const tries = () => Number(sql.exec("SELECT COALESCE(SUM(n), 0) AS n FROM caps WHERE key LIKE 'device-try:%'").one().n);
+      for (let i = 0; i < 30; i++) expect((await guess("AAAAA-AAAAA", "203.0.113.9")).status).toBe(403);
+      expect(tries()).toBe(0); // no live code: refused without spending the cap
+      const c = code(await (await call("/owner/device/new", form({ csrf }, cookie))).text());
+      const statuses = [];
+      for (let i = 0; i < 30; i++) statuses.push((await guess("AAAAA-AAAAA", "203.0.113.9")).status);
+      expect(statuses.filter((x) => x === 403)).toHaveLength(DEVICE_TRIES_PER_DAY);
+      expect(statuses.filter((x) => x === 429)).toHaveLength(30 - DEVICE_TRIES_PER_DAY);
+      expect((await guess(c, "203.0.113.9")).status).toBe(429); // the capped line gets no more guesses
+      // Rotating inside one /64, then across one /48, is still one line, then one site.
+      for (let i = 0; i < 30; i++) await guess("AAAAA-AAAAA", `2001:db8:1:${i.toString(16)}::${i + 1}`);
+      expect((await guess("AAAAA-AAAAA", "2001:db8:1:ff::1")).status).toBe(429);
+      expect((await guess(c, "198.51.100.7")).status).toBe(303); // the owner, on another line
     }));
 
   it("a code made under an old owner secret does not sign in after the secret changes", () =>

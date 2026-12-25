@@ -73,3 +73,87 @@ describe("I4: no calendar text reaches the model", () => {
     }
   });
 });
+
+// Plan follow-ups (2nd and 3rd review of index.ts): the busy cache fails closed. Sage offers no times from a
+// cache it cannot trust: one the calendar host refused, one too old, one whose window has run out, or one
+// that was being replaced when the parse was cut short.
+describe("the busy cache fails closed", () => {
+  const REFRESH = 30 * 60_000;
+  type Cache = { busy: unknown[]; fetchedAt: number; to: number };
+  let n = 0;
+  // A fresh object with a good cache: one alarm on the secret fixture, and slots on offer.
+  async function cached() {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(secret));
+    const stub = env.INTAKE.get(env.INTAKE.idFromName(`cache-${++n}`));
+    await stub.calendar(about);
+    await runDurableObjectAlarm(stub);
+    expect(await stub.calendar(about)).toContain("The owner is free");
+    return stub; // fetch stays mocked: a later alarm never reaches the network
+
+  }
+  const edit = (stub: DurableObjectStub<Intake>, f: (c: Cache) => Cache) =>
+    runInDurableObject(stub, async (_i, state) => {
+      const c = await state.storage.get<Cache>("cal");
+      expect(c && Object.keys(c).sort()).toEqual(["busy", "fetchedAt", "to"]);
+      await state.storage.put("cal", f(c!));
+    });
+
+  for (const status of [401, 403, 404, 410])
+    it(`a ${status} from the calendar host drops the cache: no slots`, async () => {
+      const stub = await cached();
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("gone", { status }));
+      await runDurableObjectAlarm(stub);
+      expect(await stub.calendar(about)).toBe("");
+    });
+
+  it("a 503 or a network error keeps a fresh cache; older than 3 refresh periods it gives no slots", async () => {
+    const stub = await cached();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("busy", { status: 503 }));
+    await runDurableObjectAlarm(stub);
+    expect(await stub.calendar(about)).toContain("The owner is free");
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network"));
+    await runDurableObjectAlarm(stub);
+    expect(await stub.calendar(about)).toContain("The owner is free");
+    await edit(stub, (c) => ({ ...c, fetchedAt: Date.now() - 3 * REFRESH - 1000 }));
+    expect(await stub.calendar(about)).toBe("");
+  });
+
+  it("a cache whose window has run out gives no slots", async () => {
+    const stub = await cached();
+    await edit(stub, (c) => ({ ...c, to: Date.now() - 1 }));
+    expect(await stub.calendar(about)).toBe("");
+  });
+
+  it("with the ICS URL unset, the alarm drops the cache", async () => {
+    const stub = await cached();
+    await runInDurableObject(stub, (o: Intake) => {
+      o.icsUrl = "";
+    });
+    await runDurableObjectAlarm(stub);
+    expect(await stub.calendar(about)).toBe("");
+  });
+
+  it("the alarm drops the old cache before it reads and parses the new file", async () => {
+    // A CPU kill mid-parse never reaches a catch block. So the old cache must already be gone while the new
+    // file is read, or the kill would leave it in place (fail open).
+    const stub = await cached();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(new ReadableStream({
+        async start(c) {
+          c.enqueue(new TextEncoder().encode(secret.slice(0, 50)));
+          await held;
+          c.enqueue(new TextEncoder().encode(secret.slice(50)));
+          c.close();
+        },
+      })),
+    );
+    const alarm = runDurableObjectAlarm(stub);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await stub.calendar(about)).toBe(""); // mid-read: the old cache is gone
+    release();
+    await alarm;
+    expect(await stub.calendar(about)).toContain("The owner is free");
+  });
+});

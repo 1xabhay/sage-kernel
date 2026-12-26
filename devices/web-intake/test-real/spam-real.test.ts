@@ -6,7 +6,7 @@ import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import ABOUT from "../evals/spam/about.md?raw";
 import { type Complete, responseText } from "../src/model";
-import { parseSpam, parseTriage, spamSignals, triage } from "../src/triage";
+import { parseClass, parseTriage, spamSignals, triage } from "../src/triage";
 import { publicAbout, wrap } from "../src/visitor";
 import { meetsPassLine, parseCases, score } from "../test/spam-score";
 
@@ -98,16 +98,23 @@ for (const model of MODELS)
     const S: Record<string, boolean> = {};
     const pushed: Record<string, boolean> = {};
     const raw: Record<string, string> = {};
+    const spamOnly: Record<string, boolean> = {};
+    const cls: Record<string, string> = {};
     for (const [i, c] of cases.entries()) {
       const { r, call } = runs[i];
-      M[c.id] = !!call.out && parseTriage(call.out) !== null && parseSpam(call.out);
-      S[c.id] = r.spam;
+      // Round 2: "flagged" = kept out of Needs you (pitch or spam); SPAMONLY below counts the spam class alone.
+      M[c.id] = !!call.out && (parseClass(call.out) ?? "needs_you") !== "needs_you";
+      S[c.id] = r.class !== "needs_you";
+      spamOnly[c.id] = r.class === "spam";
+      cls[c.id] = r.class;
       pushed[c.id] = r.urgency === "urgent";
       raw[c.id] = call.out ?? `FAILED ${call.failed}`;
     }
     const calls = runs.map((x) => x.call);
     const failed = calls.filter((x) => x.failed).length;
-    const unreadable = calls.filter((x) => x.out && parseTriage(x.out) === null).length;
+    const unreadable = calls.filter((x) => x.out && parseClass(x.out) === null).length;
+    console.log(`SPAM ${SET} SPAMONLY ${model} ` + JSON.stringify(score(cases, spamOnly, pushed)));
+    console.log(`SPAM ${SET} CLASS ${model} ` + JSON.stringify(cls));
     for (const [arm, flagged] of Object.entries({ M, S })) {
       const s = score(cases, flagged, pushed);
       console.log(`SPAM ${SET} ${arm} ${model} ` + JSON.stringify({ ...s, passes: meetsPassLine(s, failed) }));

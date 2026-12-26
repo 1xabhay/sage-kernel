@@ -2,14 +2,15 @@
 // roots or logging. Whatever the caller says it is, the owner sees "claims to be ...".
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler } from "agents/mcp/server";
-import { intake, normaliseIp } from "./db";
+import { intake, normaliseIp, siteKey } from "./db";
 import { Ask } from "./types";
 
 const fields = Ask.pick({ from: true, contact: true, want: true, urgency: true }).shape;
 const text = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], isError });
 
 export function agentDoor(req: Request, env: Cloudflare.Env, ctx: ExecutionContext) {
-  const line = normaliseIp(req.headers.get("cf-connecting-ip") ?? "unknown");
+  const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
+  const line = normaliseIp(ip);
   const origin = new URL(req.url).origin;
   const box = intake(env);
   // A server per request, so each tool call knows the caller's line for the cap.
@@ -24,7 +25,7 @@ export function agentDoor(req: Request, env: Cloudflare.Env, ctx: ExecutionConte
         inputSchema: fields,
       },
       async (a) => {
-        const token = await box.submit({ door: "agent", ...a }, line, origin);
+        const token = await box.submit({ door: "agent", ...a }, line, origin, await siteKey(env.SAGE_INTAKE_SESSION_KEY, ip));
         if (!token) return text("Limit reached for today. Try again tomorrow (UTC).", true);
         return text(token);
       },

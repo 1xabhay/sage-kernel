@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { ASKS_PER_48_PER_DAY, ASKS_PER_DAY, addAsk, site48, askStatus, hex, intake, migrate, take } from "./db";
+import { ASKS_PER_48_PER_DAY, ASKS_PER_DAY, addAsk, site48, askStatus, hex, intake, markBlast, migrate, purgeBlasts, take } from "./db";
 import { owner } from "./owner";
 import { ABOUT } from "./about";
 import { type Complete, TRIAGE_MODEL, workersAi } from "./model";
@@ -47,7 +47,8 @@ export class Intake extends DurableObject<Cloudflare.Env> {
 
   // The MCP door's submit_ask. Null when the line is over its cap. The cap check and the insert are one
   // synchronous step; Sage's urgency judgment and the urgent push come after.
-  async submit(a: Omit<Ask, "id" | "createdAt">, line: string, origin: string): Promise<string | null> {
+  // blastSite: siteKey() of the caller, for blasts; null turns blast detection off for this ask.
+  async submit(a: Omit<Ask, "id" | "createdAt">, line: string, origin: string, blastSite: string | null = null): Promise<string | null> {
     const sql = this.ctx.storage.sql;
     const now = Date.now();
     // The line's cap first, then its /48's: a capped line must not use up the wider caps.
@@ -61,10 +62,11 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     const id = hex(8);
     // Stored at once with the no-model urgency (never urgent), then Sage's judgment: the claim alone never pushes.
     const token = addAsk(sql, { ...a, urgency: fallbackUrgency(a.want), id, createdAt: now });
-    const { urgency, spam } = await triage(this.triageModel(), this.aboutMd(), { door: "agent", from: a.from, claimed: a.urgency, text: a.want });
-    sql.exec("UPDATE asks SET urgency = ?, spam = ? WHERE id = ? AND status = 'open'", urgency, Number(spam), id);
-    // Spam never pushes; the agent still gets its token, as for any ask.
-    if (urgency === "urgent" && !spam) await pushUrgent(sql, this.env, origin, id, now);
+    const t = await triage(this.triageModel(), this.aboutMd(), { door: "agent", from: a.from, claimed: a.urgency, text: a.want });
+    sql.exec("UPDATE asks SET urgency = ?, class = ? WHERE id = ? AND status = 'open'", t.urgency, t.class, id);
+    await markBlast(sql, id, blastSite, a.want, now);
+    // Pitch and spam never push; a blast never overrides needs_you and urgent. The agent still gets its token.
+    if (t.urgency === "urgent" && t.class === "needs_you") await pushUrgent(sql, this.env, origin, id, now);
     return token;
   }
   askStatus(token: string) {
@@ -104,7 +106,7 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   openSession(lineHash: string, now: number): string | null {
     return openSession(this.ctx.storage.sql, lineHash, now);
   }
-  async chat(sid: string, text: string, now: number, origin: string): Promise<Turn> {
+  async chat(sid: string, text: string, now: number, origin: string, site: string | null = null): Promise<Turn> {
     const sql = this.ctx.storage.sql;
     const about = this.aboutMd();
     return chatTurn(sql, { sid, text, now }, {
@@ -114,6 +116,7 @@ export class Intake extends DurableObject<Cloudflare.Env> {
       slots: await this.calendar(about),
       onUrgent: (id) => pushUrgent(sql, this.env, origin, id, now),
       owner: this.env.SAGE_INTAKE_OWNER_NAME?.trim().slice(0, 80) || undefined,
+      site,
     });
   }
 
@@ -136,6 +139,7 @@ export class Intake extends DurableObject<Cloudflare.Env> {
   async alarm(): Promise<void> {
     const s = this.ctx.storage;
     await s.setAlarm(Date.now() + REFRESH);
+    purgeBlasts(this.ctx.storage.sql, Date.now());
     const url = this.icsUrl ?? this.env.SAGE_INTAKE_ICS_URL;
     if (!url) return void (await s.delete("cal"));
     let res: Response;

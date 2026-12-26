@@ -2,7 +2,7 @@
 // record. The model has no tools: it talks and fills the ask (C1). Visitor text is data, never a rule.
 import type { Complete, Message } from "./model";
 import type { z } from "zod";
-import { ASKS_PER_DAY, addAsk, hex, sha256, take } from "./db";
+import { ASKS_PER_DAY, addAsk, hex, markBlast, sha256, take } from "./db";
 import { Ask } from "./types";
 import { triage } from "./triage";
 
@@ -133,6 +133,7 @@ export type Deps = {
   onUrgent?: (askId: string) => Promise<void>; // the urgent push; it holds its own caps. Fired by the triage only
   triage?: Complete; // the urgency triage's model (TRIAGE_MODEL); unset, `complete`
   owner?: string; // the owner's display name, for the fixed line
+  site?: string | null; // db.ts siteKey() of the visitor, for blasts
 };
 
 // Every reply leaves with the fixed line. The stored message and the model's history do not have it.
@@ -193,7 +194,7 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
   } catch {
     // The model failed (budget, network): the fixed reply, and the ask is still saved.
   }
-  const { urgency, spam } = await judged;
+  const { urgency, class: cls } = await judged;
   // The owner may have erased this chat while the model ran: then write nothing.
   if (!sql.exec("SELECT 1 FROM visitor_sessions WHERE sid = ?", t.sid).toArray().length)
     return ENDED;
@@ -216,8 +217,9 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
       "sender = ?1, contact = ?2, body = ?3, urgency = ?4 WHERE id = ?5 AND status = 'open'",
     ask.from, ask.contact ?? null, ask.want, ask.urgency, ask.id,
   );
-  // Spam is flagged for the owner's list only: the visitor gets the same reply, and spam never pushes.
-  sql.exec("UPDATE asks SET spam = ? WHERE id = ? AND status = 'open'", Number(spam), ask.id);
-  if (ask.urgency === "urgent" && !spam) await deps.onUrgent?.(ask.id);
+  // The class is for the owner's list only: the visitor gets the same reply. Pitch and spam never push.
+  sql.exec("UPDATE asks SET class = ? WHERE id = ? AND status = 'open'", cls, ask.id);
+  await markBlast(sql, ask.id, deps.site ?? null, said, t.now);
+  if (ask.urgency === "urgent" && cls === "needs_you") await deps.onUrgent?.(ask.id);
   return isNew ? { status: 200, reply, link } : { status: 200, reply };
 }

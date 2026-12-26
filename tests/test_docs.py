@@ -18,6 +18,7 @@ FIRST_SCREEN = (
     CLONE,
     "sh ~/sage-kernel/install.sh",
     "**Requirements:** an Apple Silicon Mac",
+    "**English only.**",
     "no telemetry",
     "(docs/START.md)",
     "](https://github.com/1xabhay/sage-kernel/issues)",
@@ -50,20 +51,27 @@ class DocsTests(unittest.TestCase):
         self.assertIn(INSTALL, lines)
         self.assertLess(lines.index(INSTALL), lines.index(CLONE))
 
+    def test_the_language_is_said_before_anything_is_downloaded(self):
+        # Both speech models are English ones (devices/reachy-mini/apps/reachy_sage_voice/services).
+        readme = (ROOT / "README.md").read_text()
+        self.assertLess(readme.index("**English only.**"), readme.index(INSTALL))
+        guide = (ROOT / "docs" / "START.md").read_text()
+        before = guide[guide.index("## Before you start"):guide.index("## Install")]
+        self.assertIn("**English only.**", before)
+
     def test_no_readme_line_pipes_curl_into_a_shell(self):
         # The one-line install saves the script first, so a person can read it before it runs.
         for line in (ROOT / "README.md").read_text().splitlines():
             self.assertIsNone(re.search(r"\bcurl\b.*\|\s*(sudo\s+)?(ba|z)?sh\b", line), line)
 
     def test_the_first_day_guide_covers_talking_restarting_the_mac_and_removing(self):
-        # With no robot make sage-up refuses (the voice's job was never installed), so the guide must not send
-        # a newcomer there.
+        # Without Docker sage-up works with no robot too (tests/test_native.py); a Sage in Docker with no robot still
+        # needs colima start, and the guide says so.
         guide = (ROOT / "docs" / "START.md").read_text()
-        for piece in ("make -C ~/sage-kernel/devices/reachy-mini/apps/reachy_sage_voice talk", "colima start",
-                      "make -C ~/sage-kernel uninstall", "/issues/104"):
+        # The guide gives bin/sage's words (sage talk, stop, start, uninstall), not the make lines they forward to.
+        for piece in ("sage talk", "colima start", "sage stop", "sage start", "sage uninstall", "/issues/104"):
             with self.subTest(piece):
                 self.assertIn(piece, guide)
-        self.assertNotIn("sage-up", guide)
 
 
 if __name__ == "__main__":

@@ -6,13 +6,11 @@ import io
 import itertools
 import json
 import tempfile
-import threading
-import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from evals import noise
+from evals.fake_model import FakeModel
 
 ROOT = Path(__file__).resolve().parents[1]
 # What the fake model says, one after the other for as long as it is asked: the runs differ because these do.
@@ -20,37 +18,14 @@ SCRIPT = ("Tell me more about the lighthouse?", "Okay.", "I like how the rain so
           "Hm, that was a long week then.", "Pancakes sound good to me!", "Sure.", "What happened after that?")
 
 
-class VaryingOllama:
-    def __init__(self):
-        replies = itertools.cycle(SCRIPT)
+def VaryingOllama():
+    replies = itertools.cycle(SCRIPT)
 
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                self.rfile.read(int(self.headers["Content-Length"]))
-                self.send_response(200)
-                self.send_header("Content-Type", "application/x-ndjson")
-                self.end_headers()
-                content = json.dumps({"reply": next(replies)})
-                # In two pieces, so a reply can be spoken over, and no faster than the kernel takes a device's events.
-                try:
-                    for piece in (content[:20], content[20:], ""):
-                        self.wfile.write(json.dumps({"message": {"role": "assistant", "content": piece},
-                                                     "done": not piece}).encode() + b"\n")
-                        self.wfile.flush()
-                        time.sleep(0.1)
-                except BrokenPipeError:
-                    pass  # spoken over: the kernel hung up
-
-            def log_message(self, *args):
-                pass
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
+    def reply(path, body):
+        content = json.dumps({"reply": next(replies)})
+        return [content[:20], content[20:], ""]
+    # In two pieces, so a reply can be spoken over, and no faster than the kernel takes a device's events.
+    return FakeModel(reply, pace=0.1)
 
 
 class RunTests(unittest.TestCase):

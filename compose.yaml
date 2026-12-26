@@ -17,7 +17,10 @@ services:
       SAGE_MODEL_URL: ${SAGE_MODEL_URL:-http://host.docker.internal:11434}
       SAGE_MODEL: ${SAGE_MODEL:-qwen3:4b-instruct}
       SAGE_BACKGROUND_MODEL: ${SAGE_BACKGROUND_MODEL:-qwen2.5:7b}
-      # Memory is written between conversations by SAGE_MODEL unless this names another local model; off: by none.
+      # Recall by meaning: a local embedding model finds kept lines by meaning, vectors only. Set empty for off.
+      SAGE_EMBED_MODEL: ${SAGE_EMBED_MODEL-all-minilm}
+      # off: nothing said is remembered. SAGE_WRITER_MODEL=off, the setting before it, still means the same.
+      SAGE_MEMORY: ${SAGE_MEMORY:-}
       SAGE_WRITER_MODEL: ${SAGE_WRITER_MODEL:-}
       SAGE_SESSION_IDLE_S: ${SAGE_SESSION_IDLE_S:-}
       # Off unless SAGE_HOSTED=anthropic: addressed lines go to a hosted model, text only (SECURITY.md).

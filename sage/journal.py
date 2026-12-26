@@ -6,6 +6,7 @@ The journal sequence is every device's cursor; deliveries are derived from it, s
 import json
 import os
 import sqlite3
+import sys
 from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
@@ -74,6 +75,8 @@ class Journal:
             head = connection.execute("SELECT coalesce(max(sequence), 0) FROM journal").fetchone()[0]
             row = connection.execute("SELECT state FROM checkpoint WHERE id = 1").fetchone()
         self.stamp = stamp
+        if head < self.head:  # another process only ever adds rows: a read raced this process's own commit
+            print(f"sage: the journal went back from {self.head} to {head}: a read raced a commit", file=sys.stderr)
         if head != self.head:
             self.head, self.state = head, replace(self.state, facts=policy.decode(json.loads(row[0])).facts)
 
@@ -97,8 +100,7 @@ class Journal:
         """The first conversation closed after `cursor`: its `session` row's sequence, and each line heard in
         it as (sequence, the submitted row's body, the reply delivered for it or "", when it was heard by the
         kernel's clock). (None, []) when none closed.
-        ponytail: the reply as decided, not as heard: a barge-in's cut is in its result row; join it if a promise
-        Sage never finished saying is ever kept."""
+        ponytail: the reply as decided, not as heard: a barge-in's cut is in its result row."""
         with closing(self._connect()) as connection:
             end = connection.execute("SELECT min(sequence) FROM journal WHERE kind = 'session' AND sequence > ?",
                                      (cursor,)).fetchone()[0]

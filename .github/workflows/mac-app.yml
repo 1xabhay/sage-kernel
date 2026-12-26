@@ -1,0 +1,22 @@
+name: mac-app
+# Sage.app (app/mac): its Info.plist and an ad-hoc signed build with the Xcode command line tools. The app is never
+# started here; the Linux CI skips these tests (tests/test_mac_app.py).
+on:
+  push:
+    branches: [main]
+    paths: [app/mac/**, tests/test_mac_app.py, .github/workflows/mac-app.yml]
+  pull_request:
+    paths: [app/mac/**, tests/test_mac_app.py, .github/workflows/mac-app.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v tests.test_mac_app

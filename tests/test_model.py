@@ -1,10 +1,8 @@
 """The Ollama decision provider sends exactly the compiled prompt and streams back the raw answer."""
 
-import json
-import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from evals.fake_model import FakeModel
 from sage import policy
 from sage.adapters.model import provider
 from sage.policy import Companion, Turn
@@ -14,33 +12,8 @@ EMOTE = {"name": "emote", "description": "Show a feeling.",
 MANIFEST = {"senses": ("speech",), "tools": (EMOTE,)}
 
 
-class FakeOllama:
-    def __init__(self, pieces, status=200, final=None):
-        self.requests = []
-        fake = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                fake.requests.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
-                self.send_response(status)
-                self.send_header("Content-Type", "application/x-ndjson")
-                self.end_headers()
-                for index, piece in enumerate(pieces):
-                    done = index == len(pieces) - 1
-                    self.wfile.write(json.dumps({"message": {"role": "assistant", "content": piece},
-                                                 "done": done, **((final or {}) if done else {})}).encode() + b"\n")
-                    self.wfile.flush()
-
-            def log_message(self, *args):
-                pass
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
+def FakeOllama(pieces, status=200, final=None):
+    return FakeModel(lambda path, body: pieces, status, final=final)
 
 
 class ModelTests(unittest.TestCase):

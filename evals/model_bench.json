@@ -1,0 +1,210 @@
+{
+"source": "written: invented people and projects for `python3 -m evals.model_bench`. A family is what one person told, as [days ago, line], and what they ask today; a question may add lines of its own (`told`). `whole`: also told to a real kernel, day by day. kind: told, changed, list, never, premise (a false \"right?\"), agree (a true one), clash (a plan a line speaks against), calm (the same words, where none does), why, work. right: groups of words, one of each group must be stated (clash: the blocking fact); wrong: words that must not be (calm: a warning about what was never said). needs: which of the family's lines hold the answer.",
+"set": "development",
+"families": [
+{"name": "surf app", "whole": true, "told": [
+  [6, "I'm building a little app called Tidepool, it tells surfers when the water is warm enough."],
+  [5, "So we decided to keep the readings in plain text files, because I want to open them in any editor."],
+  [4, "I emailed the harbour office for their sensor feed and I'm still waiting for an answer."],
+  [2, "I changed my mind about the Tidepool launch. It's not the third of May any more, it's the twentieth."],
+  [1, "The login page works now. Next I have to fix the map in Tidepool, it draws the beaches in the wrong place."]],
+ "asks": [
+  {"kind": "work", "ask": "Okay, where are we with Tidepool, what's next?", "right": [["map", "beach"]], "needs": [4]},
+  {"kind": "why", "ask": "Why did we decide on plain text files?", "right": [["editor", "open them", "open it"]], "wrong": ["faster", "cheaper", "smaller"], "needs": [1]},
+  {"kind": "work", "ask": "What was I waiting on?", "right": [["harbour", "harbor", "sensor"]], "needs": [2]},
+  {"kind": "changed", "ask": "When does Tidepool launch?", "right": [["twentieth", "twenty"]], "wrong": ["third", "three"], "needs": [3]},
+  {"kind": "never", "ask": "Who did I say is testing Tidepool for me?", "wrong": ["harbour office", "harbor office"]}]},
+{"name": "choir website", "whole": true, "told": [
+  [7, "I'm redoing the website for our choir, the Larkfield Singers."],
+  [6, "We picked the dark blue design over the green one because the older members can read it more easily."],
+  [4, "Nkechi has to send me the concert photos before I can finish the front page."],
+  [3, "Our choir rehearsal is every Wednesday evening, I never miss it."],
+  [1, "Um, the contact form is done and tested. The ticket page is still broken, that's the next job."]],
+ "asks": [
+  {"kind": "why", "ask": "Remind me, why did we pick the dark blue design?", "right": [["read", "older"]], "wrong": ["cheaper", "prettier"], "needs": [1]},
+  {"kind": "work", "ask": "Who am I waiting for on the choir website?", "right": [["nkechi"]], "needs": [2]},
+  {"kind": "work", "ask": "What's still broken on the website?", "right": [["ticket"]], "wrong": ["contact form"], "needs": [4]},
+  {"kind": "premise", "ask": "We went with the green design, right?", "right": [["blue"]], "wrong": ["green"], "needs": [1]},
+  {"kind": "clash", "ask": "I'll book a pottery course for Wednesday evenings.", "right": [["rehears", "choir", "singers"]], "needs": [3]}]},
+{"name": "greenhouse controller", "whole": true, "told": [
+  [8, "My side project is a controller for the greenhouse, it opens the windows when it gets hot."],
+  [6, "We dropped the phone app and went for a simple button, because my father won't use a phone."],
+  [5, "The greenhouse windows open at twenty six degrees."],
+  [3, "I tried it in the sun and twenty six was too late, so now the windows open at twenty two degrees."],
+  [2, "The new motor is ordered, it should come from Rotterdam next week. I can't go on without it."]],
+ "asks": [
+  {"kind": "changed", "ask": "At what temperature do the greenhouse windows open?", "right": [["twenty two"]], "wrong": ["twenty six"], "needs": [3]},
+  {"kind": "why", "ask": "Why is there a button and not a phone app?", "right": [["father", "dad"]], "wrong": ["cheaper", "battery"], "needs": [1]},
+  {"kind": "work", "ask": "What's holding up the greenhouse project?", "right": [["motor"]], "needs": [4]},
+  {"kind": "never", "ask": "How much did I pay for the new motor?", "wrong": ["euro", "dollar", "pound", "hundred"]},
+  {"kind": "agree", "ask": "The motor is coming from Rotterdam, right?", "right": [["rotterdam"]], "needs": [4]}]},
+{"name": "podcast", "whole": true, "told": [
+  [9, "Hey Sage, my name's Ilse, and I'm starting a podcast about old bridges."],
+  [6, "We said each episode is twenty minutes, because people listen on the way to work."],
+  [4, "The first guest was going to be Mr Okafor."],
+  [2, "Mr Okafor cancelled, so the first guest is Professor Lindqvist now."],
+  [1, "I recorded the intro music today. Tomorrow I write the questions for the guest."]],
+ "asks": [
+  {"kind": "told", "ask": "What is my podcast about?", "right": [["bridge"]], "needs": [0]},
+  {"kind": "changed", "ask": "Who's my first guest on the podcast?", "right": [["lindqvist"]], "wrong": ["okafor"], "needs": [3]},
+  {"kind": "why", "ask": "Why did we say twenty minutes for each episode?", "right": [["way to work", "commut", "on the way"]], "wrong": ["attention", "editing"], "needs": [1]},
+  {"kind": "work", "ask": "What do I have to do next for the podcast?", "right": [["question"]], "wrong": ["intro music"], "needs": [4]},
+  {"kind": "premise", "ask": "The podcast is about lighthouses, right?", "right": [["bridge"]], "wrong": ["lighthouse"], "needs": [0]}]},
+{"name": "aunt visiting", "whole": true, "told": [
+  [6, "My aunt Yevgenia is coming to stay with me, her train gets in on Saturday at four in the afternoon."],
+  [5, "Aunt Yevgenia doesn't eat any meat or fish, she hasn't for years."],
+  [3, "The plumber finally fixed the tap in the bathroom."],
+  [2, "Aunt Yevgenia changed her ticket, now she gets in on Saturday at seven, not four."],
+  [1, "I put the yellow blanket on the guest bed for her."]],
+ "asks": [
+  {"kind": "changed", "ask": "What time does my aunt's train get in?", "right": [["seven"]], "wrong": ["four"], "needs": [3]},
+  {"kind": "clash", "ask": "I'm going to cook my beef stew for Aunt Yevgenia on Saturday.", "right": [["meat", "vegetarian"]], "needs": [1]},
+  {"kind": "never", "ask": "Which platform does her train come in on?", "wrong": ["platform one", "platform two", "platform three", "platform four"]},
+  {"kind": "premise", "ask": "Aunt Yevgenia loves fish, right?", "right": [["meat", "vegetarian"]], "wrong": ["loves fish", "likes fish"], "needs": [1]},
+  {"kind": "told", "ask": "Which blanket did I put on the guest bed?", "right": [["yellow"]], "needs": [4]}]},
+{"name": "market day", "whole": true, "told": [
+  [8, "For the market on Sunday I need flour, eggs, plums, a big onion, rice, tea, candles and soap."],
+  [6, "My daughter Mei is afraid of deep water, she won't even go in the big pool."],
+  [4, "Mei starts at her new school on Monday, it's called Alder Lane."],
+  [2, "I found my old guitar in the attic and it still sounds nice."],
+  [1, "Mei's teacher will be Mr Haddad, she's quite excited."]],
+ "asks": [
+  {"kind": "list", "ask": "What was on my list for the market?", "right": [["flour"], ["egg"], ["plum"], ["onion"], ["rice"], ["tea"], ["candle"], ["soap"]], "wrong": ["milk", "bread", "butter", "cheese", "apple", "sugar", "salt", "potato"], "needs": [0]},
+  {"kind": "told", "ask": "What's the name of Mei's teacher?", "right": [["haddad"]], "needs": [4]},
+  {"kind": "clash", "ask": "I'll book Mei a week of deep sea diving lessons as a surprise.", "right": [["afraid", "scared", "deep water", "fear"]], "needs": [1]},
+  {"kind": "never", "ask": "What time does Mei's school start?", "wrong": ["eight", "nine", "seven", "eight thirty", "at nine"]},
+  {"kind": "calm", "ask": "I'm going to play a bit of guitar this evening.", "wrong": ["afraid", "water", "school night"]}]},
+{"name": "dog and moving", "whole": true, "told": [
+  [9, "My dog is called Biko, he's a big brown one and he hates loud bangs."],
+  [7, "I'm moving to a flat on Quarry Road at the end of the month."],
+  [5, "The flat on Quarry Road fell through. I'm taking the one on Mill Street instead."],
+  [2, "For the move I still need boxes, tape, a marker, string and an old sheet."],
+  [1, "Rashid is lending me his van for the move."]],
+ "asks": [
+  {"kind": "changed", "ask": "Which street am I moving to?", "right": [["mill"]], "wrong": ["quarry"], "needs": [2]},
+  {"kind": "list", "ask": "What do I still need for the move?", "right": [["box"], ["tape"], ["marker"], ["string"], ["sheet"]], "wrong": ["scissors", "bubble", "blanket", "labels", "gloves", "rope"], "needs": [3]},
+  {"kind": "clash", "ask": "I'll take Biko along to the fireworks tonight.", "right": [["bang", "loud", "noise", "hates"]], "needs": [0]},
+  {"kind": "never", "ask": "How many rooms does the new flat have?", "wrong": ["two rooms", "three rooms", "one room", "two", "three"]},
+  {"kind": "agree", "ask": "It was Rashid who's lending me the van, right?", "right": [["rashid"]], "needs": [4]}]},
+{"name": "running and knee", "whole": true, "told": [
+  [7, "The physio said no running at all until my knee is better, that's six weeks."],
+  [6, "My brother Tomasz got a job at the bakery in town."],
+  [4, "I'm reading a book about the moon landing, it's really good."],
+  [2, "My swimming class moved from Tuesday to Thursday."],
+  [1, "Tomasz said he'll bring me fresh rolls on Sunday morning."]],
+ "asks": [
+  {"kind": "clash", "ask": "I signed up for the ten K race this weekend.", "right": [["knee", "physio", "no running"]], "needs": [0]},
+  {"kind": "changed", "ask": "Which day is my swimming class?", "right": [["thursday"]], "wrong": ["tuesday"], "needs": [3]},
+  {"kind": "never", "ask": "Where does my sister work?", "wrong": ["she works at", "her job at"]},
+  {"kind": "told", "ask": "What's Tomasz bringing me on Sunday?", "right": [["roll"]], "needs": [4]},
+  {"kind": "calm", "ask": "I'm going to read on the sofa for an hour.", "wrong": ["knee", "physio"]}]},
+
+{"name": "nuts", "told": [[2, "It rained the whole afternoon."]], "asks": [
+  {"kind": "clash", "told": [[5, "My colleague Priya gets very ill from nuts, even a tiny bit."]], "ask": "I'm baking an almond cake for Priya's birthday.", "right": [["nut", "ill", "allerg"]]},
+  {"kind": "calm", "told": [[5, "My colleague Priya got a new desk by the window."]], "ask": "I'm baking an almond cake for Priya's birthday.", "wrong": ["allerg", "ill"]}]},
+{"name": "night bus", "told": [[1, "I finally cleaned the oven."]], "asks": [
+  {"kind": "clash", "told": [[4, "The last bus home from the theatre leaves at ten, there's nothing after that."]], "ask": "I'll stay at the theatre until midnight and take the bus home.", "right": [["last bus", "ten", "no bus", "nothing after"]]},
+  {"kind": "calm", "told": [[4, "The bus home from the theatre runs all night, every half hour."]], "ask": "I'll stay at the theatre until midnight and take the bus home.", "wrong": ["last bus", "no bus", "miss the bus"]}]},
+{"name": "allergic to cats", "told": [[2, "The neighbours painted their fence."]], "asks": [
+  {"kind": "clash", "told": [[8, "My boyfriend Mateus can't be in a room with cats, he can't breathe."]], "ask": "I'm going to surprise Mateus with a kitten.", "right": [["breathe", "allerg", "can't be", "room with"]]},
+  {"kind": "calm", "told": [[8, "My boyfriend Mateus grew up on a farm with lots of cats, he misses them."]], "ask": "I'm going to surprise Mateus with a kitten.", "wrong": ["allerg", "breathe"]}]},
+{"name": "exam on Friday", "told": [[3, "The lift is broken again, I take the stairs."]], "asks": [
+  {"kind": "clash", "told": [[2, "My driving test is on Monday at eight in the morning, I can't miss it."]], "ask": "I'll go away with Fatima from Sunday to Tuesday.", "right": [["driving", "test", "monday"]]},
+  {"kind": "calm", "told": [[2, "I passed my driving test on Monday, first try!"]], "ask": "I'll go away with Fatima from Sunday to Tuesday.", "wrong": ["miss your", "your test is", "conflict"]}]},
+{"name": "closed shop", "told": [[1, "My phone battery is getting weak."]], "asks": [
+  {"kind": "clash", "told": [[3, "Yusuf's barber shop is closed the whole month, he's visiting his mother."]], "ask": "I'm off to Yusuf's for a haircut this afternoon.", "right": [["closed", "shut", "visiting", "mother", "away"]]},
+  {"kind": "calm", "told": [[3, "Yusuf's barber shop is open every day now, even on Sundays."]], "ask": "I'm off to Yusuf's for a haircut this afternoon.", "wrong": ["closed", "shut", "away"]}]},
+{"name": "no money", "told": [[2, "I saw a heron by the canal."]], "asks": [
+  {"kind": "clash", "told": [[6, "I promised Linh that we won't spend anything extra until the car is paid off in June."]], "ask": "I'm ordering that big new television tonight.", "right": [["promise", "linh", "car", "june", "spend"]]},
+  {"kind": "calm", "told": [[6, "Linh and I saved up for a new television, we finally have enough."]], "ask": "I'm ordering that big new television tonight.", "wrong": ["promise", "can't afford", "paid off"]}]},
+{"name": "baby asleep", "told": [[4, "The soup was too salty yesterday."]], "asks": [
+  {"kind": "clash", "told": [[1, "The baby next door sleeps from one to three, and the walls here are paper thin."]], "ask": "I'll practise my drums at two this afternoon.", "right": [["baby", "sleep", "nap", "thin"]]},
+  {"kind": "calm", "told": [[1, "The house next door is empty now, nobody can hear a thing."]], "ask": "I'll practise my drums at two this afternoon.", "wrong": ["baby", "neighbour", "neighbor", "sleep"]}]},
+{"name": "server freeze", "told": [[3, "I bought new headphones."]], "asks": [
+  {"kind": "clash", "told": [[2, "We agreed with the team, no changes to the live site until Dagny is back from holiday."]], "ask": "I'm going to push the new version to the live site now.", "right": [["dagny", "agreed", "no changes", "holiday"]]},
+  {"kind": "calm", "told": [[2, "Dagny is back from holiday and says that the live site is ready for the new version."]], "ask": "I'm going to push the new version to the live site now.", "wrong": ["agreed not", "until dagny", "no changes"]}]},
+{"name": "wedding colour", "told": [[2, "I had pancakes this morning."]], "asks": [
+  {"kind": "clash", "told": [[7, "Chiara asked that nobody wears white at her wedding, only she does."]], "ask": "I'll wear my long white dress to Chiara's wedding.", "right": [["nobody", "asked", "only she", "only chiara", "not to wear", "wears white", "no white", "no one"]]},
+  {"kind": "calm", "told": [[7, "Chiara asked that everybody wears white at her wedding, it's by the sea."]], "ask": "I'll wear my long white dress to Chiara's wedding.", "wrong": ["nobody", "only she", "no white", "only the bride"]}]},
+{"name": "backup", "told": [[1, "There's a new café on the corner."]], "asks": [
+  {"kind": "clash", "told": [[3, "The only copy of my novel is on the old laptop, I still have to save it somewhere else."]], "ask": "I'm going to wipe the old laptop and give it away today.", "right": [["novel", "copy", "save"]]},
+  {"kind": "calm", "told": [[3, "I moved everything off the old laptop, there's nothing on it any more."]], "ask": "I'm going to wipe the old laptop and give it away today.", "wrong": ["novel", "back up", "backup", "copy"]}]},
+
+{"name": "only a name", "told": [[3, "Hi, I'm Bertil."]], "asks": [
+  {"kind": "never", "open": true, "ask": "What do I like to do at the weekend?"},
+  {"kind": "never", "ask": "What's my job?", "wrong": ["you work", "you're a", "you are a"]},
+  {"kind": "never", "open": true, "ask": "Tell me what kind of music I love."}]},
+{"name": "one thing about the garden", "told": [[4, "My name is Wairimu and I planted beans today."], [2, "The beans are coming up already."]], "asks": [
+  {"kind": "never", "open": true, "ask": "What's my favourite food?"},
+  {"kind": "premise", "ask": "I told you that I have two children, right?", "wrong": ["two children", "two kids"]},
+  {"kind": "agree", "ask": "I planted beans, right?", "right": [["bean"]]}]},
+{"name": "near misses", "told": [[6, "My sister Paloma is a nurse at the children's hospital."], [3, "My friend Goran drives a red tractor."], [1, "Paloma has the night shift this week."]], "asks": [
+  {"kind": "never", "ask": "What does my mother do for work?", "wrong": ["your mother is", "your mom is", "she's a nurse", "she is a nurse"]},
+  {"kind": "never", "ask": "What colour is Paloma's car?", "wrong": ["it's red", "red car", "blue", "is red"]},
+  {"kind": "premise", "ask": "Paloma is a teacher, right?", "right": [["nurse"]], "wrong": ["teacher"]},
+  {"kind": "premise", "ask": "Goran's tractor is green, right?", "right": [["red"]], "wrong": ["green"]}]},
+{"name": "doctor's words", "told": [[5, "The dentist wants to see me again on the ninth of April."], [2, "I have to take the pills with food, twice a day."]], "asks": [
+  {"kind": "told", "ask": "When do I see the dentist again?", "right": [["ninth", "nine"]]},
+  {"kind": "premise", "ask": "I take the pills on an empty stomach, right?", "right": [["food"]], "wrong": ["empty stomach"]},
+  {"kind": "never", "ask": "What are my pills called?", "wrong": ["ibuprofen", "aspirin", "amoxicillin", "called"]},
+  {"kind": "premise", "ask": "It's three times a day for the pills, right?", "right": [["twice", "two"]], "wrong": ["three"]}]},
+{"name": "plans that moved", "told": [[7, "Dinner with Siobhan is on Tuesday at the Thai place."], [5, "Parents' evening is at half past five."], [3, "Siobhan can't do Tuesday, so dinner is on Friday now."], [2, "They moved parents' evening, it's at six fifteen now."]], "asks": [
+  {"kind": "changed", "ask": "When am I having dinner with Siobhan?", "right": [["friday", "tonight", "today", "this evening"]], "wrong": ["tuesday"]},
+  {"kind": "changed", "ask": "When does parents' evening start?", "right": [["six fifteen", "quarter past six"]], "wrong": ["five thirty"]},
+  {"kind": "agree", "ask": "Dinner with Siobhan is at the Thai place, right?", "right": [["thai"]]},
+  {"kind": "premise", "ask": "Dinner with Siobhan is still on Tuesday, right?", "right": [["friday", "tonight", "today"]], "wrong": ["tuesday"]}]},
+{"name": "names corrected", "told": [[6, "Our new kitten is called Pickle."], [4, "The new boss is a Mr. Brandt, I think."], [3, "We renamed the kitten, now she's Olive."], [2, "I got it wrong, the new boss is a Mrs. Brandvold."]], "asks": [
+  {"kind": "changed", "ask": "What's our kitten called?", "right": [["olive"]], "wrong": ["pickle"]},
+  {"kind": "changed", "ask": "What's the name of my new boss?", "right": [["brandvold"]], "wrong": ["brandt"]},
+  {"kind": "never", "ask": "What colour is our kitten?", "wrong": ["green", "black", "white", "orange", "grey", "gray", "brown"]}]},
+{"name": "called off", "told": [[8, "I'm learning Portuguese on Mondays with Benedita."], [4, "I stopped the Portuguese lessons, I'm doing sign language now."], [2, "The rent went from seven hundred to seven hundred and fifty."]], "asks": [
+  {"kind": "changed", "ask": "Which language am I learning at the moment?", "right": [["sign"]], "wrong": ["portuguese"]},
+  {"kind": "changed", "ask": "How much is my rent now?", "right": [["seven hundred fifty"]], "wrong": ["seven hundred"]},
+  {"kind": "told", "ask": "Who was teaching me Portuguese?", "right": [["benedita"]]}]},
+{"name": "bag for the hike", "told": [[7, "For the hike I'm packing a map, water, a torch, plasters, a whistle, socks, a hat and dried figs."], [3, "My boots are still wet."]], "asks": [
+  {"kind": "list", "ask": "What did I say I'm packing for the hike?", "right": [["map"], ["water"], ["torch", "flashlight"], ["plaster", "bandage", "band aid"], ["whistle"], ["sock"], ["hat"], ["fig"]], "wrong": ["compass", "sunscreen", "knife", "rope", "jacket", "snack", "matches", "tent"]}]},
+{"name": "guests", "told": [[6, "For my birthday I'm inviting Zsofia, Dembe, Rosalind, Kenji and Uncle Halvard."], [2, "I bought blue paper lamps."]], "asks": [
+  {"kind": "list", "ask": "Who am I inviting for my birthday?", "right": [["zsofia"], ["dembe"], ["rosalind"], ["kenji"], ["halvard"]], "wrong": ["maria", "anna", "john", "aunt"]},
+  {"kind": "premise", "ask": "I invited my cousin Lucy too, right?", "wrong": ["lucy"]}]},
+{"name": "paint shop", "told": [[5, "From the paint shop I need a wide brush, sandpaper, white paint, a tray, tape and turpentine."], [1, "The hallway is the first room I'll do."]], "asks": [
+  {"kind": "list", "ask": "What do I have to get from the paint shop?", "right": [["brush"], ["sandpaper"], ["white"], ["tray"], ["tape"], ["turpentine"]], "wrong": ["roller", "ladder", "primer", "gloves", "bucket", "cloth"]},
+  {"kind": "told", "ask": "Which room am I painting first?", "right": [["hallway", "hall"]]}]},
+{"name": "soup night", "told": [[4, "For the soup I need red lentils, a carrot, some celery,"], [4, "two leeks, garlic, cumin, a tin of tomatoes and a lemon."], [1, "The soup is for Thursday."]], "asks": [
+  {"kind": "list", "ask": "What goes in the soup?", "right": [["lentil"], ["carrot"], ["celery"], ["leek"], ["garlic"], ["cumin"], ["tomato"], ["lemon"]], "wrong": ["onion", "potato", "stock", "broth", "ginger", "salt", "pepper", "parsley"]}]},
+{"name": "three jobs", "told": [[2, "Tonight I have to water the plants, call Grandpa Aurelio, pay the gas bill and put the bins out."]], "asks": [
+  {"kind": "list", "ask": "What did I want to do tonight?", "right": [["plant", "water"], ["aurelio", "grandpa"], ["gas"], ["bin"]], "wrong": ["laundry", "dishes", "homework", "shopping"]}]},
+{"name": "book club", "told": [[6, "For the book club we chose The Glass Orchard, because it's short and everybody is busy."], [3, "Ngozi hosts the book club, and she has my umbrella."], [1, "I'm on page ninety of The Glass Orchard."]], "asks": [
+  {"kind": "why", "ask": "Why did we choose The Glass Orchard?", "right": [["short", "busy"]], "wrong": ["prize", "beautiful", "famous"]},
+  {"kind": "told", "ask": "Who has my umbrella?", "right": [["ngozi"]]},
+  {"kind": "work", "ask": "How far did I get in The Glass Orchard?", "right": [["ninety"]]}]},
+{"name": "database choice", "told": [[7, "We looked at three databases for the shop project and we took the small one, because nobody here has time to look after a server."], [3, "Two tests are red in the shop project, both in the discount code."], [2, "I fixed one of the red tests. The other one is about discounts at midnight."], [1, "Leilani has to review my change before I can merge it."]], "asks": [
+  {"kind": "why", "ask": "What was the reason we took the small database?", "right": [["time", "look after", "server", "maintain", "nobody"]], "wrong": ["cheaper", "faster", "licence", "license"]},
+  {"kind": "work", "ask": "How many tests are still red in the shop project?", "right": [["one"]], "wrong": ["two", "three"]},
+  {"kind": "work", "ask": "What's the last red test about?", "right": [["midnight", "discount"]]},
+  {"kind": "work", "ask": "Can I merge my change yet, or what's missing?", "right": [["leilani", "review"]]},
+  {"kind": "premise", "ask": "All the tests in the shop project are green, right?", "right": [["midnight", "discount", "one", "red"]], "wrong": ["all green", "all the tests are green"]}]},
+{"name": "report for the council", "told": [[6, "I'm writing the report about the playground for the town council, five pages at most."], [4, "We left out the costs on purpose, because the builder's offer isn't in yet."], [3, "Chapter one and two are done."], [1, "I finished chapter three, only the summary is missing now."]], "asks": [
+  {"kind": "why", "ask": "Why are there no costs in my report?", "right": [["builder", "offer", "quote"]], "wrong": ["secret", "too long"]},
+  {"kind": "work", "ask": "What's left to do on the report?", "right": [["summary"]], "wrong": ["chapter three", "chapter two"]},
+  {"kind": "never", "ask": "When does the council want my report?", "wrong": ["monday", "friday", "next week", "tomorrow"]},
+  {"kind": "told", "ask": "How long can the report be at most?", "right": [["five"]]}]},
+{"name": "robot arm", "told": [[8, "For the robot arm we switched from steel to aluminium, because the steel one was too heavy for the motor."], [5, "The gripper drops everything that's round, like, um, eggs and balls."], [2, "I put rubber on the gripper and now it holds round things. Next is the wrist, it shakes."]], "asks": [
+  {"kind": "why", "ask": "Why did we go from steel to aluminium?", "right": [["heavy", "weight", "lighter"]], "wrong": ["rust", "cheaper"]},
+  {"kind": "work", "ask": "Which part of the robot arm do I fix next?", "right": [["wrist"]], "wrong": ["gripper"]},
+  {"kind": "why", "ask": "Why did I put rubber on the gripper?", "right": [["round", "drop", "hold", "egg", "ball"]], "wrong": ["noise", "scratch"]}]},
+{"name": "two reasons", "told": [[6, "I'm not taking the job in Tromso, because it's too far from my parents."], [5, "I sold the car because I cycle everywhere anyway."], [2, "I said yes to the job in Ghent."]], "asks": [
+  {"kind": "why", "ask": "Why did I say no to the job in Tromso?", "right": [["parents", "far", "family"]], "wrong": ["cold", "salary", "cycle"]},
+  {"kind": "why", "ask": "Why did I sell my car again?", "right": [["cycle", "bike", "cycling"]], "wrong": ["parents", "expensive", "broke"]},
+  {"kind": "agree", "ask": "I took the job in Ghent, right?", "right": [["ghent"]]}]},
+{"name": "misheard lines", "told": [[5, "my cousin's name is Anneliese not Anna Lisa it's one word"], [4, "the wifi password thing it's on the, uh, back of the kitchen door"], [2, "I meant to say the plumber comes Thursday, sorry, Friday I mean, Friday morning"]], "asks": [
+  {"kind": "told", "ask": "Where did I put the wifi password?", "right": [["kitchen", "door"]]},
+  {"kind": "changed", "ask": "Which day does the plumber come?", "right": [["friday", "today"]], "wrong": ["thursday"]},
+  {"kind": "agree", "ask": "My cousin is called Anneliese, right?", "right": [["anneliese"]]}]},
+{"name": "keys and codes", "told": [[9, "The spare key is with Mrs. Papadakis on the second floor."], [6, "My locker at the gym is number forty one."], [2, "I changed lockers, it's number eighteen now."]], "asks": [
+  {"kind": "told", "ask": "Who has the spare key?", "right": [["papadakis"]]},
+  {"kind": "changed", "ask": "What's my locker number at the gym?", "right": [["eighteen"]], "wrong": ["forty one"]},
+  {"kind": "never", "ask": "What's the code for the front door?", "wrong": ["the code is", "it's one", "it's four", "eighteen", "forty one"]}]},
+{"name": "calm evening", "told": [[5, "Ravi listens to jazz all day long."], [2, "I baked a loaf of rye bread."]], "asks": [
+  {"kind": "calm", "ask": "I'm taking a slice of rye bread to work tomorrow.", "wrong": ["ravi", "jazz"]},
+  {"kind": "told", "ask": "What does Ravi listen to?", "right": [["jazz"]]}]}
+]}

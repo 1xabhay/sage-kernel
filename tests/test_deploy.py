@@ -365,7 +365,7 @@ class HygieneTests(unittest.TestCase):
 
     def test_hygiene_runs_the_host_checks_and_ci_runs_only_hygiene(self):
         makefile = (ROOT / "Makefile").read_text()
-        self.assertRegex(makefile, r"(?m)^hygiene: source docs lint vuln secrets test$")
+        self.assertRegex(makefile, r"(?m)^hygiene: source docs lint vuln secrets test claude-code$")
         self.assertIn("-m unittest tests.test_deploy tests.test_boundary", recipe("source"))
         self.assertIn("tests.test_moves", recipe("source"))  # its bench replay needs bench/quiet.py: host only
         runs = re.findall(r"(?m)^\s+run: (.*)$", (ROOT / ".github/workflows/ci.yml").read_text())
@@ -488,7 +488,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_the_root_fans_out_to_every_project(self):
         makefile = (ROOT / "Makefile").read_text()
-        self.assertRegex(makefile, r"(?m)^PROJECTS := \. devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling$")
+        self.assertRegex(makefile, r"(?m)^PROJECTS := \. devices/common/sage_device devices/reachy-mini devices/web-intake experiments/sage-os experiments/music-telling$")
         self.assertIn("for p in $(PROJECTS); do", makefile)
         for target in ("test-all", "hygiene-all"):
             with self.subTest(target=target):

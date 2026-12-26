@@ -1,0 +1,15 @@
+// Placeholders only. Secrets go in through `wrangler secret put SAGE_INTAKE_*`, never in this file.
+// No route here: the owner sets the custom domain outside the repository.
+{
+  "name": "sage-intake",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // The MCP handler (agents) uses node:async_hooks.
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "ai": { "binding": "AI", "remote": true },
+  "durable_objects": {
+    "bindings": [{ "name": "INTAKE", "class_name": "Intake" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Intake"] }]
+}

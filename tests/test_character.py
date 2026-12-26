@@ -94,6 +94,13 @@ class CharacterFile(unittest.TestCase):
         got = json.loads(shown.stdout)
         self.assertTrue(got["system"].startswith("You are Sage, a friend talking aloud with the person;"))
 
+    def test_no_example_puts_a_liking_in_the_person_s_mouth(self):
+        """The model took "I love rainy mornings." in an example for the person's own (8 of 20 replies, v0.4.0)."""
+        for key in ("examples", "text_examples"):
+            for example in self.character["prompt"][key]:
+                with self.subTest(example):
+                    self.assertNotRegex(example.partition(" -> ")[0], r"(?i)\b(?:i|my|we)\b.*\b(?:like|love|enjoy|prefer|hate|favou?rite)\b")
+
     def test_a_file_missing_a_key_stops_the_start_and_names_it(self):
         del self.character["prompt"]["persona"]
         self.assertIn("prompt.persona", self.refused())

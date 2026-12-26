@@ -5,7 +5,6 @@ a row whose status is `not-built` or `bug` is a strict expected failure. Every s
 
 import itertools
 import json
-import re
 import tempfile
 import time
 import unittest
@@ -57,15 +56,17 @@ class Behaviour(unittest.TestCase):
         while policy.lane(sage.state, "body").status == "active" and time.monotonic() < deadline:
             time.sleep(0.01)
 
-    def hears(self, sage, text, input=None):
-        """Say `text` to the body and wait for the turn; returns what the body was given to do for it."""
+    def hears(self, sage, text, input=None, **marks):
+        """Say `text` to the body and wait for the turn; returns what the body was given to do for it. `marks`: the
+        body's `addressed` and `speaker`."""
         turn_id = f"t{next(TURN)}"
-        sage.event("body", {"kind": "submitted", "turn_id": turn_id, "text": text, **({"input": input} if input else {})})
+        sage.event("body", {"kind": "submitted", "turn_id": turn_id, "text": text, **({"input": input} if input else {})},
+                   **marks)
         self.settle(sage)
         return [e for e in sage.effects("body", 0, 0, 0)["effects"] if e.get("turn_id") == turn_id]
 
-    def says(self, sage, text, input=None):
-        return [e["text"] for e in self.hears(sage, text, input) if e["kind"] == "reply"]
+    def says(self, sage, text, input=None, **marks):
+        return [e["text"] for e in self.hears(sage, text, input, **marks) if e["kind"] == "reply"]
 
     def started_by_sage(self, sage):
         return [e for e in sage.effects("body", 0, 0, 0)["effects"] if e.get("turn_id", "").startswith("kernel-")]
@@ -114,7 +115,7 @@ class Behaviour(unittest.TestCase):
         asked = []
         sage, prompts = self.sage("Rain until noon.", search=lambda q: asked.append(q) or [
             "weather.example: Rain until noon, then clear and windy."])
-        self.assertEqual(self.says(sage, "What's the weather like today?", SURE), ["Rain until noon."])
+        self.assertEqual(self.says(sage, "What's the weather like today?", SURE, addressed=True, speaker="owner"), ["Rain until noon."])
         self.assertEqual(len(asked), 1)
         newest = prompts[-1].context[-1]["content"]
         self.assertIn("found on the web", newest)
@@ -136,7 +137,7 @@ class Behaviour(unittest.TestCase):
                             ("What's your name?", SURE), ("Look it up tonight", HEARD)):  # cut off: maybe misheard
             self.hears(sage, line, input)
         self.assertEqual(asked, [])
-        self.hears(sage, "Look it up tonight.", SURE)  # the same words, said whole and heard well
+        self.hears(sage, "Look it up tonight.", SURE, addressed=True, speaker="owner")  # the same words, said whole and heard well
         self.assertEqual(asked, ["Look it up tonight."])
 
     # --- memory ---------------------------------------------------------------------------------------
@@ -147,22 +148,16 @@ class Behaviour(unittest.TestCase):
         path = Path(directory.name) / "k.sqlite3"
         now = [1000.0]
 
-        def write(prompt, heard):  # the writer, scripted: one record, from the line that said it
-            line = re.search(r"\[(\d+)\] My name is Wren\.", prompt.context[-1]["content"])[1]
-            return json.dumps({"operations": [{"op": "add", "kind": "person", "text": "Their name is Wren.",
-                                               "from": int(line)}], "day": ""})
-        sage, _ = self.sage("Hi Wren!", path=path, write=write, clock=lambda: now[0])
+        sage, _ = self.sage("Hi Wren!", path=path, clock=lambda: now[0])
         self.hears(sage, "My name is Wren.", {"medium": "text"})
         self.assertEqual(sage.state.facts, ())  # nothing is written mid-conversation
         now[0] += policy.SESSION_IDLE_S + 1
         sage.tick()
-        deadline = time.monotonic() + 5
-        while not sage.state.facts and time.monotonic() < deadline:
-            time.sleep(0.01)
-        again, prompts = self.sage("Wren!", path=path)
-        self.hears(again, "Do you remember what I'm called?")
-        self.assertIn("- Their name is Wren.", prompts[-1].system)
+        again, prompts = self.sage("Hello!", path=path)
+        self.hears(again, "Good morning.")
+        self.assertIn("Their name is Wren.", prompts[-1].system)
         self.assertNotIn("Wren", json.dumps(prompts[-1].context))  # from memory, not from the history
+        self.assertEqual(self.says(again, "Do you remember what I'm called?", {"medium": "text"}), ["Your name is Wren."])
 
     def test_b13_a_name_said_aloud_in_a_short_sentence_reaches_the_model(self):
         sage, prompts = self.sage("Hi Wren!")

@@ -43,8 +43,9 @@ ASKED = "I'm {name}. {question}"
 BODY = {"senses": [], "tools": [], "output": {"medium": "text", "max_chars": 4000}}  # as long a reply as the dataset's
 # A replay has no person to wait for: the kernel takes a body's events as fast as they come, and looks often for
 # something to do. Neither changes what it does with a line. SAGE_EVAL_MEMORY_TOKENS, when set, is how much memory it
-# may show, at 4 characters a token: by MEMORY_TOKENS where a kernel has that; else the block as it is and, in what is
-# left, matching records of 130 characters.
+# may show, at 4 characters a token: by MEMORY_TOKENS where a kernel has that; else the block and, in what is left,
+# matching records of 130 characters. A block of only recent and lasting lines (a kernel with `_fitting`) gets at most
+# half: the rest of memory reaches the prompt only as matching records, so they get the other half.
 QUICK = bench.CLOCK.replace("runpy.run_module", """import sage.kernel, sage.policy
 sage.policy.RATE = sage.policy.BURST = 1e9
 sage.kernel.Kernel.ticking.__defaults__ = (0.005,)
@@ -52,8 +53,11 @@ tokens = int(os.environ.get("SAGE_EVAL_MEMORY_TOKENS") or 0)
 if tokens and hasattr(sage.policy, "MEMORY_TOKENS"):
     sage.policy.MEMORY_TOKENS = tokens
 elif tokens:
-    sage.policy.RECALL_CHARS = min(sage.policy.RECALL_CHARS, 4 * tokens)
+    selective = hasattr(sage.policy, "_fitting")
+    sage.policy.RECALL_CHARS = min(sage.policy.RECALL_CHARS, 2 * tokens if selective else 4 * tokens)
     sage.policy.RECALL_EXTRA = (4 * tokens - sage.policy.RECALL_CHARS) // 130
+    if selective:  # its room for matching records is bound when it is defined
+        sage.policy._fitting.__defaults__ = ("", 4 * tokens - sage.policy.RECALL_CHARS)
 runpy.run_module""")
 COUNTS = ("lines", "unanswered", "replies_changed", "unsettled", "questions_unanswered")
 

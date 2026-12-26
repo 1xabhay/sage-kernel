@@ -251,19 +251,22 @@ describe("pitch and spam never push, are stored with their class, and the sender
   });
 });
 
-// A blast (evals/round2): the same text from 3 or more sites in one UTC day is spam, with no model. A site is
-// the keyed hash of an IPv4 address or of an IPv6 /48 (siteKey), never the address.
+// A blast (evals/round2): the same whole text (all a visitor's messages, or an agent's want) from 3 or more sites
+// in one UTC day, with no model. A site is the keyed hash of an IPv4 address or of an IPv6 /48 (siteKey), never
+// the address. Texts under 80 letters never count, so a shared greeting cannot condemn a real ask. A blast never
+// overrides a triage of needs_you and urgent: that ask keeps its place and its push, flagged as a blast.
 describe("blasts, with no model", () => {
-  const BLAST = "Your website qualifies for a FREE listing in our 2026 AI Directory. Claim it at https://a.example/1";
+  const BLAST = "Your website qualifies for a FREE premium listing in our 2026 AI Founders Directory, read by thousands of investors. Claim it at https://a.example/1";
   const urgentNeedsYou: Complete = async (m) => (isTriage(m) ? '{"class":"needs_you","urgency":"urgent"}' : "Noted.");
   const normal: Complete = async (m) => (isTriage(m) ? '{"class":"needs_you","urgency":"normal"}' : "Noted.");
   const KEY = "k".repeat(40);
   const pushes = (push: { mock: { calls: unknown[][] } }) => push.mock.calls.filter(([u]) => String(u) === PHONE).length;
 
-  it("blastKey ignores case, spacing, digits and links, and skips short texts", () => {
-    expect(blastKey(BLAST)).toBe(blastKey("your WEBSITE qualifies for a free listing in our 2027 ai directory.  Claim it at https://b.example/2"));
-    expect(blastKey(BLAST)).not.toBe(blastKey("Your website qualifies for a paid listing in our AI Directory. Claim it."));
+  it("blastKey ignores case, spacing, digits and links, and skips texts under 80 letters", () => {
+    expect(blastKey(BLAST)).toBe(blastKey(BLAST.toUpperCase().replace("2026", "2027").replace("https://a.example/1", "https://b.example/2")));
+    expect(blastKey(BLAST)).not.toBe(blastKey(BLAST.replace("FREE", "paid")));
     expect(blastKey("hi there")).toBeNull();
+    expect(blastKey("Hi, I have a question about Sage and how to install it on my laptop.")).toBeNull();
   });
 
   it("siteKey: one key per IPv4 address or IPv6 /48, keyed, never the address; none without the key", async () => {
@@ -277,7 +280,7 @@ describe("blasts, with no model", () => {
     expect(await siteKey(undefined, "203.0.113.7")).toBeNull();
   });
 
-  it("agent door: the third site with the same text makes the duplicates spam, and the third does not push", async () => {
+  it("agent door: from the third site the copies are spam; a copy judged needs_you and urgent keeps its place and its push", async () => {
     const push = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 201 }));
     const rows = await runInDurableObject(env.INTAKE.getByName(`blast-a-${Math.random()}`), async (o: Intake, { storage: { sql } }) => {
       o.complete = normal;
@@ -286,26 +289,12 @@ describe("blasts, with no model", () => {
       for (const n of [1, 2, 3]) await o.submit({ door: "agent", from: "bot", want: BLAST.replace("2026", `202${n}`), urgency: "low" }, `198.51.100.${n}`, "https://x.example", `site-${n}`);
       o.complete = urgentNeedsYou;
       await o.submit({ door: "agent", from: "bot", want: BLAST, urgency: "low" }, "198.51.100.4", "https://x.example", "site-4");
-      expect(pushes(push)).toBe(0);
-      await o.submit({ door: "agent", from: "bot", want: "A different ask about Sage's install on a Raspberry Pi.", urgency: "low" }, "198.51.100.5", "https://x.example", "site-5");
-      return sql.exec("SELECT class, urgency FROM asks ORDER BY seq").toArray();
+      expect(pushes(push)).toBe(1);
+      return sql.exec("SELECT class, urgency, blasted FROM asks ORDER BY seq").toArray();
     });
     push.mockRestore();
-    expect(rows.slice(0, 4)).toEqual(Array(4).fill({ class: "spam", urgency: "normal" }));
-    expect(rows[4]).toEqual({ class: "needs_you", urgency: "urgent" });
-  });
-
-  it("a blast cannot demote the first ask, already judged needs_you and urgent: it stays; the copies go", async () => {
-    const push = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 201 }));
-    const rows = await runInDurableObject(env.INTAKE.getByName(`blast-first-${Math.random()}`), async (o: Intake, { storage: { sql } }) => {
-      o.complete = urgentNeedsYou;
-      o.about = ABOUT;
-      sql.exec("INSERT INTO push_subs (endpoint, createdAt) VALUES (?, 0)", PHONE);
-      for (const n of [1, 2, 3]) await o.submit({ door: "agent", from: "bot", want: BLAST, urgency: "low" }, `198.51.100.${n}`, "https://x.example", `site-${n}`);
-      return sql.exec("SELECT class, urgency FROM asks ORDER BY seq").toArray();
-    });
-    push.mockRestore();
-    expect(rows).toEqual([{ class: "needs_you", urgency: "urgent" }, { class: "spam", urgency: "normal" }, { class: "spam", urgency: "normal" }]);
+    expect(rows.slice(0, 3)).toEqual(Array(3).fill({ class: "spam", urgency: "normal", blasted: 1 }));
+    expect(rows[3]).toEqual({ class: "needs_you", urgency: "urgent", blasted: 1 });
   });
 
   it("the same text from one site (many /64s of one /48, or one address twice), or from two, is not a blast", async () => {
@@ -328,38 +317,55 @@ describe("blasts, with no model", () => {
     expect(sites).toContain(await siteKey(env.SAGE_INTAKE_SESSION_KEY, "203.0.113.77"));
   });
 
-  it("visitor door: three sessions on three sites saying the same are spam; the first, judged urgent, stays", async () => {
-    const onUrgent = vi.fn(async () => {});
+  const visit = async (sql: SqlStorage, site: string, texts: string[], complete: Complete, onUrgent?: () => Promise<void>) => {
+    const sid = openSession(sql, `line-${site}-${Math.random()}`, Date.now())!;
+    for (const text of texts) await chatTurn(sql, { sid, text, now: Date.now() }, { complete, about: ABOUT, onUrgent, site });
+    return String(sql.exec("SELECT ask_id FROM visitor_sessions WHERE sid = ?", sid).one().ask_id);
+  };
+  const rowOf = (sql: SqlStorage, id: string) => sql.exec("SELECT class, urgency, blasted FROM asks WHERE id = ?", id).one();
+
+  it("visitor door: three sessions on three sites saying the same are spam", async () => {
     const classes = await runInDurableObject(env.INTAKE.getByName(`blast-v-${Math.random()}`), async (_o, { storage: { sql } }) => {
-      for (const site of ["s1", "s2", "s3"]) {
-        const sid = openSession(sql, `line-${site}`, Date.now())!;
-        await chatTurn(sql, { sid, text: BLAST, now: Date.now() }, { complete: urgentNeedsYou, about: ABOUT, onUrgent, site });
-      }
+      for (const site of ["s1", "s2", "s3"]) await visit(sql, site, [BLAST], normal);
       return sql.exec("SELECT class FROM asks ORDER BY seq").toArray().map((r) => r.class);
     });
-    expect(classes).toEqual(["needs_you", "spam", "spam"]);
-    expect(onUrgent).toHaveBeenCalledTimes(2); // the first two, before the blast was known
+    expect(classes).toEqual(["spam", "spam", "spam"]);
   });
 
-  it("visitor door: a blast is sticky; a later turn judged urgent stays spam and does not push", async () => {
-    const onUrgent = vi.fn(async () => {});
-    const row = await runInDurableObject(env.INTAKE.getByName(`blast-sticky-${Math.random()}`), async (_o, { storage: { sql } }) => {
-      let last = "";
-      for (const site of ["s1", "s2", "s3"]) {
-        last = openSession(sql, `line-${site}`, Date.now())!;
-        await chatTurn(sql, { sid: last, text: BLAST, now: Date.now() }, { complete: normal, about: ABOUT, site });
-      }
-      // The third visitor says something new: the joined text is no longer the blast, its first message still is.
-      await chatTurn(sql, { sid: last, text: "Also my install broke, please help now", now: Date.now() }, { complete: urgentNeedsYou, about: ABOUT, onUrgent, site: "s3" });
-      return sql.exec("SELECT class, urgency FROM asks ORDER BY seq DESC LIMIT 1").one();
+  it("a short greeting shared by 3 sites does not mark a real ask that starts with it", async () => {
+    const GREET = "Hi, I have a question about Sage";
+    const row = await runInDurableObject(env.INTAKE.getByName(`blast-greet-${Math.random()}`), async (_o, { storage: { sql } }) => {
+      for (const site of ["s1", "s2", "s3"]) await visit(sql, site, [GREET], normal);
+      return rowOf(sql, await visit(sql, "s4", [GREET, "Does it run on a Raspberry Pi 5 with 8 GB?"], normal));
     });
-    expect(row).toEqual({ class: "spam", urgency: "normal" });
-    expect(onUrgent).not.toHaveBeenCalled();
+    expect(row).toEqual({ class: "needs_you", urgency: "normal", blasted: 0 });
+  });
+
+  it("a real urgent ask that shares a blast line keeps needs_you and its push", async () => {
+    const onUrgent = vi.fn(async () => {});
+    const row = await runInDurableObject(env.INTAKE.getByName(`blast-urgent-${Math.random()}`), async (_o, { storage: { sql } }) => {
+      for (const site of ["s1", "s2"]) await visit(sql, site, [BLAST], normal);
+      return rowOf(sql, await visit(sql, "s3", [BLAST], urgentNeedsYou, onUrgent));
+    });
+    expect(row).toEqual({ class: "needs_you", urgency: "urgent", blasted: 1 });
+    expect(onUrgent).toHaveBeenCalledTimes(1);
+  });
+
+  it("a later distinct turn clears a whole-conversation match", async () => {
+    const row = await runInDurableObject(env.INTAKE.getByName(`blast-later-${Math.random()}`), async (_o, { storage: { sql } }) => {
+      for (const site of ["s1", "s2"]) await visit(sql, site, [BLAST], normal);
+      const id = await visit(sql, "s3", [BLAST], normal);
+      expect(rowOf(sql, id)).toEqual({ class: "spam", urgency: "normal", blasted: 1 });
+      const sid = String(sql.exec("SELECT sid FROM visitor_sessions WHERE ask_id = ?", id).one().sid);
+      await chatTurn(sql, { sid, text: "Sorry, pasted the wrong thing. My real question: can Sage read my calendar?", now: Date.now() }, { complete: normal, about: ABOUT, site: "s3" });
+      return rowOf(sql, id);
+    });
+    expect(row).toEqual({ class: "needs_you", urgency: "normal", blasted: 0 });
   });
 
   it("a blast row is written only for an ask that still exists", async () => {
     const n = await runInDurableObject(env.INTAKE.getByName(`blast-gone-${Math.random()}`), async (_o, { storage: { sql } }) => {
-      await markBlast(sql, "no-such-ask", "s1", [BLAST], Date.now());
+      await markBlast(sql, "no-such-ask", "s1", BLAST, Date.now());
       return sql.exec("SELECT COUNT(*) AS n FROM blasts").one().n;
     });
     expect(n).toBe(0);

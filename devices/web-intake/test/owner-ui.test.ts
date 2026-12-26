@@ -99,6 +99,13 @@ describe("owner pages read well on a phone", () => {
       expect(await (await get("/owner/ask/p1")).text()).toContain("PITCH-ASK");
     }));
 
+  it("an ask also seen as a blast says so on its card", () =>
+    signedIn(async (get, sql) => {
+      seed(sql, { id: "b1", want: "BLAST-ASK", urgency: "urgent" });
+      sql.exec("UPDATE asks SET blasted = 1");
+      expect(await (await get("/owner")).text()).toContain("Also seen as a blast");
+    }));
+
   it("with only spam open, Needs you says nothing needs the owner", () =>
     signedIn(async (get, sql) => {
       seed(sql, { id: "s1", want: "SPAM-ASK" });

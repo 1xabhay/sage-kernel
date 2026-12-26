@@ -9,8 +9,8 @@ A small Mac app around Sage's voice: a window, a menu-bar icon, no browser.
 - The line with the page's secret address is read by the window and not passed on to the log.
 - The window shows the voice's own page: what Sage heard and what it said.
 - When Sage stops, or cannot hear or answer, the window says why and what to do. A cause it cannot tell is called
-  unknown. Then the voice's last lines are in `~/Library/Logs/reachy-sage/app.log` (the last stop only, without the
-  debug lines, which hold what was said).
+  unknown. `~/Library/Logs/reachy-sage/app.log` holds the last failed stop: the cause, the exit code, and where each
+  warning or error came from. It never holds their messages, which can repeat what was said.
 - The menu-bar icon has **Open Sage** and **Quit Sage**. Quitting the app stops the voice.
 - It is a regular app with a Dock icon (not menu-bar only), Apple silicon, macOS 13 or later.
 

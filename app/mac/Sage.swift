@@ -59,12 +59,26 @@ private let again = "then quit Sage and open it again."
 private let micRefused = Trouble(cause: "Sage is not allowed to use the microphone.",
     fix: "Turn on Sage in System Settings, Privacy & Security, Microphone, \(again)")
 
+/// What app.log may keep of one line from the voice, or nil: where a warning or an error came from, never its message
+/// (Pipecat's hold the text it could not speak), or the names of the services that do not answer. Any other line may
+/// be speech: a reply's second line, a traceback.
+func logLine(_ line: String) -> String? {
+    if line.hasPrefix(unreachableMark) {
+        let names = ["KERNEL", "STT", "TTS"].map { "SAGE_VOICE_\($0)_URL" }.filter { line.contains($0) }
+        return names.isEmpty ? nil : "cannot reach " + names.joined(separator: ", ")
+    }
+    let level = "(WARNING|ERROR|CRITICAL)", from = "(pipecat|reachy_sage_voice|reachy_mini|sage_device)(\\.\\w+)*"
+    let record = "^(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d\\.\\d{3} \\| \(level) *\\| \(from):[\\w<>.]+:\\d+(?= - )|\(level):\(from)(?=:))"
+    return line.range(of: record, options: .regularExpression).map { String(line[$0]) }
+}
+private let unreachableMark = "cannot reach SAGE_VOICE_"
+
 /// Why the voice ended, from its exit status and its own last lines ("cannot reach SAGE_VOICE_..."). Only what was
 /// seen is said: with none of it, the cause is unknown. `dockerUp` is nil when Docker's state is not known.
 func whyStopped(status: Int32, lines: [String], docker: String, dockerUp: Bool?, native: Bool, micDenied: Bool) -> Trouble {
     if status == 0 { return Trouble(cause: "Sage has stopped.", fix: "To talk again, quit Sage and open it again.") }
     let readLog = "Read the log at \(logPath), \(again)"
-    let unreachable = lines.last { $0.hasPrefix("cannot reach ") } ?? ""
+    let unreachable = lines.last { $0.hasPrefix(unreachableMark) } ?? ""
     if unreachable.contains("SAGE_VOICE_KERNEL_URL") {
         if !native && dockerUp == false {
             let start = docker.contains("colima") ? "Type \"colima start\" in Terminal" : "Start Docker"
@@ -135,7 +149,7 @@ final class Voice: ObservableObject {
     let log: String
     private let child = Process()
     private var partial = Data()
-    private var last: [String] = []  // the voice's newest lines, for the log
+    private var last: [String] = []  // the voice's newest lines that logLine knows
     private var quitting = false
     private var timer: Timer?
     private let web = URLSession(configuration: .ephemeral)
@@ -165,22 +179,20 @@ final class Voice: ObservableObject {
             self.partial = Data(self.partial[(cut + 1)...])
             let (page, passed) = sortLines(text.split(whereSeparator: \.isNewline))
             for line in passed { FileHandle.standardOutput.write((line + "\n").data(using: .utf8)!) }
-            // Pipecat's debug lines hold what was said: that stays out of the log.
-            // ponytail: by the level's mark; a reply with a line break in it would leave its second line.
-            self.last = (self.last + passed.filter { !$0.contains("| DEBUG ") }.map(String.init)).suffix(200)
+            self.last = (self.last + passed.map(String.init).filter { logLine($0) != nil }).suffix(200)
             if let page { DispatchQueue.main.async { if self.page == nil { self.page = page } } }
         }
         child.terminationHandler = { [weak self] child in
             _ = read.wait(timeout: .now() + 2)  // its last lines say why
             guard let self, !self.quitting else { return }
             let status = child.terminationStatus, home = realHome(), lines = self.last
-            if status != 0 { self.keep(lines) }
             let docker = self.settings("SAGE_DOCKER") ?? "docker --context colima"
             let native = ownFolder(home + "/Library/Application Support/sage-kernel")  // make/updown.py: STATE
-            let asked = !native && lines.contains { $0.contains("SAGE_VOICE_KERNEL_URL") }
+            let asked = !native && lines.contains { $0.hasPrefix(unreachableMark) && $0.contains("SAGE_VOICE_KERNEL_URL") }
             let why = whyStopped(status: status, lines: lines, docker: docker,
                                  dockerUp: asked ? dockerAnswers(docker, environment: launch.environment) : nil,
                                  native: native, micDenied: micDenied())
+            if status != 0 { self.keep([why.cause, "exit code \(status)"] + lines.compactMap(logLine)) }
             DispatchQueue.main.async { self.end(why) }
         }
         do { try child.run() } catch {
@@ -220,7 +232,7 @@ final class Voice: ObservableObject {
         }.resume()
     }
 
-    /// The voice's last lines, kept for the person who opens the log: this stop only, readable by them alone.
+    /// The log of this stop only, readable by its owner alone. What the voice printed goes through logLine first.
     private func keep(_ lines: [String]) {
         let files = FileManager.default
         try? files.createDirectory(atPath: (log as NSString).deletingLastPathComponent, withIntermediateDirectories: true)

@@ -280,6 +280,7 @@ function erase(sql: SqlStorage, contact: string): Response {
     sql.exec("DELETE FROM visitor_sessions WHERE ask_id = ?", id);
     sql.exec("DELETE FROM approvals WHERE askId = ?", id);
     sql.exec("DELETE FROM outbox WHERE askId = ?", id);
+    sql.exec("DELETE FROM blasts WHERE ask_id = ?", id);
     sql.exec("DELETE FROM asks WHERE id = ?", id);
   }
   return new Response(null, { status: 303, headers: { location: "/owner" } });

@@ -11,10 +11,13 @@ import { type Triage, fallbackUrgency, parseClass, parseTriage, spamSignals, tri
 import { publicAbout, wrap } from "../src/visitor";
 import { type Case, type Got, blastPasses, meetsPassLine, parseCases, score } from "../test/round2-score";
 
-const e = env as unknown as { CF_AI_TOKEN: string; CF_ACCOUNT_ID: string; ROUND2_SET: string; ROUND2_ARMS: string };
+const e = env as unknown as { CF_AI_TOKEN: string; CF_ACCOUNT_ID: string; ROUND2_SET: string; ROUND2_ARMS: string; ROUND2_MAP_CLAIM: string };
 const FILES = import.meta.glob("../evals/round2/**/*.jsonl", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const SET = e.ROUND2_SET || "dev";
-const cases = parseCases(FILES[SET === "heldout" ? "../evals/round2/heldout/cases.jsonl" : "../evals/round2/dev.jsonl"] ?? "");
+const loaded = parseCases(FILES[SET === "heldout" ? "../evals/round2/heldout/cases.jsonl" : "../evals/round2/dev.jsonl"] ?? "");
+// ROUND2_MAP_CLAIM=1 (added after the held-out set was opened; RESULT.md): the held-out file puts the agent's
+// claimed urgency in the text as a last line; the live agent door has it in its own field, not in `want`.
+const cases = e.ROUND2_MAP_CLAIM ? loaded.map((c) => ({ ...c, text: c.text.replace(/\nclaimed urgency:\s*\w+\s*$/i, "") })) : loaded;
 const ARMS = (e.ROUND2_ARMS || "N,B,T70,T8").split(",");
 const M70 = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const M8 = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
@@ -63,7 +66,7 @@ async function each<T>(n: number, fn: (i: number) => Promise<T>): Promise<T[]> {
   return out;
 }
 
-// The asks come in file order, on one day, each from its own line (or its `line`), through the same blast code
+// The asks come in file order, on one day, each from its own site (or its `line`), through the same blast code
 // as the Durable Object. A push is decided when the ask comes in, as the doors do.
 async function sorted(judged: Triage[], blasts: boolean): Promise<Got> {
   const now = Date.UTC(2027, 0, 5, 12);
@@ -74,7 +77,7 @@ async function sorted(judged: Triage[], blasts: boolean): Promise<Got> {
       const t = judged[i];
       addAsk(sql, { id: c.id, door: c.door, from: c.from ?? "unknown", want: c.text.slice(0, 2000), urgency: t.urgency, createdAt: now });
       sql.exec("UPDATE asks SET class = ? WHERE id = ?", t.class, c.id);
-      blasted[c.id] = blasts && (await markBlast(sql, c.id, c.line ?? `line-${i}`, c.text, now));
+      blasted[c.id] = blasts && (await markBlast(sql, c.id, c.line ?? `site-${i}`, [c.text], now));
       pushed[c.id] = t.urgency === "urgent" && t.class === "needs_you" && !blasted[c.id];
     }
     const got: Got = {};

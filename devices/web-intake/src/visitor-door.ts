@@ -1,7 +1,7 @@
 // The front Worker's visitor routes (plan C11, C15). It only routes, runs Turnstile siteverify once per
 // session, and checks the signed session token and the message size. A post that fails any of these never
 // reaches the Durable Object. The chat itself runs in the DO.
-import { intake, normaliseIp, sha256 } from "./db";
+import { intake, normaliseIp, sha256, siteKey } from "./db";
 import { send } from "./effects";
 import { LIMITS } from "./visitor";
 import { WIDGET } from "./widget";
@@ -130,7 +130,7 @@ export async function visitorRoutes(req: Request, env: Cloudflare.Env): Promise<
   if (typeof body.text !== "string" || !body.text.trim()) return json({ error: "no text" }, 400);
   if (new TextEncoder().encode(body.text).byteLength > LIMITS.messageBytes) return json({ error: "too long" }, 413);
   const origin = new URL(req.url).origin;
-  const turn = await box.chat(sid, body.text, now, origin);
+  const turn = await box.chat(sid, body.text, now, origin, await siteKey(key, ip));
   // The return link goes out once, on the turn that stored the ask.
   return json(turn.link ? { reply: turn.reply, link: `${origin}/visitor/reply/${turn.link}` } : { reply: turn.reply }, turn.status);
 }

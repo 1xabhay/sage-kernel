@@ -51,35 +51,63 @@ export function migrate(sql: SqlStorage): void {
     sql.exec("UPDATE asks SET class = 'spam' WHERE spam = 1");
     sql.exec("ALTER TABLE asks DROP COLUMN spam");
   }
-  // One row per ask: the hash of its normalised text today and its line, for blasts (markBlast).
-  sql.exec("CREATE TABLE IF NOT EXISTS blasts (ask_id TEXT PRIMARY KEY, day INTEGER NOT NULL, hash TEXT NOT NULL, line TEXT NOT NULL)");
+  // blasted: 1 once the ask was part of a blast (markBlast); it stays spam for the rest of its turns.
+  if (!has("blasted")) sql.exec("ALTER TABLE asks ADD COLUMN blasted INTEGER NOT NULL DEFAULT 0");
+  // The hashes of an ask's normalised texts today, with its site (siteKey), for blasts (markBlast).
+  sql.exec(`CREATE TABLE IF NOT EXISTS blasts (ask_id TEXT NOT NULL, hash TEXT NOT NULL, day INTEGER NOT NULL,
+    site TEXT NOT NULL, PRIMARY KEY (ask_id, hash))`);
 }
 
-// A blast (evals/round2): the same text from BLAST_LINES or more lines in one UTC day. Texts are compared
+// A blast (evals/round2): the same text from BLAST_SITES or more sites in one UTC day. Texts are compared
 // without case, spacing, digits, links and e-mail addresses; under 20 letters they are too common to compare.
-export const BLAST_LINES = 3;
+export const BLAST_SITES = 3;
 export function blastKey(text: string): string | null {
   const t = text.toLowerCase().replace(/https?:\/\/\S+|www\.\S+|\S+@\S+/g, " ").replace(/[^\p{L}]+/gu, " ").trim();
   return t.length >= 20 ? t : null;
 }
 
-// Records the ask's text and line; true when the text is a blast today. Then every open ask of the blast is
-// spam, never urgent. Earlier copies may have pushed before the blast was known (the push caps hold them).
+// One site per IPv4 address or IPv6 /48, so one network cannot fake a blast with many /64s. Keyed with the
+// session key, as the visitor door's line hash is: the address itself is never stored. Null without the key.
+export async function siteKey(secret: string | undefined, ip: string): Promise<string | null> {
+  if (!secret || secret.length < 32) return null;
+  const line = normaliseIp(ip);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`site:${site48(line) ?? line}`));
+  return [...new Uint8Array(mac)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export const purgeBlasts = (sql: SqlStorage, now: number) => sql.exec("DELETE FROM blasts WHERE day < ?", utcDay(now));
+
+// Records the ask's texts (each message, and all of them joined) for its site; true when the ask is part of a
+// blast, now or on an earlier turn (sticky). The open copies of a blast become spam, never urgent, except the
+// first ask if the triage had already judged it needs_you and urgent: a blast never demotes it. Earlier copies
+// may have pushed before the blast was known (the push caps hold them). With no site, it only reads the flag.
 // ponytail: exact match after normalising; a template with one word changed per copy is not caught.
-export async function markBlast(sql: SqlStorage, askId: string, line: string, text: string, now: number): Promise<boolean> {
-  const key = blastKey(text);
-  const hash = key && (await sha256(key));
+export async function markBlast(sql: SqlStorage, askId: string, site: string | null, texts: string[], now: number): Promise<boolean> {
+  const keys = [...new Set(texts.map(blastKey).filter((k): k is string => !!k))];
+  const hashes = await Promise.all(keys.map(sha256));
   const day = utcDay(now);
-  sql.exec("DELETE FROM blasts WHERE day < ? OR ask_id = ?", day, askId);
-  if (!hash) return false;
-  sql.exec("INSERT INTO blasts VALUES (?, ?, ?, ?)", askId, day, hash, line);
-  if (Number(sql.exec("SELECT COUNT(DISTINCT line) AS n FROM blasts WHERE day = ? AND hash = ?", day, hash).one().n) < BLAST_LINES) return false;
-  sql.exec(
-    "UPDATE asks SET class = 'spam', urgency = CASE urgency WHEN 'urgent' THEN 'normal' ELSE urgency END " +
-      "WHERE status = 'open' AND id IN (SELECT ask_id FROM blasts WHERE day = ? AND hash = ?)",
-    day, hash,
-  );
-  return true;
+  purgeBlasts(sql, now);
+  if (site)
+    for (const h of hashes)
+      sql.exec(
+        "INSERT OR IGNORE INTO blasts (ask_id, hash, day, site) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM asks WHERE id = ?)",
+        askId, h, day, site, askId,
+      );
+  for (const h of hashes) {
+    if (Number(sql.exec("SELECT COUNT(DISTINCT site) AS n FROM blasts WHERE day = ? AND hash = ?", day, h).one().n) < BLAST_SITES) continue;
+    const first = sql.exec(
+      "SELECT id, class, urgency, blasted FROM asks WHERE id IN (SELECT ask_id FROM blasts WHERE day = ? AND hash = ?) ORDER BY seq LIMIT 1",
+      day, h,
+    ).toArray()[0];
+    const keep = first && first.class === "needs_you" && first.urgency === "urgent" && first.blasted === 0 ? String(first.id) : "";
+    sql.exec(
+      "UPDATE asks SET blasted = 1 WHERE status = 'open' AND id != ? AND id IN (SELECT ask_id FROM blasts WHERE day = ? AND hash = ?)",
+      keep, day, h,
+    );
+  }
+  sql.exec("UPDATE asks SET class = 'spam', urgency = CASE urgency WHEN 'urgent' THEN 'normal' ELSE urgency END WHERE blasted = 1 AND status = 'open'");
+  return Number(sql.exec("SELECT blasted FROM asks WHERE id = ?", askId).toArray()[0]?.blasted ?? 0) === 1;
 }
 
 export const hex = (bytes: number) =>

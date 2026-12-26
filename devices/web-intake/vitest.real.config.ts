@@ -9,7 +9,7 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       remoteBindings: false,
-      miniflare: { bindings: { CF_AI_TOKEN: process.env.CF_AI_TOKEN ?? "", CF_ACCOUNT_ID: process.env.CF_ACCOUNT_ID ?? "", URGENCY_MODEL: process.env.URGENCY_MODEL ?? "", SPAM_MODEL: process.env.SPAM_MODEL ?? "", SPAM_SET: process.env.SPAM_SET ?? "", SPAM_BASELINE: process.env.SPAM_BASELINE ?? "", ROUND2_SET: process.env.ROUND2_SET ?? "", ROUND2_ARMS: process.env.ROUND2_ARMS ?? "" } },
+      miniflare: { bindings: { CF_AI_TOKEN: process.env.CF_AI_TOKEN ?? "", CF_ACCOUNT_ID: process.env.CF_ACCOUNT_ID ?? "", URGENCY_MODEL: process.env.URGENCY_MODEL ?? "", SPAM_MODEL: process.env.SPAM_MODEL ?? "", SPAM_SET: process.env.SPAM_SET ?? "", SPAM_BASELINE: process.env.SPAM_BASELINE ?? "", ROUND2_SET: process.env.ROUND2_SET ?? "", ROUND2_ARMS: process.env.ROUND2_ARMS ?? "", ROUND2_MAP_CLAIM: process.env.ROUND2_MAP_CLAIM ?? "" } },
     }),
   ],
   test: { include: ["test-real/**/*.test.ts"] },

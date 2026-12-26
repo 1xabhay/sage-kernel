@@ -9,7 +9,10 @@ import WebKit
 struct Launch: Equatable {
     var executable: String, arguments: [String], environment: [String: String], folder: String
 
+    private let home: String
+
     init(home: String, environment env: [String: String]) {
+        self.home = home
         folder = home + "/sage-kernel/devices/reachy-mini/apps/reachy_sage_voice"
         executable = "/usr/bin/make"
         arguments = ["-C", folder, "talk"]
@@ -21,6 +24,16 @@ struct Launch: Equatable {
             "BROWSER": "/bin/echo",
             "PYTHONUNBUFFERED": "1",
         ]
+    }
+
+    /// The program that does what a button says, word by word; nil when the button runs none.
+    func command(for action: Action) -> [String]? {
+        switch action {
+        case .restart, .microphone: return nil
+        case .startParts: return ["/usr/bin/make", "-C", home + "/sage-kernel", "sage-up"]
+        case .startOllama: return ["/bin/sh", "-c", "open -a Ollama 2>/dev/null || brew services start ollama"]
+        case .pull(let model): return ["/usr/bin/env", "ollama", "pull", model]
+        }
     }
 }
 
@@ -51,13 +64,43 @@ func sortLines(_ lines: [Substring]) -> (page: URL?, passed: [Substring]) {
     return (page, passed)
 }
 
-/// What is wrong, and what to do about it: one short sentence each.
-struct Trouble: Equatable { var cause: String, fix: String }
+/// What a button does about a trouble.
+enum Action: Equatable {
+    case restart, startParts, startOllama, pull(String), microphone
+
+    var title: String {
+        switch self {
+        case .restart, .startParts: return "Start Sage"
+        case .startOllama: return "Start Ollama"
+        case .pull: return "Download it"
+        case .microphone: return "Open settings"
+        }
+    }
+
+    /// Shown while its program runs.
+    var doing: String {
+        switch self {
+        case .pull: return "Downloading the language model. This can take a while."
+        default: return "Starting Sage. This can take a few minutes."
+        }
+    }
+}
+
+/// What is wrong, what helps, and the button that does it. Who opened an app has no command line: a trouble never
+/// sends them to one. `log`: the log may say more.
+struct Trouble: Equatable { var cause: String, fix: String, action: Action?, log = false }
 
 let logPath = "~/Library/Logs/reachy-sage/app.log"
-private let again = "then quit Sage and open it again."
-private let micRefused = Trouble(cause: "Sage is not allowed to use the microphone.",
-    fix: "Turn on Sage in System Settings, Privacy & Security, Microphone, \(again)")
+let micRefused = Trouble(cause: "Sage is not allowed to use the microphone.",
+    fix: "Turn on Sage in the microphone settings, then quit Sage and open it again.", action: .microphone)
+let repairFailed = Trouble(cause: "That did not work.", fix: "Check your internet connection, then try again.", action: .restart)
+
+/// Sage's parts did not start. Colima is Sage's to start; another Docker is the person's own app.
+func partsFailed(docker: String) -> Trouble {
+    Trouble(cause: "Sage could not start all its parts.",
+            fix: docker.contains("colima") ? "Try again. If it fails again, restart your Mac and open Sage."
+                                           : "Open Docker, wait one minute, then try again.", action: .startParts)
+}
 
 /// What app.log may keep of one line from the voice, or nil: where a warning or an error came from, never its message
 /// (Pipecat's hold the text it could not speak), or the names of the services that do not answer. Any other line may
@@ -74,22 +117,16 @@ func logLine(_ line: String) -> String? {
 private let unreachableMark = "cannot reach SAGE_VOICE_"
 
 /// Why the voice ended, from its exit status and its own last lines ("cannot reach SAGE_VOICE_..."). Only what was
-/// seen is said: with none of it, the cause is unknown. `dockerUp` is nil when Docker's state is not known.
-func whyStopped(status: Int32, lines: [String], docker: String, dockerUp: Bool?, native: Bool, micDenied: Bool) -> Trouble {
-    if status == 0 { return Trouble(cause: "Sage has stopped.", fix: "To talk again, quit Sage and open it again.") }
-    let readLog = "Read the log at \(logPath), \(again)"
-    let unreachable = lines.last { $0.hasPrefix(unreachableMark) } ?? ""
-    if unreachable.contains("SAGE_VOICE_KERNEL_URL") {
-        if !native && dockerUp == false {
-            let start = docker.contains("colima") ? "Type \"colima start\" in Terminal" : "Start Docker"
-            return Trouble(cause: "Docker is not running, and Sage needs it.", fix: "\(start), wait one minute, \(again)")
-        }
-        let start = native ? "make -C ~/sage-kernel sage-up" : "\(docker) start sage-kernel-kernel-1"
-        return Trouble(cause: "Sage's main part, the kernel, does not answer.", fix: "Type \"\(start)\" in Terminal, \(again)")
+/// seen is said: with none of it, the cause is unknown.
+func whyStopped(status: Int32, lines: [String], micDenied: Bool) -> Trouble {
+    if status == 0 { return Trouble(cause: "Sage has stopped.", fix: "It is not listening now.", action: .restart) }
+    if lines.contains(where: { $0.hasPrefix(unreachableMark) }) {
+        return Trouble(cause: "A part of Sage is not running.", fix: "Sage can start it for you. It can take a few minutes.",
+                       action: .startParts)
     }
-    if !unreachable.isEmpty { return Trouble(cause: "The part of Sage that hears or speaks does not answer.", fix: readLog) }
     if micDenied { return micRefused }
-    return Trouble(cause: "Sage has stopped, and the cause is unknown.", fix: readLog)
+    return Trouble(cause: "Sage has stopped, and the cause is unknown.", fix: "Start it again. If it stops again, look in the log.",
+                   action: .restart, log: true)
 }
 
 /// Why a voice that runs gets no answer, or nil. `refused`: nothing listens at Ollama's port. `models`: what Ollama
@@ -97,13 +134,12 @@ func whyStopped(status: Int32, lines: [String], docker: String, dockerUp: Bool?,
 func whyNoAnswer(micDenied: Bool, refused: Bool, models: [String]?, model: String) -> Trouble? {
     if micDenied { return micRefused }
     if refused {
-        return Trouble(cause: "Ollama is not running, so Sage cannot answer.",
-                       fix: "Open the Ollama app, or type \"ollama serve\" in Terminal.")
+        return Trouble(cause: "Ollama is not running, so Sage cannot answer.", fix: "Sage can start it for you.", action: .startOllama)
     }
     let full = (model.contains(":") ? model : model + ":latest").lowercased()
     guard let models, !models.contains(where: { $0.lowercased() == full }) else { return nil }
     return Trouble(cause: "The language model \(model) is missing, so Sage cannot answer.",
-                   fix: "Type \"ollama pull \(model)\" in Terminal.")
+                   fix: "It is a download of a few gigabytes.", action: .pull(model))
 }
 
 /// NAME=value from a settings file's text; nil when it is not there or empty.
@@ -126,28 +162,15 @@ func localOllama(_ url: String?) -> Bool {
 
 func micDenied() -> Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .denied }
 
-/// Whether Docker answers; nil when that cannot be told: no docker command, or no answer in 10 seconds.
-func dockerAnswers(_ docker: String, environment: [String: String]) -> Bool? {
-    let words = docker.split(separator: " ").map(String.init)
-    guard words.first == "docker" else { return nil }  // a settings file chooses no other program
-    let ask = Process(), done = DispatchSemaphore(value: 0)
-    ask.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    ask.arguments = words + ["info"]
-    ask.environment = environment
-    (ask.standardOutput, ask.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
-    ask.terminationHandler = { _ in done.signal() }
-    guard (try? ask.run()) != nil else { return nil }
-    if done.wait(timeout: .now() + 10) == .timedOut { ask.terminate(); return nil }
-    return ask.terminationStatus == 127 ? nil : ask.terminationStatus == 0
-}
-
 /// The voice, the address of the page it serves, and what is wrong with it.
 final class Voice: ObservableObject {
     @Published var page: URL?
     @Published var stopped = false
     @Published var trouble: Trouble?
+    @Published var busy: String?  // what a button's program is doing
     let log: String
-    private let child = Process()
+    private var child = Process()
+    private var launch: Launch?
     private var partial = Data()
     private var last: [String] = []  // the voice's newest lines that logLine knows
     private var quitting = false
@@ -157,10 +180,14 @@ final class Voice: ObservableObject {
     init(log: String = realHome() + logPath.dropFirst()) { self.log = log }
 
     func start(_ launch: Launch = Launch(home: realHome(), environment: ProcessInfo.processInfo.environment)) {
+        self.launch = launch
+        let child = Process()  // a Process runs once
+        self.child = child
+        (page, stopped, trouble, last, partial) = (nil, false, nil, [], Data())
         guard ownFolder(launch.folder) else {
             FileHandle.standardError.write("sage: no voice folder of yours at \(launch.folder)\n".data(using: .utf8)!)
             return end(Trouble(cause: "Sage's folder, sage-kernel, is missing from your home folder or is not yours.",
-                               fix: "Install Sage again, \(again)"))
+                               fix: "Install Sage again, then quit Sage and open it again.", action: nil))
         }
         child.executableURL = URL(fileURLWithPath: launch.executable)
         child.arguments = launch.arguments
@@ -185,24 +212,53 @@ final class Voice: ObservableObject {
         child.terminationHandler = { [weak self] child in
             _ = read.wait(timeout: .now() + 2)  // its last lines say why
             guard let self, !self.quitting else { return }
-            let status = child.terminationStatus, home = realHome(), lines = self.last
-            let docker = self.settings("SAGE_DOCKER") ?? "docker --context colima"
-            let native = ownFolder(home + "/Library/Application Support/sage-kernel")  // make/updown.py: STATE
-            let asked = !native && lines.contains { $0.hasPrefix(unreachableMark) && $0.contains("SAGE_VOICE_KERNEL_URL") }
-            let why = whyStopped(status: status, lines: lines, docker: docker,
-                                 dockerUp: asked ? dockerAnswers(docker, environment: launch.environment) : nil,
-                                 native: native, micDenied: micDenied())
+            let status = child.terminationStatus, lines = self.last
+            let why = whyStopped(status: status, lines: lines, micDenied: micDenied())
             if status != 0 { self.keep([why.cause, "exit code \(status)"] + lines.compactMap(logLine)) }
             DispatchQueue.main.async { self.end(why) }
         }
         do { try child.run() } catch {
             FileHandle.standardError.write("sage: could not start the voice: \(error)\n".data(using: .utf8)!)
             keep(["could not start the voice: \(error)"])
-            return end(whyStopped(status: 1, lines: [], docker: "", dockerUp: nil, native: false, micDenied: false))
+            return end(whyStopped(status: 1, lines: [], micDenied: false))
         }
         timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.look() }
         look()
     }
+
+    /// What the button on show does.
+    func act(_ action: Action) {
+        if action == .microphone {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+        } else if let launch, let command = launch.command(for: action) {
+            repair(command, for: action)
+        } else if let launch, stopped {
+            start(launch)
+        }
+    }
+
+    /// Run a button's program; then start the voice if it had stopped, or say that the program failed.
+    func repair(_ command: [String], for action: Action) {
+        guard busy == nil, let launch else { return }
+        busy = action.doing
+        let work = Process()
+        work.executableURL = URL(fileURLWithPath: command[0])
+        work.arguments = Array(command.dropFirst())
+        work.environment = launch.environment
+        work.standardOutput = FileHandle.nullDevice
+        work.standardError = FileHandle.nullDevice
+        func finish(_ worked: Bool) {
+            busy = nil
+            if !worked {
+                trouble = action == .startParts ? partsFailed(docker: settings("SAGE_DOCKER") ?? "colima") : repairFailed
+                trouble?.action = action
+            } else if stopped { start(launch) } else { trouble = nil }
+        }
+        work.terminationHandler = { work in DispatchQueue.main.async { finish(work.terminationStatus == 0) } }
+        do { try work.run() } catch { finish(false) }
+    }
+
+    func openLog() { NSWorkspace.shared.open(URL(fileURLWithPath: log)) }
 
     private func end(_ why: Trouble) {
         timer?.invalidate()
@@ -222,7 +278,7 @@ final class Voice: ObservableObject {
         let model = settings("SAGE_MODEL")
         func show(refused: Bool, models: [String]?) {
             let why = whyNoAnswer(micDenied: micDenied(), refused: refused, models: models, model: model ?? "")
-            DispatchQueue.main.async { if !self.stopped { self.trouble = why } }
+            DispatchQueue.main.async { if !self.stopped && self.busy == nil { self.trouble = why } }
         }
         guard model != nil, localOllama(settings("SAGE_MODEL_URL")) else { return show(refused: false, models: nil) }
         struct Tags: Decodable { struct Model: Decodable { var name: String }; var models: [Model] }
@@ -264,9 +320,15 @@ struct Page: View {
     @ObservedObject var voice: Voice
     var body: some View {
         VStack(spacing: 0) {
-            if let trouble = voice.trouble {
-                VStack(spacing: 8) { Text(trouble.cause).bold(); Text(trouble.fix) }
-                    .multilineTextAlignment(.center).textSelection(.enabled).padding()
+            if let busy = voice.busy {
+                VStack(spacing: 12) { ProgressView(); Text(busy) }.multilineTextAlignment(.center).padding()
+            } else if let trouble = voice.trouble {
+                VStack(spacing: 12) {
+                    Text(trouble.cause).bold()
+                    Text(trouble.fix)
+                    if let action = trouble.action { Button(action.title) { voice.act(action) }.keyboardShortcut(.defaultAction) }
+                    if trouble.log { Button("Show the log") { voice.openLog() }.buttonStyle(.link) }
+                }.multilineTextAlignment(.center).textSelection(.enabled).padding()
             }
             if voice.stopped {
                 // The page is served by the voice, so it is gone too.

@@ -51,10 +51,10 @@ p{font-size:.875rem;color:var(--dim);padding-bottom:1.2rem}
 <ol id="l" aria-live="polite"></ol>
 <footer><div id="v" aria-hidden="true"></div><span id="s" role="status">Listening</span>
 <button id="x" type="button">Stop</button></footer>
-<p>Close this tab and Sage keeps listening; press Stop to end.</p>
+<p>If you close this, Sage keeps listening. Press Stop to end.</p>
 <script>
 const [list,bars,state]=['l','v','s'].map(id=>document.getElementById(id));
-let shown='',levels=Array(24).fill(0);
+let asked=false,shown='',levels=Array(24).fill(0);
 for(let n=0;n<24;n++)bars.append(document.createElement('i'));
 function draw(lines){list.replaceChildren(...lines.map(x=>{
   const li=document.createElement('li'),when=document.createElement('small');
@@ -67,12 +67,14 @@ async function look(){
     const now=await(await fetch('lines')).json(),text=JSON.stringify(now.lines);
     if(text!==shown){shown=text;draw(now.lines)}
     levels=[...levels.slice(1),now.level];state.textContent=now.status}
-  catch{levels.fill(0);state.textContent='Sage has stopped. Terminal says why.'}
+  catch{levels.fill(0);
+    state.textContent=asked?'Sage has stopped.':'Sage has stopped by itself. Start it again.'}
   [...bars.children].forEach((b,n)=>b.style.height=4+Math.min(1,levels[n]*8)*30+'px');
   setTimeout(look,100)}
 look();
 // same-origin: the page's no-referrer policy would otherwise send "Origin: null", which is refused.
-document.getElementById('x').onclick=()=>fetch('stop',{method:'POST',referrerPolicy:'same-origin'});
+document.getElementById('x').onclick=()=>{asked=true;
+  fetch('stop',{method:'POST',referrerPolicy:'same-origin'})};
 </script></html>"""
 
 

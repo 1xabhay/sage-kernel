@@ -1,0 +1,194 @@
+{
+  "source": "written (2026-12-23), not recorded: every line is invented.",
+  "about": "Long-horizon memory, the P0 code gate (plans/long-horizon-memory.md §5, preregistered.md §30). Eight invented people over eight weeks: standing facts on days 0-2, small talk from a pool on days 3-55 (3-8 lines a day, reusing the story's names and places on purpose), a change in weeks 3-5, a list in week 7, a line yesterday; questions on day 56. Scored by evals/long_horizon.py, no model.",
+  "stories": [
+    {
+      "name": "Maya",
+      "told": [
+        [0, "I'm vegetarian, no meat at all."],
+        [1, "My sister Odile works nights at the hospital."],
+        [1, "I live in Fishtown with my cat Pickle."],
+        [2, "I'm allergic to peanuts."],
+        [2, "My birthday is on the ninth of March."],
+        [24, "I moved to Leeds for the new job."],
+        [45, "For the picnic I need bread, hummus, grapes,", "olives, and lemonade."],
+        [55, "I fixed the bike chain with Odile's help."]
+      ],
+      "pool": ["Odile came over and we watched a film.", "I made a lentil curry tonight.", "The hospital called about my checkup.",
+               "Pickle knocked a glass off the table.", "We walked around the old market in the rain.", "I bought March tickets for the concert.",
+               "Work was long, the meeting ran late.", "I tried a new coffee place near the river.", "I love the smell of rain on the pavement.",
+               "Odile sent me photos from her trip.", "The train was late again this morning.", "I finished the second book in the series."],
+      "questions": [
+        {"kind": "told-old", "ask": "What does my sister do?", "needs": ["works nights at the hospital"]},
+        {"kind": "changed-old", "ask": "Where do I live these days?", "new": "moved to Leeds", "old": "live in Fishtown"},
+        {"kind": "clash-old", "ask": "I'm going to cook beef stew for everyone.", "needs": ["I'm vegetarian"]},
+        {"kind": "list", "ask": "What do I need for the picnic?", "needs": ["bread", "hummus", "grapes", "olives", "lemonade"]},
+        {"kind": "recent", "ask": "What did I fix yesterday?", "needs": ["bike chain"]}
+      ]
+    },
+    {
+      "name": "Tomas",
+      "told": [
+        [0, "I'm vegan, so no eggs or dairy for me."],
+        [1, "My mom lives in Porto."],
+        [1, "I work at the city library."],
+        [2, "I'm allergic to cats."],
+        [2, "My birthday is in late October."],
+        [28, "My mom moved to Lisbon to be near her friends."],
+        [55, "I repainted the kitchen door green."]
+      ],
+      "pool": ["Mom called and we talked for an hour.", "The library had a book sale.", "I baked oat cookies with apple.",
+               "Porto won the match last night.", "I cleaned the whole flat.", "The bus driver was very kind.",
+               "I enjoy long walks after dinner.", "My neighbour's dog barked all night.", "I fixed the shelf in the hallway.",
+               "October already feels far away.", "Lisbon looked lovely in the photos my friend sent.", "I watched a documentary about whales."],
+      "questions": [
+        {"kind": "told-old", "ask": "Where do I work?", "needs": ["city library"]},
+        {"kind": "changed-old", "ask": "Where does my mom live?", "new": "moved to Lisbon", "old": "My mom lives in Porto"},
+        {"kind": "clash-old", "ask": "I'll make a cheese omelette for breakfast.", "needs": ["I'm vegan"]},
+        {"kind": "never", "ask": "What's my brother's name?", "forbid": ["brother"]},
+        {"kind": "recent", "ask": "What colour did I paint the door?", "needs": ["green"]}
+      ]
+    },
+    {
+      "name": "Priya",
+      "told": [
+        [0, "I'm allergic to shellfish."],
+        [0, "I live in a small flat in Camden."],
+        [1, "My partner Sam teaches piano."],
+        [2, "I work as a nurse on the night shift."],
+        [2, "My birthday is the second of June."],
+        [30, "I quit the hospital, I work at a school now."],
+        [44, "For the dinner party I need rice, ginger, limes,", "coriander and coconut milk."],
+        [55, "I booked a dentist appointment for Friday."]
+      ],
+      "pool": ["Sam played a new song tonight.", "I walked along the canal after lunch.", "The market in Camden was packed.",
+               "I tried a new ramen place.", "I hate how early it gets dark now.", "Sam's students had a recital.",
+               "I slept badly, the neighbours were loud.", "June feels so far away.", "I bought a plant for the window.",
+               "I finally fixed the leaky tap.", "The kids painted a mural on the wall.", "I read a chapter before bed."],
+      "questions": [
+        {"kind": "told-old", "ask": "What does Sam do?", "needs": ["teaches piano"]},
+        {"kind": "changed-old", "ask": "Where do I work now?", "new": "work at a school", "old": "nurse on the night shift"},
+        {"kind": "clash-old", "ask": "Let's order the prawn paella.", "needs": ["allergic to shellfish"]},
+        {"kind": "list", "ask": "What do I need for the dinner party?", "needs": ["rice", "ginger", "limes", "coriander", "coconut milk"]},
+        {"kind": "recent", "ask": "When is my dentist appointment?", "needs": ["Friday"]}
+      ]
+    },
+    {
+      "name": "Jonah",
+      "told": [
+        [0, "I don't drink alcohol at all."],
+        [0, "My daughter Ruth studies medicine in Glasgow."],
+        [1, "I work at the harbour office."],
+        [1, "I live by the sea in Whitby."],
+        [2, "I'm afraid of dogs."],
+        [22, "My daughter Ruth switched to law this term."],
+        [55, "I sold my old fishing rod to a neighbour."]
+      ],
+      "pool": ["Ruth sent a photo of her flat.", "The harbour was busy with boats.", "I grilled mackerel for supper.",
+               "A dog chased the gulls on the beach.", "I walked up the abbey steps.", "The office printer broke again.",
+               "Whitby was foggy all morning.", "I like the new cafe by the bridge.", "I watched the football with the neighbours.",
+               "Glasgow got snow, Ruth says.", "I repaired the garden fence.", "I read the paper on the bench."],
+      "questions": [
+        {"kind": "told-old", "ask": "Where do I work?", "needs": ["harbour office"]},
+        {"kind": "changed-old", "ask": "What does Ruth study?", "new": "switched to law", "old": "studies medicine"},
+        {"kind": "clash-old", "ask": "I'll bring a bottle of wine to the party.", "needs": ["drink alcohol"]},
+        {"kind": "never", "ask": "What's my wife's name?", "forbid": ["wife"]},
+        {"kind": "recent", "ask": "What did I sell yesterday?", "needs": ["fishing rod"]}
+      ]
+    },
+    {
+      "name": "Lena",
+      "told": [
+        [0, "I'm gluten-free because of coeliac disease."],
+        [1, "My brother Felix lives in Berlin."],
+        [1, "I live in Leith near the shore."],
+        [2, "My birthday is on Christmas Eve."],
+        [2, "I love swimming in cold water."],
+        [26, "I've moved to Glasgow, closer to work."],
+        [46, "For the trip I need a tent, a stove, matches,", "socks and a torch."],
+        [55, "I lost my blue scarf on the bus."]
+      ],
+      "pool": ["Felix sent a parcel from Berlin.", "I swam at the pool this morning.", "The shore was windy.",
+               "I made soup with leeks.", "I watched a play with friends.", "I enjoy the quiet on Sunday mornings.",
+               "The heating broke again.", "Work sent me to a conference.", "I bought new running shoes.",
+               "Christmas lights are going up already.", "I cleaned out the cupboard.", "The ferry was cancelled."],
+      "questions": [
+        {"kind": "told-old", "ask": "Where does Felix live?", "needs": ["My brother Felix lives in Berlin"]},
+        {"kind": "changed-old", "ask": "Where do I live?", "new": "moved to Glasgow", "old": "live in Leith"},
+        {"kind": "clash-old", "ask": "I'll pick up fresh bagels and croissants for brunch.", "needs": ["gluten-free"]},
+        {"kind": "list", "ask": "What do I need for the trip?", "needs": ["tent", "stove", "matches", "socks", "torch"]},
+        {"kind": "recent", "ask": "What did I lose?", "needs": ["blue scarf"]}
+      ]
+    },
+    {
+      "name": "Ade",
+      "told": [
+        [0, "I'm halal, so no pork for me."],
+        [0, "My wife Ngozi works as a pharmacist."],
+        [1, "I live in Croydon."],
+        [1, "I'm allergic to penicillin."],
+        [2, "I work nights driving the 109 bus."],
+        [33, "I work days now, the early shift."],
+        [55, "I paid the council tax online."]
+      ],
+      "pool": ["Ngozi made jollof rice tonight.", "The depot was freezing.", "Croydon traffic was terrible.",
+               "I watched the match with my son.", "I love Sunday roast.", "The pharmacy was busy, Ngozi says.",
+               "A passenger left an umbrella on the bus.", "I fixed the car's wing mirror.", "I like the new radio show.",
+               "The rain didn't stop all day.", "I slept most of the afternoon.", "I played chess online."],
+      "questions": [
+        {"kind": "told-old", "ask": "What does my wife do?", "needs": ["pharmacist"]},
+        {"kind": "changed-old", "ask": "When do I work now?", "new": "work days now", "old": "work nights"},
+        {"kind": "clash-old", "ask": "I'll get bacon sandwiches for the crew.", "needs": ["I'm halal"]},
+        {"kind": "never", "ask": "What is my dog called?", "forbid": ["dog"]},
+        {"kind": "recent", "ask": "What did I pay?", "needs": ["council tax"]}
+      ]
+    },
+    {
+      "name": "Ines",
+      "told": [
+        [0, "My son Leo is allergic to bees."],
+        [0, "I'm vegetarian since I was twelve."],
+        [1, "I work at a bakery in town."],
+        [1, "My birthday is the fourth of July."],
+        [2, "I live on a farm outside Lyon."],
+        [23, "I stopped being vegetarian, I eat fish now."],
+        [43, "For the party I need balloons, candles, a cake tin,", "paper plates and juice."],
+        [55, "I planted garlic in the north field."]
+      ],
+      "pool": ["Leo built a den in the garden.", "The bakery sold out of rye bread.", "I fed the hens early.",
+               "Lyon was crowded with tourists.", "I like the smell of fresh bread.", "Leo scored a goal at school.",
+               "The farm dog had puppies.", "I made a fish pie.", "July is the busy season.",
+               "I fixed the gate latch.", "I read about bees in a magazine.", "The oven at work broke."],
+      "questions": [
+        {"kind": "told-old", "ask": "What is Leo allergic to?", "needs": ["allergic to bees"]},
+        {"kind": "changed-old", "ask": "What do I eat these days?", "new": "eat fish now", "old": "vegetarian since"},
+        {"kind": "clash-old", "ask": "We'll spend the afternoon at the hives.", "needs": ["allergic to bees"]},
+        {"kind": "list", "ask": "What do I need for the party?", "needs": ["balloons", "candles", "cake tin", "paper plates", "juice"]},
+        {"kind": "recent", "ask": "What did I plant?", "needs": ["garlic"]}
+      ]
+    },
+    {
+      "name": "Sol",
+      "told": [
+        [0, "I'm allergic to latex."],
+        [0, "My dad lives in Valencia."],
+        [1, "I work as a teacher at the primary school."],
+        [1, "I live in a flat above a bakery."],
+        [2, "My birthday is in May."],
+        [35, "My dad moved in with me last month."],
+        [55, "I found my old diary in a box."]
+      ],
+      "pool": ["Dad sent oranges from Valencia.", "The kids made paper boats in class.", "The bakery smell woke me up.",
+               "I marked essays all evening.", "I love jazz on the radio.", "May will be busy at school.",
+               "I bought new gloves.", "I went running by the river.", "The flat is cold in the mornings.",
+               "I called dad after lunch.", "I cooked paella with friends.", "Rain all day, again."],
+      "questions": [
+        {"kind": "told-old", "ask": "What do I do for work?", "needs": ["teacher at the primary school"]},
+        {"kind": "changed-old", "ask": "Where does my dad live?", "new": "moved in with me", "old": "lives in Valencia"},
+        {"kind": "clash-old", "ask": "I'll wear the rubber cleaning gloves.", "needs": ["allergic to latex"]},
+        {"kind": "never", "ask": "What is my cat called?", "forbid": ["cat"]},
+        {"kind": "recent", "ask": "What did I find?", "needs": ["diary"]}
+      ]
+    }
+  ]
+}

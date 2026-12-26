@@ -3,6 +3,32 @@
 All of this is the serial lane: from the main checkout, on `main`, a clean tree, the owner aware.
 Most of the targets are still being built; each says where. What is true today is marked **Today**.
 
+## Without Docker
+
+`make install` on a new Mac uses no Docker: the kernel (`ai.sage.kernel`) and the speech to text
+(`ai.sage.reachy-stt`) are launchd jobs, each on a `git archive` export of one commit, like the text to speech.
+Song research and web search run only in Docker and are not installed; both are off by default.
+
+```sh
+make native-on SHA=<commit>      # the kernel of a commit: the deploy (HEAD if unnamed) and the rollback
+make -C devices/reachy-mini/apps/reachy_sage_voice/services stt-on SHA=<commit>   # the speech to text
+```
+
+- The state is one folder, `~/Library/Application Support/sage-kernel`, mode 700: the journal, and any file that
+  `SAGE_CHARACTER` or `SAGE_DEVICES_FILE` names, by its full path. The kernel's sandbox lets it read no other
+  ([SECURITY.md](../SECURITY.md)). After a change to `.env`, run `make native-on`.
+- That folder is what makes an install native. With it there, `make backup`, `restore`, `memory`, `sage-up`,
+  `sage-down`, `prune` and `uninstall` act on it. `make deploy`, `up`, `up-tag`, `down`, `latency` and the voice
+  services' `deploy`, `enroll` and `unenroll` are for Docker, and refuse.
+- An install in Docker stays in Docker: `make install` finds its volume (or, with Docker not answering, its `.env`)
+  and deploys as before. Nothing moves its journal, and there is no command yet that does.
+- `make native-on` copies the journal first, and refuses if something else answers on 8776. If the new kernel does
+  not answer it says so and names the log, `~/Library/Logs/reachy-sage/kernel.log`; it does not roll back by itself.
+- `kernel.log` is emptied when it passes 5 MB, checked hourly, and the part before is kept as `kernel.log.old`.
+  `stt.log` has no limit yet, like the text to speech's.
+
+The rest of this page is for a Sage in Docker, except where it says otherwise.
+
 ## Kernel
 
 **Today:** `make up` builds the image from the checkout and starts it on `127.0.0.1:8776`,
@@ -62,7 +88,7 @@ to `~/Library/Logs/reachy-sage/nightly.log`: `pass`, `fail <suite>` or `skipped 
 (CI runs the kernel's, the voice app's and the research service's; the STT and TTS contract tests, which
 load the real speech models, run in the owner's deploys and nightly, not in CI). The kernel comes up with
 `make image`, `make backup` and `make up-tag` in place of `make up`, so the journal is still copied before a
-running kernel is replaced; the services' `make deploy`, `pocket-on` and the voice's `make deploy` get
+running kernel is replaced (without Docker: `make native-on`, which copies it too, and `stt-on`); the services' `make deploy`, `pocket-on` and the voice's `make deploy` get
 `SAGE_INSTALL=1`, which skips their tests and nothing else: the health waits, the status check and the
 rollbacks stay, and each says in its output and in the deploy log that the tests were skipped. Without
 `SAGE_INSTALL`, every deploy tests as before.
@@ -79,8 +105,7 @@ The journal is the agent's memory: the `kernel-data` volume of the compose proje
   (mode 600). `make deploy` and `make sage-down` run it first, and so does the nightly
   `ai.sage.maintain` job.
 - What Sage remembers is in the journal's checkpoint, and its owner reads and fixes it while it runs:
-  `docker exec sage-kernel-kernel-1 python -m sage memory list` (then `forget ID`, `edit ID "text"`,
-  `add "text"`). Each record shows the line it came from; a change is journaled as the owner's.
+  `make memory` (then `make memory ARGS='forget ID'`, `'edit ID "text"'` or `'add "text"'`). Each record shows the line it came from; a change is journaled as the owner's.
 - `make restore-drill` proves the newest backup restores, without touching the live kernel: a
   throwaway kernel opens a copy and answers a new line. The nightly job runs it after the backup.
 - `make restore BACKUP=.backups/journal-<time>.sqlite3`, after `make sage-down`, puts a backup
@@ -174,7 +199,7 @@ once key-only sshd is confirmed. Never write the robot's or the Mac's address in
 
 What a friend installs from is a `vX.Y.Z` tag, not `kernel/vX.Y.Z`. Pushing one starts
 `.github/workflows/release.yml`, which makes a **draft** release with `install.sh` attached; that copy
-clones the tag, not `main`. Not yet run on a real tag. The owner, on a green `main` whose CHANGELOG has a
+clones the tag, not `main`. The owner, on a green `main` whose CHANGELOG has a
 `## [X.Y.Z]` section (a test requires one for every such tag):
 
 ```sh

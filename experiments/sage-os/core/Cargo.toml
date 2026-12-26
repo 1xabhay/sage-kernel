@@ -10,3 +10,7 @@ license = "MIT"
 serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 # float_roundtrip: a time read back from the journal is the number that was written.
 serde_json = { version = "1", default-features = false, features = ["alloc", "float_roundtrip"] }
+
+[lints.rust]
+# Kani sets cfg(kani) when it proves (proofs in src/lib.rs).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

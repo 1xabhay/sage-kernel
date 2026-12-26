@@ -48,6 +48,7 @@ pub const TIMING: [&str; 3] = ["stt_ms", "ttft_ms", "first_audio_ms"];
 
 /// Who may let an effect happen. Ordered from least to most risk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[serde(rename_all = "lowercase")]
 pub enum Tier {
     /// Search, fetch, read a file: automatic.
@@ -58,6 +59,13 @@ pub enum Tier {
     Change,
     /// Messages, purchases, posts, the host: the owner approves; no answer means no.
     Outside,
+}
+
+/// Whether a tool of this tier runs without asking the owner (claim `outside_needs_owner`):
+/// Read and Body always do; Change only on a sandboxed device; Outside never.
+/// Proved for every tier and sandbox value by `proofs::claim_outside_needs_owner` (Kani).
+pub fn runs_without_owner(tier: Tier, sandbox: bool) -> bool {
+    tier <= Tier::Body || tier == Tier::Change && sandbox
 }
 
 /// A tool as MCP's `tools/list` shows it, plus the kernel's own fields.
@@ -1331,7 +1339,7 @@ impl Tx {
                 )));
             } else if let Err(problem) = schema::check(&tool.input_schema, &call.input, "input") {
                 self.emit(refused(format!("invalid input: {problem}")));
-            } else if tool.tier <= Tier::Body || tool.tier == Tier::Change && sandbox {
+            } else if runs_without_owner(tool.tier, sandbox) {
                 let deadline = tool.max_s.map(|s| now + s + GRACE_S);
                 self.emit(Fact::Effect {
                     turn,
@@ -1467,4 +1475,22 @@ fn check_manifest(manifest: &Manifest) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Proofs, checked by Kani for every value (`cargo kani -p sage-core`), not by examples.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Claim `outside_needs_owner`: an Outside tool never runs without the owner, and a Change
+    /// tool does only on a sandboxed device.
+    #[kani::proof]
+    fn claim_outside_needs_owner() {
+        let tier: Tier = kani::any();
+        let sandbox: bool = kani::any();
+        if runs_without_owner(tier, sandbox) {
+            assert!(tier != Tier::Outside);
+            assert!(tier != Tier::Change || sandbox);
+        }
+    }
 }

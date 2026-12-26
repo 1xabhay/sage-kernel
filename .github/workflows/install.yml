@@ -1,11 +1,11 @@
 name: install
-# The install on machines that have never had Sage. GitHub's Macs cannot start Colima's VM, so it is in two
-# halves: a fresh Mac as far as the VM, then what runs natively there; and, on arm64 Linux, what runs in the VM.
-# Not covered: the VM itself, the microphone prompt, a reply that is heard.
+# The install on a Mac that has never had Sage, to the end, then off, on and gone; and, on arm64 Linux, the install
+# over a Sage that is in Docker. Not covered: the microphone prompt, a reply that is heard, a real reboot.
 on:
   workflow_dispatch:
   pull_request:
-    paths: [install.sh, make/install.py, .github/workflows/install.yml]
+    paths: [install.sh, make/install.py, make/native.py, make/updown.py, make/uninstall.py, .github/workflows/install.yml, app/mac/**,
+            devices/reachy-mini/apps/reachy_sage_voice/services/pocket.sh]
 
 permissions:
   contents: read
@@ -16,15 +16,43 @@ env:
 jobs:
   mac:
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: install.sh stops only where the VM starts
+      - name: install.sh goes to the end, and starts no VM
         env:
           SAGE_REF: ${{ github.head_ref || github.ref_name }}
         run: |
-          sh install.sh 2>&1 | tee "$RUNNER_TEMP/install.log" || true
-          grep -F 'stopped at `colima start' "$RUNNER_TEMP/install.log"
+          set -o pipefail
+          sh install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
+          grep -F 'sage: installed.' "$RUNNER_TEMP/install.log"
+          codesign -v ~/Applications/Sage.app  # built here by make install, never started
+          if command -v colima; then exit 1; fi  # a line that starts with ! never fails a step
+      - name: The kernel and the speech to text answer, and the kernel comes back after a crash
+        run: |
+          kernel() { curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8776/v1/health; }
+          test "$(kernel)" = 401
+          curl -sf http://127.0.0.1:8781/health | grep '"ready": *true'
+          curl -sf -F "file=@$VOICE/services/stt/fixtures/good-morning-little-robot.wav" \
+            http://127.0.0.1:8781/v1/audio/transcriptions | grep -i 'good morning'
+          pid=$(launchctl print "gui/$(id -u)/ai.sage.kernel" | awk '$1 == "pid" {print $3}')
+          ps -o rss=,command= -p "$pid" | cut -c1-120
+          kill -9 "$pid"
+          for _ in $(seq 30); do [ "$(kernel)" = 401 ] && break; sleep 1; done
+          test "$(kernel)" = 401
+          test "$(launchctl print "gui/$(id -u)/ai.sage.kernel" | awk '$1 == "pid" {print $3}')" != "$pid"
+          lsof -nP -iTCP:8776 -sTCP:LISTEN
+      - name: Memory, backup, off, restore, on
+        run: |
+          cd ~/sage-kernel
+          make memory ARGS='add "likes tea"' && make memory | grep 'likes tea'
+          make backup && make sage-down
+          if curl -s -m 2 http://127.0.0.1:8776/v1/health; then exit 1; fi
+          make restore BACKUP="$(ls .backups/journal-*.sqlite3 | tail -1)"
+          make sage-up && make memory | grep 'likes tea'
+          stat -f '%Sp %N' ~/Library/Application\ Support/sage-kernel ~/Library/Application\ Support/sage-kernel/*
+      - name: The same install again keeps the memory
+        run: make -C ~/sage-kernel install && make -C ~/sage-kernel memory | grep 'likes tea'
       - name: The voice's environment, and the audio it talks through
         run: |
           uv sync --directory "$VOICE"
@@ -34,17 +62,24 @@ jobs:
           Gst.init(None)
           missing = [e for e in ('osxaudiosrc', 'osxaudiosink', 'webrtcdsp') if not Gst.ElementFactory.find(e)]
           assert not missing, missing"
-      - name: The native text to speech starts and speaks
+      - name: The text to speech speaks
         run: |
-          mkdir -p .deploy/hf  # make install makes it, after the VM
-          make -C "$VOICE/services" pocket-on SAGE_INSTALL=1
           curl -sS --fail -m 60 -H 'Content-Type: application/json' -o "$RUNNER_TEMP/said.json" \
             -d '{"input": "Hello, I am Sage.", "voice": "azelma", "response_format": "pcm", "stream": true}' \
             http://127.0.0.1:8782/dev/captioned_speech
           test "$(wc -c < "$RUNNER_TEMP/said.json")" -gt 20000
-      - name: The size of what a person downloads
+      - name: The size of what a person downloads, and the logs
         if: always()
-        run: du -sh "$VOICE/.venv" "$(brew --prefix)/Cellar"/{colima,docker,docker-compose,ollama,uv} ~/Library/Caches/Homebrew 2>/dev/null || true
+        run: |
+          du -sh ~/sage-kernel/.deploy/* ~/sage-kernel/"$VOICE/.venv" ~/.ollama "$(brew --prefix)/Cellar"/{ollama,uv} || true
+          ps -axo rss=,command= | grep '[.]deploy/' | cut -c1-120
+          tail -n 40 ~/Library/Logs/reachy-sage/{kernel,stt,DEPLOYS}.log || true
+      - name: Uninstall leaves no job and keeps the memory
+        run: |
+          make -C ~/sage-kernel uninstall
+          if launchctl list | grep ai.sage; then exit 1; fi
+          test -f ~/Library/Application\ Support/sage-kernel/kernel.sqlite3
+          test ! -e ~/Applications/Sage.app
 
   vm:
     runs-on: ubuntu-24.04-arm
@@ -52,11 +87,12 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: make install as far as the native text to speech
+      - name: make install over a Sage in Docker, as far as the native text to speech
         env:
           SAGE_DOCKER: docker
         run: |
           mkdir "$RUNNER_TEMP/bin" && printf '#!/bin/sh\n' > "$RUNNER_TEMP/bin/ollama" && chmod +x "$RUNNER_TEMP/bin/ollama"
+          docker volume create sage-kernel_kernel-data  # what says that a Sage is in Docker here
           PATH="$RUNNER_TEMP/bin:$PATH" make install 2>&1 | tee "$RUNNER_TEMP/install.log" || true
           grep -F 'pocket-on' "$RUNNER_TEMP/install.log"
       - name: What is up, and how big it is

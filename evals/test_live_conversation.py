@@ -447,7 +447,7 @@ UNRELATED = ("I made pancakes this morning.", "The bus was late again.", "It mig
 
 
 class LiveMemory(Session, unittest.TestCase):
-    """A fact the writer kept after the conversation outlives the window and a restart of the kernel."""
+    """A name told once outlives the window, the conversation and a restart of the kernel."""
 
     extra = {"SAGE_SESSION_IDLE_S": "5"}  # noqa: RUF012 -- the conversation ends 5 s after its last line
 

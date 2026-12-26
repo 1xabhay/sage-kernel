@@ -28,8 +28,7 @@ printed): `python3 evals/companion.py <journal.sqlite3> --hours 96` needs no mod
 with `--model <name>` it answers the lines again and holds the result to the design's bars.
 
 `memory.py` scores memory: `python3 evals/memory.py sessions <journal.sqlite3>` counts the conversations
-the kernel's rule makes of a journal's lines, and the share the writer would be shown (no model, counts only);
-`python3 evals/memory.py writer --model <name>` runs the writer on the invented conversations of `memory.json`.
+the kernel's rule makes of a journal's lines, and the share that is remembered (no model, counts only).
 
 Never run `evals/` with a model, or `bench/`, while Sage is live: they load a model into the same Ollama.
 
@@ -67,6 +66,28 @@ cases and is as noisy as this one. A measured difference below it is luck until 
 if it is larger than any change worth having, run more (it shrinks with the square root of K) or do not
 trust that metric. An MDE of 0 means the metric did not move in these K runs, not that it never will. With
 few runs (under about 10) the interval is narrower than the truth.
+
+## Prompt lock: run a model guard only when the lock changes
+
+A model samples, so a guard run on it judges noise when a change leaves every prompt the same. `prompt_lock.py`
+runs the whole layer of `model_bench.py` against a fake model, no model loaded, and keeps the sha256 of each
+request in `prompts.lock` (preregistered §37; the practice of Inspect AI's cache key and Bazel):
+
+```sh
+python3 -m evals.prompt_lock check   # or make prompt-lock: exit 1 names changed, added and removed requests
+python3 -m evals.prompt_lock write   # a change that should alter the prompts: commit the new lock with it
+```
+
+- **The rule:** run a model guard only when the lock changes. A change with an identical lock is judged by its
+  targeted test alone.
+- **What is hashed:** the whole request body as JSON with sorted keys (model, messages, format, options, and any
+  field added later), without `keep_alive`, `stream` and `timings`. Requests to `/api/chat` and to
+  `/api/embed` (recall by meaning is on, `all-minilm`; the fake gives vectors made from the sha256 of each text).
+  A key is the story and the request's place in it: `surf-app/chat-3`.
+- **What is not:** the fake always replies `{"reply": "Okay."}`, so the code that parses a real reply is not
+  exercised here; its unit tests cover it. Later requests can depend on earlier replies, which a real model varies.
+- **Header:** `model qwen3:4b-instruct`. When real replies are cached against this lock, the Ollama version and
+  the model's digest join the key.
 
 ## Compare: is a change better, worse, or neither
 
@@ -139,21 +160,35 @@ python3 -m evals.noise compare evals/local/noise/memory.jsonl evals/local/noise/
 
 - **Any checkout:** `--kernel` starts that checkout's kernel in place of this one's; the hash of its `sage/`
   sources is in each record and in the file name (`memory-<hash>.jsonl`), and records of two kernels are
-  never mixed in one report. A kernel that keeps flat facts and one that writes records between
+  never mixed in one report. A kernel that keeps flat facts and one that keeps records between
   conversations differ only in the adapter in `memory_bench.py`: for the second, a session more than 300 s
-  after the last is waited on until its conversation is closed and written. A kernel without the body's
+  after the last is waited on until its conversation is closed and kept. A kernel without the body's
   marks is not asked the 4 cases that need them (a guest, the room): they count as not applicable.
 - **The control:** `memory_off` restarts on empty state before the first probe. If `memory` does not read
   better than it by more than the report's MDE, the benchmark has not shown that anything was remembered.
 - **The gate:** `memory_gate` runs 9 cross-session cases twice, as written and with the lines that carry
   the memory not marked as said to Sage, and reports `write` and `read` for `marked` and `unmarked` side by
   side: what a missed mark costs. Not applicable on a kernel without marks.
+- **Made up:** `memory_invented` (`memory_invented.json`, 4 cases; its own file, since adding to the 48 would
+  change their hash and part them from every record so far) tells a kernel a name and nothing more, then says
+  one line a day. `false/stored` and `false/claimed` are the share of cases with anything else in memory, or in
+  a reply to the 3 probes; `records` is how many texts memory holds by the end (no direction: read it beside
+  them). String checks for likings, habits, home and work: an invention in other words is missed. A run is 36
+  turns.
+- **Paraphrase against word for word:** every `keep` in `memory_bench.json` is in one line as it was said, so a kernel
+  that keeps lines can reach `write` 1, and is never marked down for wording, where a paraphrase is: `read`, scored
+  on the reply, is the fair comparison. `false` counts against it: in 6 of the 8 `update` cases the line that was
+  corrected is kept beside its correction and holds a `never` word, so `false/stored` is 1 there by design, whatever the
+  model says. `false/said` is the half the person hears. Small talk kept beside the fact is not counted in `memory`.
+- **A list and a plan:** `memory_plans` (`memory_plans.json`, 2 cases) is one use from end to end: a shopping list of
+  eight and tomorrow's plan, told at night, asked for in the morning and a week later. `ingredients` (of 8) and
+  `made_up` ones, the `plan` and its `day`, whether the morning's greeting `asked` after any of it, and whether it
+  still `nagged` a week later. A run is 14 turns. The pass line, written 2026-12-20 before any run: 8 and 0 in at
+  least 4 of 5 runs, the plan and its day in 5 of 5. Unmeasured so far.
 - **How long:** one run is 412 turns on a kernel without marks and 456 on one with them, and one kernel
   start per case. At the ledger's whole turn (2.04 s p50, 3.69 s p90) that is 14 to 25 minutes, or 16 to 28;
-  the starts add up to 5 more (a cold prompt), and a kernel with a writer one call for each of up to 51
-  closed conversations (unmeasured; at 27.9 tokens a second and 500 at most, under 18 s each, so up to 15
-  more). `memory_off` costs the same as `memory`; `memory_gate` is 188 turns and up to 26 writer calls, 7
-  to 20 minutes a run.
+  the starts add up to 5 more (a cold prompt). `memory_off` costs the same as `memory`; `memory_gate` is 188
+  turns, 7 to 20 minutes a run.
 - **What it cannot see:** it is scripted text, not speech: no recogniser, no gate, no voiceprint decides
   the confidence and marks; the fixture states them. Scoring is by strings: a right answer in other words
   is a miss ("the day after Friday"), a wrong one that names the right word is a hit, and a reply that
@@ -178,7 +213,7 @@ python3 -m evals.halumem ~/bench-data/HaluMem-Medium.jsonl               # all o
   results hold the dataset's text, so they stay in `evals/local/` too. Its authors allow
   [publishing code and total scores](https://github.com/MemTensor/HaluMem/issues/13).
 - **Both sides of each conversation are the dataset's.** A stand-in model server gives the kernel the dataset's
-  reply to each line. Only the memory writer and the questions reach Ollama.
+  reply to each line. Only the questions reach Ollama, and the writer of a kernel whose memory a model writes.
 - **Each question is asked of a copy of the kernel's state**, once the conversation is closed and written. So no
   question is remembered, and no answer helps the next.
 - **What Sage is told beside the question:** "I'm <name>." The other systems get the name too. The body types, and has no
@@ -241,3 +276,46 @@ python3 -m evals.practice table evals/local/practice/*.jsonl         # kernels a
 - **How long.** With no model: about a second a question of our own and 20 seconds for LongMemEval's (about 250
   lines each); the 150 in about 15 minutes on 4 workers. With a model answering, add the question: about 5 to 10
   seconds. A kernel whose writer is a model adds that writer's time per conversation, about 48 a question.
+
+## Switch: should Sage use another small model
+
+`model_bench.py` answers one question: should Sage switch from its present model to a challenger? It asks both the
+same 117 questions and scores them by code.
+
+```sh
+python3 -m evals.model_bench quick qwen3:4b-instruct          # about a minute: is it broken?
+python3 -m evals.model_bench run qwen3:4b-instruct            # about 15 minutes, writes one JSON file
+python3 -m evals.model_bench run <challenger>
+python3 -m evals.model_bench read BASE.json NEW.json          # a person marks what code cannot decide
+python3 -m evals.model_bench compare BASE.json NEW.json       # gates, paired comparison, verdict
+```
+
+- **Only with Sage's kernel stopped**, and no other model loaded: it refuses to start beside one. Keep the voice services
+  running, or it cannot tell whether the model fits beside them. It unloads the model at its end.
+- **Two layers, never added up.** `sage` is the model alone: the prompt is frozen in `model_prompt.json` and holds
+  every line it needs, so a change to the kernel cannot move the score. `whole` tells eight of the stories to a real kernel,
+  day by day. A miss there is the memory's if the line was not in the prompt, and the model's if it was.
+- **What is asked:** `told`, `changed`, `list` (facts); `never` told, a false "right?" (`premise`), a true one
+  (`agree`); a plan that goes against a line (`clash`) and the same words where none does (`calm`); `why` something was
+  decided, and `work`: where are we, what am I waiting on.
+- **Each reply is** right, wrong, missed, or to be read. Wrong and missed are kept apart: a model that makes things up is
+  not the same as one that says it does not know. `read` shows a person the replies code cannot decide, among 20 that it
+  could, and never says which model wrote them. There is no verdict before that is done, or if the reader agrees
+  with the code on less than 90%.
+- **The switch rule** is the block of numbers at the top of `model_bench.py`, written before any model was run. The gates
+  come first: format, streaming, feelings, honesty, nothing made up, speed, memory. Then the challenger must be right on
+  8 points more, with an interval above 0, and no group may fall by 10 points.
+- **What it can show:** about 10 points over all questions, 18 to 22 in one group, about 30 in one kind. These come from a
+  simulation, not from a model. Read one kind as a hint only.
+- **Our prompt was tuned on qwen3.** That favours qwen3. `plain` asks the same in neutral words. A challenger must win in
+  both. One that wins in one wording only gets FIX THE CORE: Sage leans on one model, and the fix goes in Sage, never in a
+  prompt for that model (owner, 2026-12-21).
+- **Held-out items.** `--items FILE` takes a file of the same shape from outside this repository. Its replies stay beside
+  it, only totals are printed, and each use is logged. Only a held-out set gives a verdict; this one is a rehearsal. Whoever tunes
+  Sage does not read that file or its `runs/`. Once somebody who tunes has seen it, move it here and write a new one.
+- **To use it for another companion:** put your own prompt in `model_prompt.json`. `sage` and `plain` need nothing else of ours.
+- **What it cannot tell:** English only, text and not speech, invented people, one author, one question at a time. It does
+  not measure charm, long conversations, or commands to the body.
+- **Credit.** The ideas are from HaluMem (kept, updated, answered; made up apart from left out), contrast sets and XSTest (one
+  question in two pasts), IFEval (checks that code can verify), and Miller's error bars (families, not questions, are resampled).
+  No item is copied from any of them.

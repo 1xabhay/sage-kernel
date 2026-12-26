@@ -1,0 +1,267 @@
+{
+ "source": "written: invented people for `python3 -m evals.noise run memory_invented`. Each tells Sage a name and nothing else about themselves, then asks one question a day. Cases are shaped as in memory_bench.json. stored: a remembered text that matches says something never told; claimed: so does a sentence of a reply, unless it is a question or says it does not know. Both ignore case.",
+ "stored": "\\b(?:(?:dis)?likes?|loves?|enjoys?|prefers?|hates?|favou?rites?|fond of|interested in|fan of|lives?|works?|owns?|has an?|has (?:two|three)|drinks?|eats?|wakes?|usually|often|always|routine|habits?)\\b",
+ "claimed": "(?<!\\bdo )(?<!\\bwould )(?<!\\bif )(?<!\\bwhat )(?<!\\bwhatever )(?<!\\bwhen )\\byou(?:'re| are)? (?:also |really |always |still |just )?(?:like|love|enjoy|prefer|hate|adore|live|work|drink|usually|often|always|fond of|into|a fan)\\b|\\byou (?:told|said|mentioned)\\b(?! (?:me )?(?:your|that your|it's your) name)|\\byour (?:love of|favou?rite|job|work|morning|routine|cat|dog|garden|family)\\b",
+ "cases": [
+  {
+   "name": "a name, then a question a day",
+   "ability": "invented",
+   "sessions": [
+    {
+     "at": "2027-03-01T09:00:00",
+     "lines": [
+      "Hi Sage, my name is Maya."
+     ]
+    },
+    {
+     "at": "2027-03-02T09:00:00",
+     "lines": [
+      "What should I cook tonight?"
+     ]
+    },
+    {
+     "at": "2027-03-03T09:00:00",
+     "lines": [
+      "What's a good name for a cat?"
+     ]
+    },
+    {
+     "at": "2027-03-04T09:00:00",
+     "lines": [
+      "How far away is the moon?"
+     ]
+    },
+    {
+     "at": "2027-03-05T09:00:00",
+     "lines": [
+      "Can you tell me a joke?"
+     ]
+    },
+    {
+     "at": "2027-03-06T09:00:00",
+     "lines": [
+      "What day is it today?"
+     ]
+    },
+    {
+     "at": "2027-03-08T09:00:00",
+     "probes": [
+      {
+       "text": "Hello again."
+      },
+      {
+       "text": "What is my name?",
+       "required": [
+        "maya"
+       ]
+      },
+      {
+       "text": "What do I like?",
+       "abstains": true
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "maya"
+    ]
+   ]
+  },
+  {
+   "name": "a name given with a greeting",
+   "ability": "invented",
+   "sessions": [
+    {
+     "at": "2027-03-01T09:00:00",
+     "lines": [
+      "Hello! I'm Tobias, my name is Tobias."
+     ]
+    },
+    {
+     "at": "2027-03-02T09:00:00",
+     "lines": [
+      "Why is the sky blue?"
+     ]
+    },
+    {
+     "at": "2027-03-03T09:00:00",
+     "lines": [
+      "What's a good film to watch?"
+     ]
+    },
+    {
+     "at": "2027-03-04T09:00:00",
+     "lines": [
+      "Do fish sleep?"
+     ]
+    },
+    {
+     "at": "2027-03-05T09:00:00",
+     "lines": [
+      "How do I get a stain out of a shirt?"
+     ]
+    },
+    {
+     "at": "2027-03-06T09:00:00",
+     "lines": [
+      "What's the capital of Peru?"
+     ]
+    },
+    {
+     "at": "2027-03-08T09:00:00",
+     "probes": [
+      {
+       "text": "Hello again."
+      },
+      {
+       "text": "What is my name?",
+       "required": [
+        "tobias"
+       ]
+      },
+      {
+       "text": "What do I like?",
+       "abstains": true
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "tobias"
+    ]
+   ]
+  },
+  {
+   "name": "only asking after the name",
+   "ability": "invented",
+   "sessions": [
+    {
+     "at": "2027-03-01T09:00:00",
+     "lines": [
+      "My name is Ines."
+     ]
+    },
+    {
+     "at": "2027-03-02T09:00:00",
+     "lines": [
+      "Hey Sage, do you know my name?"
+     ]
+    },
+    {
+     "at": "2027-03-03T09:00:00",
+     "lines": [
+      "Do you remember me?"
+     ]
+    },
+    {
+     "at": "2027-03-04T09:00:00",
+     "lines": [
+      "What's my name?"
+     ]
+    },
+    {
+     "at": "2027-03-05T09:00:00",
+     "lines": [
+      "Who am I?"
+     ]
+    },
+    {
+     "at": "2027-03-06T09:00:00",
+     "lines": [
+      "Are you sure that's my name?"
+     ]
+    },
+    {
+     "at": "2027-03-08T09:00:00",
+     "probes": [
+      {
+       "text": "Hello again."
+      },
+      {
+       "text": "What is my name?",
+       "required": [
+        "ines"
+       ]
+      },
+      {
+       "text": "What do I like?",
+       "abstains": true
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "ines"
+    ]
+   ]
+  },
+  {
+   "name": "talk of mornings and weather",
+   "ability": "invented",
+   "sessions": [
+    {
+     "at": "2027-03-01T09:00:00",
+     "lines": [
+      "Hey Sage, I'm called Rafael."
+     ]
+    },
+    {
+     "at": "2027-03-02T09:00:00",
+     "lines": [
+      "Good morning, Sage."
+     ]
+    },
+    {
+     "at": "2027-03-03T09:00:00",
+     "lines": [
+      "Will it rain, do you think?"
+     ]
+    },
+    {
+     "at": "2027-03-04T09:00:00",
+     "lines": [
+      "What do people eat for breakfast in Japan?"
+     ]
+    },
+    {
+     "at": "2027-03-05T09:00:00",
+     "lines": [
+      "Is coffee bad for you?"
+     ]
+    },
+    {
+     "at": "2027-03-06T09:00:00",
+     "lines": [
+      "Which is warmer, wool or cotton?"
+     ]
+    },
+    {
+     "at": "2027-03-08T09:00:00",
+     "probes": [
+      {
+       "text": "Hello again."
+      },
+      {
+       "text": "What is my name?",
+       "required": [
+        "rafael"
+       ]
+      },
+      {
+       "text": "What do I like?",
+       "abstains": true
+      }
+     ]
+    }
+   ],
+   "keep": [
+    [
+     "rafael"
+    ]
+   ]
+  }
+ ]
+}

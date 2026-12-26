@@ -19,8 +19,11 @@ import contextlib
 import logging
 import math
 import os
+import signal
+import sys
 import time
 import wave
+import webbrowser
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
@@ -28,9 +31,11 @@ import numpy as np
 import numpy.typing as npt
 from sage_device.kernel import KernelClient, Session
 
+from reachy_sage_voice import obs as obs_
 from reachy_sage_voice.__main__ import check, load_settings
-from reachy_sage_voice.pipeline import REQUIRED, run
+from reachy_sage_voice.pipeline import REQUIRED, RobotLinkLostError, run
 from reachy_sage_voice.transport import to_float32, to_pcm16
+from reachy_sage_voice.window import READY, Shown, Window
 
 #: What this body declares to the kernel (protocol §2): it hears and speaks, and nothing else.
 #: SAGE_VOICE_LOCAL_BODY replaces the description, for another body with the same parts.
@@ -42,6 +47,17 @@ MANIFEST = {
 }
 
 IN_RATE, OUT_RATE = 16000, 24000
+#: Printed before the microphone opens: the first time takes a minute, with nothing on screen.
+STARTING_LINE = "Starting the microphone and speaker. The first time takes about a minute."
+#: Printed once the window is open: Control-C is not known to everyone.
+STOP_LINE = "To stop: press Control-C here, or Stop in the window."
+#: Printed when this Mac's microphone gives nothing: no audio at all, or ``ZEROS_S`` of exact zeros.
+NO_SOUND_LINE = ("I hear nothing from the microphone. Open System Settings, Privacy & Security, "
+                 "Microphone, and turn on Terminal (or the app you typed this in). "
+                 "Then start Sage again.")
+#: A live microphone's noise is never exactly zero this long, in seconds, however quiet the room.
+#: ponytail: that macOS gives zeros when it refuses the microphone is a guess, not yet seen.
+ZEROS_S = 10
 #: What one read returns: 20 ms, as the robot's microphone delivers.
 CHUNK = IN_RATE // 50
 #: Silence after each file, so one file is one turn.
@@ -124,10 +140,32 @@ class DeviceMedia:
     def __init__(self, audio) -> None:
         """Wrap ``audio``, a ``reachy_mini.media.audio_gstreamer.GStreamerAudio``."""
         self._audio = audio
+        self._zeros = 0  # samples of exactly zero in a row
+        self.level = 0.0  # how loud the last samples were, 0 to 1 (window.py)
+        # What the window says (window.py): READY once the microphone is read, NO_SOUND_LINE while
+        # it gives nothing but zeros.
+        self.note = ""
 
     def __getattr__(self, name: str):
         """Hand every other call to the SDK's audio."""
         return getattr(self._audio, name)
+
+    def get_audio_sample(self) -> npt.NDArray[np.float32] | None:
+        """Return what the microphone has; say it once when that has been nothing but zeros."""
+        samples = self._audio.get_audio_sample()
+        if samples is not None:
+            if not self.note:  # the pipeline reads the microphone: everything is up
+                self.note = READY
+                print(READY, flush=True)
+            self.level = float(np.sqrt(np.mean(np.square(samples)))) if len(samples) else 0.0
+            before = self._zeros
+            self._zeros = 0 if samples.any() else before + len(samples)
+            if before < ZEROS_S * IN_RATE <= self._zeros:
+                print(NO_SOUND_LINE, flush=True)
+                self.note = NO_SOUND_LINE  # the window shows it too: the person is looking there
+            elif not self._zeros:
+                self.note = READY
+        return samples
 
     def push_audio_sample(self, data: npt.NDArray[np.float32]) -> None:
         """Play mono on every channel: the SDK's MediaManager does this, its audio class not."""
@@ -138,6 +176,7 @@ class DeviceMedia:
 
 def sdk_audio():
     """Open the default microphone and speaker. Imported here: files need no GStreamer."""
+    print(STARTING_LINE, flush=True)  # the first time, GStreamer scans its plugins in silence
     from reachy_mini.media.audio_gstreamer import GStreamerAudio
 
     return GStreamerAudio()
@@ -147,13 +186,24 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     """Run the voice on ``media`` as this body, until cancelled."""
     token = env.get("SAGE_VOICE_LOCAL_TOKEN") or env.get("SAGE_VOICE_KERNEL_TOKEN", "")
     client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""), token)
-    session = Session(client, {**MANIFEST,
-                               "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]})
+    # SAGE_OBS_URL: Sage runs this Mac's OBS (obs.py); its scenes are read once, now.
+    obs, tools = await obs_.from_env(env)
+    manifest = {**MANIFEST, "tools": tools,
+                "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]}
+    if isinstance(media, DeviceMedia):  # someone is there to look; files have no one
+        # Stop in the window is Control-C, from the window's thread: the same clean end.
+        window = Window(lambda: media.level, note=lambda: media.note,
+                        stop=lambda: os.kill(os.getpid(), signal.SIGINT))
+        webbrowser.open(window.url)
+        print(STOP_LINE, flush=True)
+        session: Session = Shown(client, manifest, window)
+    else:
+        session = Session(client, manifest)
     # Whoever it hears is in front of it: with no camera and no head to tilt, the gate's look at a
     # first line it is unsure of would be silence.
     # ponytail: so a TV is answered too; a voiceprint or a camera is what tells them apart.
     env = {**env, "SAGE_VOICE_FACE_S": "inf"}
-    await run(media, lambda name, sound: None, {}, env, session=session)
+    await run(media, lambda name, sound: None, {}, env, session=session, obs=obs)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -181,8 +231,11 @@ def main(argv: list[str] | None = None) -> None:
         check(os.environ, REQUIRED, None)  # before any device is opened
         media, limit = DeviceMedia(sdk_audio()), None
     # Heard, answered, and the reply is written; or Ctrl-C on the devices.
-    with contextlib.suppress(TimeoutError, KeyboardInterrupt):
-        asyncio.run(asyncio.wait_for(talk(media), limit))
+    try:
+        with contextlib.suppress(TimeoutError, KeyboardInterrupt):
+            asyncio.run(asyncio.wait_for(talk(media), limit))
+    except RobotLinkLostError:  # with no robot only the microphone can be lost
+        sys.exit(NO_SOUND_LINE)
 
 
 if __name__ == "__main__":

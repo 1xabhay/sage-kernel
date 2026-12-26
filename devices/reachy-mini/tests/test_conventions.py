@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-WORKFLOW = ROOT / ".github/workflows/reachy.yml"
+# reachy.yml runs the robot projects; web-intake.yml runs devices/web-intake.
+WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.yml"))
 STANDARD = {"test", "lint", "imports", "vuln", "secrets", "up", "down", "hygiene"}
 # `hygiene` is these, and CI runs them, except `secrets`: the root CI job scans the whole repo.
 HYGIENE = ["lint", "imports", "vuln", "secrets", "test"]
@@ -47,7 +48,7 @@ def ci_makes() -> dict[str, set[str]]:
     """Each job's working directory, mapped to the targets its `make` steps run."""
     jobs: dict[str, set[str]] = {}
     workdir = None
-    for line in WORKFLOW.read_text().splitlines():
+    for line in (row for w in WORKFLOWS for row in w.read_text().splitlines()):
         if re.match(r"^  [\w-]+:\s*$", line):
             workdir = None
         elif m := re.match(r"^\s+working-directory:\s*(\S+)", line):
@@ -73,7 +74,7 @@ def test_makefile_has_the_standard_targets(project):
 @pytest.mark.parametrize("project", PROJECTS)
 def test_ci_runs_the_hygiene_targets(project):
     ran, wanted = ci_makes().get(project, set()), set(IN_CI_FOR.get(project, IN_CI))
-    assert wanted <= ran, f"reachy.yml never runs make {sorted(wanted - ran)} in {project}"
+    assert wanted <= ran, f"no workflow runs make {sorted(wanted - ran)} in {project}"
 
 
 def test_the_services_hand_lint_and_imports_to_the_voice_app_which_ci_runs():
@@ -84,7 +85,8 @@ def test_the_services_hand_lint_and_imports_to_the_voice_app_which_ci_runs():
 
 def test_ci_runs_the_tests_installed_on_the_robot():
     """robot/ is no project (its Makefile installs on the robot); its stdlib tests run anywhere."""
-    assert re.search(r"^\s+- run: make -C robot test$", WORKFLOW.read_text(), re.M)
+    reachy = (ROOT / ".github/workflows/reachy.yml").read_text()
+    assert re.search(r"^\s+- run: make -C robot test$", reachy, re.M)
 
 
 def test_targets_parser(tmp_path):

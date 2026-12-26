@@ -1,30 +1,25 @@
-"""Memory, written after the conversation (design 3-memory, 2026-11-21): a conversation ends, a writer reads the
-lines that were said to Sage, the kernel keeps only what cites one of them, and the next conversation starts from
-a short block of what is remembered. The writer is a model call; here it is always a scripted one. Every line is
-invented, and every journal is a throwaway one."""
+"""Memory (2026-12-20): a conversation ends, the kernel keeps what the person said to Sage, word for word, and the next
+conversation starts from a short block of it. No model writes, picks or sums up any of it. Every line is invented, and
+every journal is a throwaway one."""
 
 import json
 import os
-import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from sage import manifest, policy
-from sage.__main__ import memory
-from sage.adapters import model
+from sage.__main__ import memory, remembers
 from sage.journal import Journal
-from sage.kernel import Abandoned, Kernel
+from sage.kernel import Kernel
 from sage.policy import Companion
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,8 +28,14 @@ BODY = {"senses": ("speech",), "tools": ()}
 SURE = {"medium": "speech", "confidence": 0.95}
 
 
-def record(id, text, who="owner", kind="person", at=1.0, source=None):
-    return {"id": id, "who": who, "kind": kind, "text": text, "at": at, "from": source}
+def record(id, text, who="owner", kind="person", at=1.0, source=None, **more):
+    """A record in a kernel's own wording: what earlier kernels wrote, and what the owner types."""
+    return {"id": id, "who": who, "kind": kind, "text": text, "at": at, "from": source, **more}
+
+
+def quoted(id, text, **more):
+    """A record of a line as it was said."""
+    return record(id, text, **{"kind": "said", **more})
 
 
 class Clock:
@@ -52,50 +53,38 @@ def until(condition):
     return condition()
 
 
-def cited(prompt, text) -> int:
-    """The number the writer's prompt gives the line `text`."""
-    return int(re.search(r"\[(\d+)\] " + re.escape(text), prompt.context[-1]["content"])[1])
-
-
 class Home(unittest.TestCase):
-    """A kernel on a throwaway journal, a clock the test moves, a scripted model and a scripted writer."""
+    """A kernel on a throwaway journal, a clock the test moves, and a scripted model."""
 
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.dir = Path(directory.name)
-        self.clock, self.asked, self.wrote, self.n = Clock(), [], [], 0
-        self.writes = lambda prompt: {"operations": [], "day": ""}  # what the writer answers; a test sets its own
+        self.clock, self.asked, self.n = Clock(), [], 0
 
     def kernel(self, **options):
         def decide(prompt, heard):
             self.asked.append(prompt)
             return json.dumps({"reply": f"Reply {len(self.asked)}."})
-
-        def write(prompt, heard):
-            self.wrote.append(prompt)
-            answer = json.dumps(self.writes(prompt))
-            heard(answer)
-            return answer
-        kernel = Kernel(Journal(self.dir / "kernel.sqlite3"), decide, clock=self.clock, **{"write": write, **options})
-        kernel.hello("reachy", {"protocols": [1], "manifest": VOICE})
+        kernel = Kernel(Journal(self.dir / "kernel.sqlite3"), decide, clock=self.clock, **options)
+        for body in ("reachy", "mac"):
+            kernel.hello(body, {"protocols": [1], "manifest": VOICE})
         return kernel
 
-    def say(self, kernel, text, speaker="owner", addressed=True, input=SURE):
-        """Reachy hears `text`; its turn's reply, once the turn is over."""
+    def say(self, kernel, text, speaker="owner", addressed=True, input=SURE, on="reachy"):
+        """The body `on` hears `text`; its turn's reply, once the turn is over."""
         self.n += 1
         kernel.buckets.clear()  # forty lines in a second are a test's, not a flood
-        kernel.event("reachy", {"kind": "submitted", "turn_id": f"t{self.n}", "text": text, "input": input},
+        kernel.event(on, {"kind": "submitted", "turn_id": f"t{self.n}", "text": text, "input": input},
                      addressed=addressed, speaker=speaker)
-        until(lambda: policy.lane(kernel.state, "reachy").status != "active")
-        return next((e["text"] for e in kernel.effects("reachy", 0, 0, 0)["effects"]
+        until(lambda: policy.lane(kernel.state, on).status != "active")
+        return next((e["text"] for e in kernel.effects(on, 0, 0, 0)["effects"]
                      if e["kind"] == "reply" and e["turn_id"] == f"t{self.n}"), "")
 
     def later(self, kernel, seconds=policy.SESSION_IDLE_S + 1):
-        """`seconds` pass with nothing said, and the kernel's own clock ticks once; the writer, if owed, is done."""
+        """`seconds` pass with nothing said, and the kernel's own clock ticks once."""
         self.clock.now += seconds
         kernel.tick()
-        until(lambda: not kernel.writing)
 
     def rows(self, kernel, kind):
         with closing(sqlite3.connect(kernel.journal.path)) as connection:
@@ -105,10 +94,13 @@ class Home(unittest.TestCase):
     def texts(self, kernel):
         return [r["text"] for r in kernel.state.facts]
 
-    def sequence(self, kernel, text) -> int:
-        with closing(sqlite3.connect(kernel.journal.path)) as connection:
-            return next(sequence for sequence, body in connection.execute(
-                "SELECT sequence, body FROM journal WHERE kind = 'submitted'") if json.loads(body)["text"] == text)
+    def told(self) -> str:
+        """All the model was shown on the last turn."""
+        return self.asked[-1].system + "".join(m["content"] for m in self.asked[-1].context)
+
+    def block(self) -> str:
+        """What the last system prompt said is remembered."""
+        return self.asked[-1].system.partition(policy.MEMORY)[2]
 
 
 class NotTheSmallBrainsJob(unittest.TestCase):
@@ -203,7 +195,7 @@ class Conversations(Home):
         self.assertEqual(self.rows(kernel, "session"), [("kernel", {"turns": policy.SESSION_TURNS, "reason": "cap"})])
         self.assertEqual(kernel.state.said, 1)
         self.assertTrue(1 <= len(kernel.state.exchanges) <= policy.KEPT + 1)
-        self.assertEqual(self.wrote, [])  # mid-conversation nobody is kept waiting for a writer
+        self.assertEqual(kernel.state.facts, ())  # a conversation is remembered once it is over
 
     def test_a_typed_line_is_said_to_it(self):
         kernel = self.kernel()
@@ -217,231 +209,652 @@ class Conversations(Home):
         self.assertEqual(len(self.rows(kernel, "session")), 1)
 
 
-class TheWriter(Home):
-    def test_s1_what_the_owner_mentioned_is_a_record_after_the_conversation_and_in_the_next_one_s_prompt(self):
+class InTheirOwnWords(Home):
+    """After a conversation the kernel keeps the person's lines, so nothing can be made up (real runs, qwen3:4b-instruct,
+    2026-12-20: as the writer of memory the model kept "likes coffee in the morning", which Sage had asked about; picking
+    lines, it left out "My name is Maya.")."""
+
+    def kept(self, *lines, **marks):
         kernel = self.kernel()
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "thread", "text": "Their sister visits on Friday.",
-                                                      "from": cited(prompt, "My sister visits on Friday.")}],
-                                      "day": "They talked about a family visit."}
+        for line in lines:
+            self.clock.now += 5
+            self.say(kernel, line, **marks)
+        self.later(kernel)
+        return self.texts(kernel)
+
+    def test_what_they_said_is_kept_word_for_word_after_the_conversation_and_is_in_the_next_one_s_prompt(self):
+        kernel = self.kernel(tz=UTC)
         self.say(kernel, "My sister visits on Friday.")
         self.assertEqual(kernel.state.facts, ())  # nothing mid-conversation
+        said_at = self.clock.now
         self.later(kernel)
-        thread, day = kernel.state.facts
-        self.assertEqual((thread["who"], thread["kind"], thread["text"]), ("owner", "thread", "Their sister visits on Friday."))
-        self.assertEqual(self.rows(kernel, "submitted")[0][1]["text"], "My sister visits on Friday.")
-        self.assertEqual(kernel.journal.line(thread["from"]), "My sister visits on Friday.")
-        self.assertEqual((day["kind"], day["text"]), ("day", "They talked about a family visit."))
-        self.assertEqual([source for source, _ in self.rows(kernel, "remember")], ["writer", "writer"])
+        kept, = kernel.state.facts
+        self.assertEqual((kept["who"], kept["kind"], kept["text"], kept["at"]), ("owner", "said", "My sister visits on Friday.", said_at))
+        self.assertEqual(kernel.journal.line(kept["from"]), "My sister visits on Friday.")
+        self.assertEqual([source for source, _ in self.rows(kernel, "remember")], ["kernel"])
         self.say(kernel, "Good morning.")
-        self.assertIn("Their sister visits on Friday.", self.asked[-1].system)
+        self.assertIn('\n- They said today: "My sister visits on Friday."', self.block())
+        self.assertEqual(len(self.asked), 2)  # a model call for each line answered, and none for memory
 
-    def test_the_writer_sees_only_lines_said_to_sage_by_the_owner_or_a_voice_it_could_not_place(self):
+    def test_a_question_an_order_a_greeting_and_a_remark_to_sage_tell_nothing(self):
+        self.assertEqual(self.kept("Do you like coffee?", "Good morning, Sage.", "Turn the music off.", "Thanks.", "Okay.",
+                                   "What's the weather like", "Can you remind me to call Ann?", "You're funny.", "Tell me a joke."), [])
+
+    def test_what_tells_something_is_kept_without_the_sentences_beside_it_that_do_not(self):
+        self.assertEqual(self.kept("Hey Sage, my name is Maya.", "I like oolong tea. What about you?", "Remember, I take my pills at nine.",
+                                   "When I was ten we moved to Porto.", "Milk, eggs, bread."),
+                         ["Hey Sage, my name is Maya.", "I like oolong tea.", "Remember, I take my pills at nine.",
+                          "When I was ten we moved to Porto.", "Milk, eggs, bread."])
+
+    def test_only_a_line_said_to_sage_clearly_and_by_no_guest_is_kept(self):
         kernel = self.kernel()
         self.say(kernel, "I work at the bakery on Mill Lane.")
         self.say(kernel, "My name is Lena, from the show.", addressed=False, speaker="unknown")  # the TV (s6)
         self.say(kernel, "I am Tomas, their neighbour.", speaker="guest")  # a guest (s7)
         self.say(kernel, "I keep the spare key under the", input={"medium": "speech", "confidence": 0.4})  # misheard (s8)
         self.say(kernel, "The cat is called Biscuit.", speaker="unknown")
-        self.assertIn("Tomas", json.dumps(self.asked[-1].context))  # a guest is in the conversation while it lasts
-        self.later(kernel)
-        shown = self.wrote[0].context[-1]["content"]
-        self.assertIn("I work at the bakery on Mill Lane.", shown)
-        self.assertIn("The cat is called Biscuit.", shown)
-        for never in ("Lena", "Tomas", "spare key"):
-            self.assertNotIn(never, shown)
-        self.assertIn("Reply 1.", shown)  # what Sage answered, for a promise; never a line to cite
-        self.say(kernel, "Hello again.")
-        self.assertNotIn("Tomas", json.dumps(self.asked[-1].messages()))  # and gone afterwards
-
-    def test_an_operation_that_cites_no_such_line_is_refused(self):
-        kernel = self.kernel()
-        self.say(kernel, "I am Tomas, their neighbour.", speaker="guest")
-        self.say(kernel, "I like oolong tea.")
-        guest = self.sequence(kernel, "I am Tomas, their neighbour.")
-
-        def writes(prompt):
-            mine = cited(prompt, "I like oolong tea.")
-            return {"operations": [{"op": "add", "kind": "person", "text": "Their neighbour is Tomas.", "from": guest},
-                                   {"op": "add", "kind": "person", "text": "Tomas is here.", "from": mine + 1000},
-                                   {"op": "add", "kind": "like", "text": "Likes oolong tea.", "from": mine},
-                                   {"op": "add", "kind": "like", "text": "No line at all."},
-                                   {"op": "add", "kind": "secret", "text": "A kind there is not.", "from": mine},
-                                   {"op": "drop", "id": 99, "from": mine}], "day": ""}
-        self.writes = writes
-        self.later(kernel)
-        self.assertEqual(self.texts(kernel), ["Likes oolong tea."])
-        (_, written), = self.rows(kernel, "written")
-        self.assertEqual(len(written["refused"]), 5)  # the sixth is over the five it may make
-        self.assertTrue(all(refusal["why"] for refusal in written["refused"]))
-
-    def test_at_most_five_operations_are_kept(self):
-        kernel = self.kernel()
-        self.say(kernel, "I like oolong tea.")
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like", "text": f"Likes tea number {n}.",
-                                                      "from": cited(prompt, "I like oolong tea.")} for n in range(8)], "day": ""}
-        self.later(kernel)
-        self.assertEqual(len(kernel.state.facts), policy.MAX_OPS)
-
-    def test_s10_a_correction_updates_the_record_and_a_line_can_drop_one(self):
-        kernel = self.kernel()
-        self.say(kernel, "My sister visits on Friday.")
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "thread", "text": "Their sister visits on Friday.",
-                                                      "from": cited(prompt, "My sister visits on Friday.")}], "day": ""}
-        self.later(kernel)
-        self.say(kernel, "It's Saturday, not Friday.")
-        self.writes = lambda prompt: {"operations": [{"op": "update", "id": 1, "text": "Their sister visits on Saturday.",
-                                                      "from": cited(prompt, "It's Saturday, not Friday.")}], "day": ""}
-        self.later(kernel)
-        self.assertEqual(self.texts(kernel), ["Their sister visits on Saturday."])
-        self.assertIn("[1] thread: Their sister visits on Friday.", self.wrote[1].context[-1]["content"])
-        self.say(kernel, "The visit is off.")
-        self.writes = lambda prompt: {"operations": [{"op": "drop", "id": 1, "from": cited(prompt, "The visit is off.")}], "day": ""}
-        self.later(kernel)
-        self.assertEqual(kernel.state.facts, ())
-        self.assertEqual(self.rows(kernel, "forget")[0][0], "writer")
-
-    def test_a_voice_it_could_not_place_is_remembered_as_unknown_and_never_changes_what_the_owner_said(self):
-        kernel = self.kernel()
-        self.say(kernel, "My name is Wren.")
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person", "text": "Their name is Wren.",
-                                                      "from": cited(prompt, "My name is Wren.")}], "day": ""}
-        self.later(kernel)
-
-        def writes(prompt):
-            line = cited(prompt, "My name is Ada, actually.")
-            return {"operations": [{"op": "update", "id": 1, "text": "Their name is Ada.", "from": line},
-                                   {"op": "add", "kind": "person", "text": "Someone here is called Ada.", "from": line}],
-                    "day": ""}
-        self.writes = writes
-        self.say(kernel, "My name is Ada, actually.", speaker="unknown")  # no voiceprint enrolled: nobody is the owner
         self.later(kernel)
         self.assertEqual([(r["who"], r["text"]) for r in kernel.state.facts],
-                         [("owner", "Their name is Wren."), ("unknown", "Someone here is called Ada.")])
-        system = policy.compile_prompt(policy.focus(kernel.state, "reachy"), "reachy", BODY).system
-        self.assertLess(system.index("Their name is Wren."), system.index(policy.UNPLACED))
-        self.assertLess(system.index(policy.UNPLACED), system.index("Someone here is called Ada."))
-        self.assertIn("never greet", policy.UNPLACED)
+                         [("owner", "I work at the bakery on Mill Lane."), ("unknown", "The cat is called Biscuit.")])
+        self.say(kernel, "Hello again.")
+        self.assertNotIn("Tomas", self.told())  # a guest lasts one conversation
 
-    def test_the_writer_s_prompt_stays_small_however_much_is_remembered_or_said(self):
-        facts = tuple(record(n, f"Keeps bees in hive number {n} " + "by the old wall " * 5, kind="like") for n in range(1, 150))
-        facts += (record(150, "Their tomatoes won a prize."),)
-        lines = [(n, "owner", "How are my tomatoes doing? " * 40, "They look well. " * 40) for n in range(300, 340)]
-        asked = policy.writer_prompt(facts, lines).context[-1]["content"]
-        self.assertLess(len(policy.WRITER["writer"]) + len(asked), 16_000)  # under the model's 5,120 tokens
-        self.assertIn("[150] person: Their tomatoes won a prize.", asked)  # the record the lines are about
-        self.assertLessEqual(asked.count("Keeps bees"), policy.WRITER_KNOWN)
+    def test_the_same_line_is_kept_once_at_its_newest_time_and_a_voice_it_could_not_place_changes_no_line_of_the_owner_s(self):
+        kernel = self.kernel()
+        for speaker, kept in (("owner", ("owner", 1000.0)), ("unknown", ("owner", 1000.0)), ("owner", ("owner", 1000.0 + 2 * 301))):
+            self.say(kernel, "My name is Wren.", speaker=speaker)
+            self.later(kernel)
+            self.assertEqual([(r["id"], r["who"], r["at"]) for r in kernel.state.facts], [(1, *kept)])
 
-    def test_a_conversation_with_no_line_for_the_writer_asks_no_model_and_is_not_read_again(self):
+    def test_a_conversation_with_nothing_to_keep_is_read_once(self):
         kernel = self.kernel()
         self.say(kernel, "I am Tomas, their neighbour.", speaker="guest")
         self.later(kernel)
-        self.assertEqual((self.wrote, kernel.state.due), ([], 0))
+        self.assertEqual((kernel.state.facts, kernel.state.due), ((), 0))
         self.assertGreater(kernel.state.cursor, 0)
+        self.assertEqual(len(self.rows(kernel, "written")), 1)
 
-    def test_s14_a_turn_that_arrives_while_the_writer_runs_is_answered_and_the_writer_runs_again_later(self):
+    def test_a_line_said_after_the_quiet_is_answered_with_what_was_said_before_it_even_if_no_tick_ran(self):
         kernel = self.kernel()
-        entered, release, dropped, hung = threading.Event(), threading.Event(), [], []
-
-        def slow(prompt, heard):
-            self.wrote.append(prompt)
-            entered.set()
-            release.wait(5)
-            try:
-                heard("{")  # its next piece, after a turn arrived: the call ends here
-            except Abandoned:
-                dropped.append(True)
-                raise
-            return json.dumps({"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.",
-                                               "from": cited(prompt, "I like oolong tea.")}], "day": ""})
-        slow.hang_up = lambda: hung.append(True)  # a real provider closes its socket here (WriterProvider)
-        kernel.write = slow
-        self.say(kernel, "I like oolong tea.")
+        self.say(kernel, "My sister visits on Friday.")
         self.clock.now += policy.SESSION_IDLE_S + 1
-        kernel.tick()
-        self.assertTrue(entered.wait(5))
-        began = time.monotonic()
-        self.assertEqual(self.say(kernel, "Are you there?"), "Reply 2.")
-        self.assertLess(time.monotonic() - began, 2)  # never behind the writer
-        self.assertEqual(hung, [True])  # hung up the moment the line arrived
-        release.set()
-        self.assertTrue(until(lambda: not kernel.writing))
-        self.assertEqual((dropped, kernel.state.facts), ([True], ()))
-        release.clear()
-        entered.clear()
-        self.clock.now += policy.SESSION_IDLE_S + 1
-        kernel.tick()
-        self.assertTrue(entered.wait(5))
-        release.set()  # nobody speaks this time
-        self.assertTrue(until(lambda: self.texts(kernel) == ["Likes oolong tea."]))
+        self.say(kernel, "Hello again.")
+        self.assertIn("My sister visits on Friday.", self.block())
 
-    def test_a_writer_that_fails_is_asked_again_later_and_one_that_answers_nonsense_is_not(self):
+    def test_past_the_most_it_holds_the_oldest_line_goes_and_the_name_and_notes_stay(self):
+        facts = (record(1, "Likes oolong tea."), quoted(2, "My name is Wren.", name="Wren"),
+                 *(quoted(n, f"I have bees in hive {n}.", at=float(n)) for n in range(3, policy.MAX_RECORDS + 1)))
+        state, rows = policy.written(Companion(facts=facts, due=1), 9, [(5, "owner", "I moved to Porto.", "", 5000.0)])
+        self.assertEqual(len(state.facts), policy.MAX_RECORDS)
+        self.assertEqual([r["id"] for r in state.facts[:3]], [1, 2, 4])
+        self.assertEqual([row.body for row in rows if row.kind == "forget"], [{"id": 3, "why": "full"}])
+
+    def test_every_memory_the_benchmark_asks_for_is_kept_and_reaches_the_prompt_or_the_kernel_s_answer(self):
+        """evals/memory_bench.json without a model: what is left to the model is to read it."""
+        from evals import memory_bench as bench
+        for case in bench.FIXTURE["cases"] + bench.INVENTED["cases"]:
+            kernel, start = self.kernel(tz=UTC), None
+            for kind, step, at in ((kind, step, session["at"]) for session in case["sessions"]
+                                   for kind, step in bench.scripted({"sessions": [session]})):
+                moment = datetime.fromisoformat(at).replace(tzinfo=UTC).timestamp()
+                if moment > self.clock.now:
+                    self.clock.now = moment
+                    kernel.tick()
+                self.clock.now += 6
+                if kind == "probe" and start is None:
+                    start = self.texts(kernel)
+                marks = bench.marks(step)
+                said = self.say(kernel, bench.text(step), speaker=marks["Sage-Speaker"], addressed=marks["Sage-Addressed"] == "1",
+                                input={**SURE, **({"confidence": step["confidence"]} if "confidence" in step else {})})
+                if kind == "probe":
+                    reached = self.told() + said
+                    with self.subTest(case=case["name"], asked=step["text"]):
+                        groups = case.get("keep", ())
+                        self.assertTrue(any(all(bench.has(reached, [word]) for word in group) for group in groups) or not groups)
+                        if case["ability"] not in ("single_session", "abstention") and "same sitting" not in case["name"]:
+                            for group in groups:
+                                self.assertTrue(any(all(bench.has(text, [word]) for word in group) for text in start))
+            self.clock.now = 1000.0
+            (self.dir / "kernel.sqlite3").unlink()
+
+
+class MemoryOff(Home):
+    """Someone who turned memory off is not remembered, then or later."""
+
+    def test_nothing_is_kept_and_nothing_from_that_time_is_picked_up_when_it_is_on_again(self):
+        kernel = self.kernel(remembers=False)
+        self.say(kernel, "My sister visits on Friday.")
+        self.later(kernel)
+        self.assertEqual(len(self.rows(kernel, "session")), 1)  # a conversation still ends
+        self.say(kernel, "I keep bees.")  # and this one is open when memory comes back
+        self.assertEqual((kernel.state.facts, self.rows(kernel, "remember"), kernel.state.due), ((), [], 0))
+        kernel = self.kernel()
+        self.later(kernel)
+        self.assertEqual(kernel.state.facts, ())
+        self.say(kernel, "I like oolong tea.")
+        self.later(kernel)
+        self.assertEqual(self.texts(kernel), ["I like oolong tea."])
+
+    def test_a_conversation_not_yet_read_when_it_is_turned_off_is_never_read_and_what_was_kept_stays(self):
         kernel = self.kernel()
         self.say(kernel, "I like oolong tea.")
-
-        def down(prompt):
-            raise OSError("the model server is down")
-        self.writes = down
         self.later(kernel)
-        self.assertEqual((len(self.wrote), kernel.state.due), (1, 1))
-        self.later(kernel, 1)
-        self.assertEqual(len(self.wrote), 1)  # not every tick
-        self.writes = lambda prompt: "not what was asked for"
-        self.later(kernel, 120)
-        self.assertEqual((len(self.wrote), kernel.state.due, kernel.state.facts), (2, 0, ()))
-        self.later(kernel, 120)
-        self.assertEqual(len(self.wrote), 2)
+        self.say(kernel, "I keep bees.")
+        for on in (False, True):
+            kernel = self.kernel(remembers=on)
+            self.later(kernel)
+            self.assertEqual(self.texts(kernel), ["I like oolong tea."])
 
-    def test_a_writer_that_keeps_failing_is_asked_less_and_less_often_and_never_drops_the_conversation(self):
+    def test_a_kernel_from_before_that_left_conversations_unread_owes_none_of_them(self):
         kernel = self.kernel()
-        self.say(kernel, "I like oolong tea.")
-
-        def down(prompt):
-            raise OSError("the stream ended before the answer did")
-        self.writes = down
+        self.say(kernel, "I keep bees.")
+        with kernel.lock:
+            kernel._commit(*policy._close(kernel.state, "idle"))
+        self.assertEqual(kernel.state.due, 1)  # SAGE_WRITER_MODEL=off ended conversations and only counted them
+        self.kernel(remembers=False)
+        kernel = self.kernel()
         self.later(kernel)
+        self.assertEqual((kernel.state.due, kernel.state.facts), (0, ()))
+
+    def test_either_setting_turns_it_off_and_a_word_it_does_not_know_does_too(self):
+        for env, on in (({}, True), ({"SAGE_MEMORY": ""}, True), ({"SAGE_MEMORY": "on"}, True), ({"SAGE_MEMORY": "off"}, False),
+                        ({"SAGE_MEMORY": " OFF "}, False), ({"SAGE_MEMORY": "0"}, False), ({"SAGE_WRITER_MODEL": "off"}, False),
+                        ({"SAGE_WRITER_MODEL": "Off"}, False), ({"SAGE_MEMORY": "on", "SAGE_WRITER_MODEL": "off"}, False),
+                        ({"SAGE_WRITER_MODEL": "another-model"}, True)):
+            self.assertEqual(remembers(env), on, env)
+
+
+class ManyWeeks(unittest.TestCase):
+    def test_after_a_thousand_lines_over_months_the_one_asked_for_is_found_and_its_correction_is_read_first(self):
+        day, places = 86400.0, ("the bakery", "the harbour", "the old mill", "the library", "the market")
+        facts = [quoted(n, f"I walked past {places[n % 5]} number {n} and it was quiet.", at=n * day / 10) for n in range(1, 1200)]
+        for at, text in ((40, "My brother Anselm lives in Tromso."), (41, "I take my coffee with two sugars."), (90, "I'm allergic to walnuts."),
+                         (100, "I've stopped that, I take my coffee with oat milk now."), (110, "My brother moved, he lives in Bergen now.")):
+            facts.append(quoted(len(facts) + 1, text, at=at * day + 1))
+        for line, first, then in (("Where does my brother live?", "Bergen", "Tromso"), ("How do I take my coffee?", "oat milk", "two sugars"),
+                                  ("What am I allergic to?", "walnuts", "")):
+            state = policy.submit(Companion(facts=tuple(facts)), "reachy", "r1", line, {}, False)[0]
+            began = time.monotonic()
+            rode = policy._recalled(state, datetime.fromtimestamp(130 * day, UTC))
+            self.assertLess(time.monotonic() - began, 1, line)
+            self.assertIn(first, rode)
+            self.assertLess(rode.index(first), rode.index(then) if then else len(rode))
+
+
+class TheNextMorning(Home):
+    """The use it is for (2026-12-20): at night someone tells the Mac what they have to buy, a list in two breaths, and
+    tomorrow's plan. In the morning Sage, in any of its bodies, has all of it, and knows which day it is."""
+    NIGHT = datetime(2027, 3, 8, 21, 30, tzinfo=UTC).timestamp()  # a Monday
+    LIST = ("red lentils", "carrots", "celery", "leeks", "garlic", "cumin", "tomatoes", "lemons")
+    SAID = ("I have to buy groceries tonight or in the morning.", "For the lentil soup I need red lentils, carrots, celery, leeks,",
+            "garlic, cumin, a tin of tomatoes, and lemons.", "And I'm meeting my friends for climbing tomorrow.")
+
+    def night(self, *extra):
+        self.clock.now = self.NIGHT
+        kernel = self.kernel(tz=UTC)
+        for line in (*self.SAID, *extra):
+            self.clock.now += 8
+            self.say(kernel, line, on="mac")
+        return kernel
+
+    def test_a_good_morning_from_another_body_has_all_of_last_night_with_when(self):
+        kernel = self.night()
+        self.later(kernel, 10 * 3600)
+        self.say(kernel, "Good morning.")
+        block = self.block()
+        self.assertIn("\n- They said last night: ", block)
+        for line in self.SAID:
+            self.assertIn(f'"{line}"', block)
+        self.assertLessEqual(len(policy.MEMORY + block), policy.RECALL_CHARS + len(policy.NO_NAME) + 1)
+        with kernel.lock:
+            greeting = policy.start_proactive(kernel.state, "reachy", "k1", "greet")[0]
+        today = datetime.fromtimestamp(self.clock.now, UTC)
+        self.assertIn(self.SAID[3], policy.compile_prompt(greeting, "reachy", BODY, today).system)  # and on coming into view
+
+    def test_a_greeting_that_starts_as_the_conversation_closes_knows_it_and_loses_none_of_it(self):
+        kernel = self.night()
+        self.clock.now += 10 * 3600
+        kernel.greet_for = "reachy"
+        kernel.tick()
+        self.assertTrue(until(lambda: len(self.asked) > len(self.SAID)))
+        self.assertIn(self.SAID[3], self.block())
+        self.assertEqual(self.texts(kernel), list(self.SAID))
+
+    def test_asked_for_the_list_every_thing_on_it_is_there_however_much_else_was_said(self):
+        small = [f"The kettle was slow again today, for the {n}th time this week." for n in range(4, 14)]
+        for extra in ((), small):
+            (self.dir / "kernel.sqlite3").unlink(missing_ok=True)
+            kernel = self.night(*extra)
+            self.later(kernel, 10 * 3600)
+            for question in ("What do I need to buy?", "What was on my list?"):
+                self.say(kernel, question)
+                told = self.told()
+                for thing in self.LIST:
+                    self.assertIn(thing, told, question)
+
+    def test_a_list_in_two_breaths_is_shown_in_the_order_said(self):
+        kernel = self.night()
+        for hours, question in ((10, "What do I need to buy?"), (7 * 24, "What was on my shopping list?")):
+            self.later(kernel, hours * 3600)
+            self.say(kernel, question)
+            shown = self.block() if hours == 10 else self.told()
+            places = [shown.index(thing) for thing in self.LIST[:6]]
+            self.assertEqual(places, sorted(places), shown)
+
+    def test_a_correction_said_at_once_is_still_shown_before_what_it_corrects(self):
+        facts = (quoted(1, "My dentist is on Friday.", at=self.NIGHT), quoted(2, "No, Saturday.", at=self.NIGHT + 5),
+                 quoted(3, "I need onions,", at=self.NIGHT + 600), quoted(4, "My sister called.", at=self.NIGHT + 900))
+        shown = policy.recall(facts, datetime.fromtimestamp(self.NIGHT + 36000, UTC))
+        self.assertLess(shown.index("Saturday"), shown.index("Friday"))
+        self.assertLess(shown.index("sister"), shown.index("onions"))  # a comma, but minutes apart: two things said
+
+    def test_a_list_in_one_long_breath_is_cut_where_it_only_stands_by_and_whole_where_it_is_asked_for(self):
+        long = "For the lentil soup I need " + ", ".join(f"{thing} from the market" for thing in self.LIST) + "."
+        self.assertGreater(len(long), policy.MAX_FACT)
+        facts = (quoted(1, long, at=self.NIGHT), *(quoted(n, f"The kettle was slow again today, for the {n}th time this week.",
+                                                          at=self.NIGHT + n) for n in range(2, 7)))
+        today = datetime.fromtimestamp(self.NIGHT + 36000, UTC)
+        state = policy.submit(Companion(facts=facts), "reachy", "r1", "What do I need to buy?", {}, False)[0]
+        prompt = policy.compile_prompt(state, "reachy", BODY, today)
+        self.assertNotIn("lemons", prompt.system)
+        self.assertIn(f'"{long}"', prompt.context[-1]["content"])
+        self.assertLessEqual(len(policy._recalled(state, today)), policy.RECALL_CHARS + 2)
+
+    def test_tomorrow_said_last_night_is_told_as_today(self):
+        kernel = self.night()
+        self.later(kernel, 10 * 3600)
+        self.say(kernel, "What am I doing today?")
+        self.assertIn('They said last night: "And I\'m meeting my friends for climbing tomorrow." (that "tomorrow" means today)', self.told())
+        self.later(kernel, 86400)
+        self.say(kernel, "What was I doing with my friends?")
+        self.assertIn('(that "tomorrow" means yesterday)', self.told())
+
+    def test_a_week_later_nothing_of_it_is_offered_and_all_of_it_is_there_for_the_asking(self):
+        kernel = self.night()
+        self.later(kernel, 7 * 86400 + 10 * 3600)
+        for line in ("Good morning.", "Good morning, Sage, how are you?"):
+            self.say(kernel, line)
+            for word in ("groceries", "lentil", "lemons", "climbing"):
+                self.assertNotIn(word, self.told())
+        self.assertEqual(self.texts(kernel), list(self.SAID))
+        self.say(kernel, "What was on my shopping list?")
+        for thing in self.LIST:
+            self.assertIn(thing, self.asked[-1].context[-1]["content"])
+        self.say(kernel, "Where did I go climbing?")
+        self.assertIn(self.SAID[3], self.asked[-1].context[-1]["content"])
+
+    def test_a_correction_is_read_before_what_it_corrects_and_comes_with_it_later_on(self):
+        self.clock.now = self.NIGHT
+        kernel = self.kernel(tz=UTC)
+        for line in ("My sister visits on Friday.", "No, it's Saturday, not Friday.", "The kettle is slow."):
+            self.clock.now += 8
+            self.say(kernel, line)
+        self.later(kernel)
+        self.say(kernel, "Hello again.")
+        self.assertLess(self.block().index("it's Saturday"), self.block().index("visits on Friday"))
+        self.later(kernel, 8 * 86400)
+        self.say(kernel, "Which day was my sister here?")
+        line = self.asked[-1].context[-1]["content"]
+        self.assertLess(line.index("it's Saturday"), line.index("visits on Friday"))
+
+
+class WhatStaysTrue(unittest.TestCase):
+    """2026-12-21, on 0.5.0: "She's vegetarian" was four days old and in no prompt when dinner was asked about, and a time
+    that had changed came back beside the question without its change. Both were kept; neither was shown right."""
+    DAY, NOON = 86400.0, datetime(2027, 3, 12, 12, 0, tzinfo=UTC)
+
+    def facts(self, *told):
+        return tuple(quoted(n, text, at=self.NOON.timestamp() - days * self.DAY + n) for n, (days, text) in enumerate(told, 1))
+
+    def line(self, facts, asked):
+        state = policy.submit(Companion(facts=facts), "reachy", "r1", asked, {}, False)[0]
+        return policy.compile_prompt(state, "reachy", BODY, self.NOON).context[-1]["content"]
+
+    def test_an_old_line_that_stays_true_is_in_the_block_when_there_is_room(self):
+        for text in ("She's vegetarian, by the way.", "My son is allergic to cats.", "I can't stand coriander.", "Dad lives in Leeds.",
+                     "I work at the harbour.", "My neighbour hates loud music.", "I never drink coffee after lunch.", "Our dog is afraid of thunder."):
+            block = policy.recall(self.facts((9, text), (1, "I watched the rain.")), self.NOON)
+            self.assertIn(f'"{text}"', block)
+            self.assertLess(block.index("rain"), block.index(text))  # what was said lately is read first
+
+    def test_an_old_plan_or_how_a_day_went_is_still_not_offered(self):
+        for text in ("I have to buy groceries tonight.", "I love that we are going to the lake on Friday.", "Garlic, cumin, and lemons.",
+                     "It was a long day at work and I'm tired.", "The kettle is slow today.", "I'm meeting my friends for climbing tomorrow."):
+            self.assertNotIn(text, policy.recall(self.facts((4, text), (1, "I watched the rain.")), self.NOON))
+
+    def test_what_stays_true_never_takes_the_room_of_what_was_said_lately(self):
+        lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]
+        old = (30, "I like oolong tea.")
+        self.assertEqual(policy.recall(self.facts(*lately), self.NOON), policy.recall(self.facts(old, *lately), self.NOON).replace(
+            '\n- They said 4 weeks ago: "I like oolong tea."', ""))
+        self.assertLessEqual(len(policy.recall(self.facts(old, *lately), self.NOON)), policy.RECALL_CHARS)
+
+    def test_food_asks_for_what_someone_does_not_eat_however_much_else_is_kept(self):
+        lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]
+        for text in ("My aunt is vegan.", "Our guest is allergic to walnuts.", "He's vegetarian."):
+            facts = self.facts((20, text), *lately)
+            self.assertNotIn(text, policy.recall(facts, self.NOON))
+            for asked in ("Shall I cook a lamb stew?", "What could we have for dinner?", "Is fish a good idea?"):
+                self.assertIn(text, self.line(facts, asked))
+            self.assertNotIn(text, self.line(facts, "Is the shelf straight?"))
+
+    def test_an_old_line_comes_with_the_newer_one_that_changes_it_even_when_the_block_has_that_too(self):
+        for old, new, asked in (
+                ("The plumber comes on Friday at ten.", "The plumber moved it, he comes at four now, not ten.", "When does the plumber come?"),
+                ("My train leaves from platform two.", "They changed my train, it leaves from platform nine.", "Which platform is my train?"),
+                ("Our choir sings in the old church.", "The choir sings in the school hall instead.", "Where does the choir sing?")):
+            facts = self.facts((4, old), (2, new), (1, "I watched the rain."))
+            self.assertIn(new, policy.recall(facts, self.NOON))
+            line = self.line(facts, asked)
+            self.assertIn(old, line)
+            self.assertLess(line.index(policy.RECALLED), line.index(new))
+            self.assertLess(line.index(new), line.index(old))
+        self.assertIn("newest first", policy.RECALLED)
+
+    def test_an_old_line_that_a_later_one_may_have_changed_is_not_offered_alone(self):
+        for old, new in (("My brother lives in Tromso.", "My brother moved to Bergen."), ("I love running.", "I gave up running, my knee is bad."),
+                         ("Dad works at the bakery.", "The bakery let dad go.")):
+            facts = self.facts((40, old), (20, new), (1, "I watched the rain."))
+            self.assertNotIn(old, policy.recall(facts, self.NOON))
+            line = self.line(facts, f"Remember this? {old}")
+            self.assertLess(line.rindex(new), line.rindex(f'"{old}"'))  # asked for, both, the later first
+
+    def test_the_change_never_takes_the_place_of_another_line_that_still_holds(self):
+        """The newest line like it is one the block has; the other order would then be in no prompt."""
+        for old, still, new, asked in (
+                ("The vet wants the cat to have one tablet a day.", "The vet also said the cat stays indoors until spring.",
+                 "The vet called, the cat gets three tablets a day now.", "My cousin wants a pet for the weekend, so I'll lend them mine."),
+                ("The dentist wants me to rinse twice a day.", "The dentist also said no toffee until the crown is in.",
+                 "I saw the dentist again, and she's raised my rinses to four times a day.",
+                 "My cousin wants to share a bag of toffees this weekend, so I'll say yes."),
+                ("The coach wants me to stretch twice a day.", "The coach also said no swimming until the plaster is off.",
+                 "I saw the coach again, and she's raised my stretches to four times a day.",
+                 "My cousin wants a partner for a boat race this weekend, so I'll say yes.")):
+            facts = self.facts((4, old), (3, still), (2, new), (1, "I watched the rain."))
+            line = self.line(facts, asked)
+            self.assertIn(old, line)
+            for text in (new, still):
+                self.assertIn(text, line)
+            self.assertLess(line.index(new), line.index(old))
+
+    def test_an_old_line_whose_newer_one_does_not_fit_stays_away(self):
+        long = "The plumber moved it, he comes at four now, " + "and he will bring the long ladder and the other bag " * 12 + "too."
+        line = self.line(self.facts((4, "The plumber comes on Friday at ten."), (3, long)), "When does the plumber come?")
+        if "at ten" in line:
+            self.assertIn("at four", line)
+        self.assertLessEqual(len(line), policy.RECALL_CHARS + 400)
+
+    def test_an_old_line_that_nothing_changed_rides_alone(self):
+        line = self.line(self.facts((4, "The plumber comes on Friday at ten."), (1, "I watched the rain.")), "When does the plumber come?")
+        self.assertIn("at ten", line)
+        self.assertNotIn("rain", line)
+
+
+class WhoSheIs(unittest.TestCase):
+    """2026-12-21: "My sister Lena ..." then "She quit coffee, it makes her ill." was kept as "She ...", and coffee beans for
+    Lena did not meet it. The line stays word for word; the block says who "she" is, when the person's own lines tell."""
+
+    def block(self, *said):
+        lines = [(n, "owner", text, "", 1000.0 + n) for n, text in enumerate(said, 1)]
+        state, _ = policy.written(Companion(due=1), len(said), lines)
+        return state, policy.recall(state.facts)
+
+    def test_a_pronoun_is_shown_with_the_one_person_the_lines_before_named(self):
+        for said, line, name in (
+                (("My sister Lena started a new job.",), "She quit coffee, it makes her ill.", "she\" means Lena"),
+                (("My nephew Otto just turned seven.",), "He is terrified of dogs.", "he\" means Otto"),
+                (("My niece Mila is staying with us.",), "I promised to babysit her on Friday evening.", "her\" means Mila"),
+                (("I had lunch with Sam today.", "The soup was cold."), "They never eat meat.", "they\" means Sam")):
+            state, block = self.block(*said, line)
+            self.assertIn(line, [r["text"] for r in state.facts])  # word for word
+            self.assertIn(f'"{line}" (that "{name})', block)
+
+    def test_no_name_is_shown_when_the_lines_do_not_tell_one_person(self):
+        for said, line in (
+                (("My sister Lena and my friend Maya came over.",), "She quit coffee."),  # two who fit
+                (("My sister Lena called.", "My mom is sick."), "She quit coffee."),
+                (("My sister started a new job.",), "She quit coffee."),  # no name
+                (("My brother Tom started a new job.",), "She quit coffee."),  # he, not she
+                (("My name is Maya.",), "She quit coffee."),  # their own name
+                (("I flew to Paris last week.",), "She loved the food."),  # a place
+                (("I do my shopping on Thursdays.",), "They open at nine."),  # a day
+                (("My sister Lena started a new job.",), "I quit coffee."),
+                (("My sister Lena started a new job.",), "We quit coffee."),
+                (("My sister Lena started a new job.",), "You were right about coffee."),
+                (("My sister Lena bought a kettle.",), "It makes too much noise."),
+                (("My sister Lena started a new job.",), "My mom says she works too hard."),  # the line names its own
+                (("My sister Lena started a new job.",), "She told him to stop."),  # two kinds
+                ((), "She quit coffee.")):
+            with self.subTest(line=line, said=said):
+                self.assertNotIn("means", self.block(*said, line)[1])
+
+    def test_an_owner_s_edit_drops_the_name(self):
+        state, _ = self.block("My sister Lena started a new job.", "She quit coffee.")
+        id = next(r["id"] for r in state.facts if r["text"] == "She quit coffee.")
+        state, _ = policy.amend(state, "edit", 2000.0, id, "She quit tea.")
+        self.assertNotIn("means", policy.recall(state.facts))
+
+
+class TheirName(Home):
+    def asked_for(self, kernel, line="Do you know my name?", **marks):
+        before = len(self.asked)
+        said = self.say(kernel, line, **marks)
+        self.assertEqual(len(self.asked), before, line)  # the kernel's own answer: never the model's guess
+        return said
+
+    def test_asked_for_a_name_it_was_not_told_it_says_so_and_asks(self):
+        kernel = self.kernel()
+        for line in ("Hey Sage, do you know my name?", "What's my name?", "What is my name?", "Who am I?", "What am I called?",
+                     "Do you remember what I'm called?", "Tell me my name.", "Sage, what's my name again?"):
+            self.assertIn(self.asked_for(kernel, line), ("I don't know your name yet. What should I call you?", "What should I call you?"))
+        self.assertEqual(self.say(kernel, "Maya."), "Reply 1.")
+        self.assertEqual(self.asked_for(kernel), "Your name is Maya.")  # in the same conversation
+        self.later(kernel)
+        self.say(kernel, "Hello again.")
+        self.assertEqual(self.asked_for(kernel), "Your name is Maya.")  # and in the next
+
+    def test_the_name_is_first_in_the_prompt_and_without_one_the_prompt_says_never_to_guess(self):
+        kernel = self.kernel()
+        self.say(kernel, "Hello Sage.")
+        self.assertIn(policy.NO_NAME, self.block())
+        self.say(kernel, "My name is Maya.")
+        for n in range(10):
+            self.clock.now += 5
+            self.say(kernel, f"I had a long day at bakery number {n} on the far side of the town.")
+        self.assertNotIn(policy.NO_NAME, self.block())
+        self.later(kernel)
+        self.say(kernel, "Hello again.")
+        self.assertTrue(self.block().startswith("\n- Their name is Maya."), self.block())
+
+    def test_a_name_is_read_where_it_is_told_and_nowhere_else(self):
+        for line, name in (("Hi Sage, my name is Maya.", "Maya"), ("my name is maya", "Maya"), ("Call me Abhay.", "Abhay"),
+                           ("I'm called Rafael.", "Rafael"), ("My name is Ana Maria Lopez and I paint.", "Ana Maria Lopez"),
+                           ("Hi, I'm Maya.", "Maya"), ("Hi, I'm tired.", ""), ("I'm tired.", ""), ("I'm Maya.", ""), ("Call me later.", ""),
+                           ("My name is not important.", ""), ("My sister's name is Odile.", ""), ("Don't call me Sam.", ""),
+                           ("The cat's name is Biscuit.", "")):
+            self.assertEqual(policy._told_name(line, known=False), name, line)
+        self.assertEqual(policy._told_name("Hi, I'm French."), "")  # once a name is known, only a plain telling changes it
+
+    def test_a_corrected_name_wins_also_of_one_half_heard(self):
+        for first in ({"text": "My name is Soren.", "input": SURE}, {"text": "my name is uh soren", "input": {**SURE, "confidence": 0.6}}):
+            (self.dir / "kernel.sqlite3").unlink(missing_ok=True)
+            kernel = self.kernel()
+            self.say(kernel, **first)
+            self.say(kernel, "No, it is Sorrel.")
+            self.assertEqual(self.asked_for(kernel), "Your name is Sorrel.")
+            self.later(kernel)
+            self.assertEqual(self.asked_for(kernel), "Your name is Sorrel.")
+
+    def test_a_name_told_in_a_turn_sage_had_no_words_for_is_still_known(self):
+        state = policy.submit(Companion(), "reachy", "r1", "My name is Maya.", {}, False, addressed=True, speaker="owner")[0]
+        state = policy.report_turn(state, "reachy", "r1", None, "interrupted", "", None, {})[0]
+        self.assertEqual(policy._name_of(state, "owner"), "Maya")
+
+    def test_a_guest_is_told_only_the_name_they_gave_and_the_owner_never_one_a_strange_voice_gave(self):
+        kernel = self.kernel()
+        self.say(kernel, "My name is Ada.", speaker="unknown")
+        self.later(kernel)
+        self.assertIn("don't know your name", self.asked_for(kernel, speaker="owner"))
+        self.assertEqual(self.asked_for(kernel, speaker="unknown"), "Your name is Ada.")  # no voiceprint: nobody is placed
+        self.say(kernel, "My name is Wren.")
+        self.assertEqual(self.asked_for(kernel, speaker="guest"), policy._LINES["remembers_guest"])
+        self.say(kernel, "My name is Tomas.", speaker="guest")
+        self.assertEqual(self.asked_for(kernel, speaker="guest"), "Your name is Tomas.")
+        self.assertEqual(self.asked_for(kernel), "Your name is Wren.")
+
+    def test_what_they_like_is_never_made_up(self):
+        """0.5.0, told only a name, answered "You love sunny mornings and good coffee", 8 of 8 times (2026-12-21)."""
+        none, ask = policy._LINES.get("likes_none"), "What do I like?"
+        for line in (ask, "Hey Sage, what do I like?", "So what do I enjoy?", "What do I love most?", "Do you know what I like?",
+                     "What kind of things do I like?", "What do I like to do?", "What do I hate?"):
+            with self.subTest(line=line):
+                (self.dir / "kernel.sqlite3").unlink(missing_ok=True)
+                kernel = self.kernel()
+                self.say(kernel, "My name is Ines.")
+                self.later(kernel)
+                self.assertEqual(self.asked_for(kernel, line), none)
+        self.say(kernel, "I really love plums.")
+        before = len(self.asked)
+        self.say(kernel, ask)
+        self.assertEqual(len(self.asked), before + 1)  # said just now: the model has it in the conversation
+        self.later(kernel)
+        self.say(kernel, "The kettle boiled over.")
+        self.later(kernel)
+        self.assertEqual(self.asked_for(kernel, ask), 'You said: "I really love plums."')
+        self.assertEqual(self.asked_for(kernel, ask, speaker="guest"), policy._LINES["remembers_guest"])
+        for line in ("What do I like about plums?", "What would I like for dinner?", "What do I do now?", "What do you like?"):
+            with self.subTest(line=line):
+                before = len(self.asked)
+                self.say(kernel, line)
+                self.assertEqual(len(self.asked), before + 1)  # the model's to answer
+
+    def test_a_name_however_it_was_told_never_leaves_in_a_web_search(self):
+        """By bare answer or correction the line alone does not say it is a name; nor is it a record before the
+        conversation is over."""
+        for told in (("Do you know my name?", "Maya."), ("Do you know my name?", "maya"), ("My name is Soren.", "No, it is maya."),
+                     ("My name is Soren.", "No, it is Maya."), ("My name is Maya.",), ("my name is maya",), ("Hello Sage.", "I'm Maya."),
+                     ("Do you know my name?", "maya lindqvist")):
+            for closed in (False, True):
+                with self.subTest(told=told, closed=closed):
+                    (self.dir / "kernel.sqlite3").unlink(missing_ok=True)
+                    asked = []
+                    kernel = self.kernel(search=lambda query, asked=asked: asked.append(query.lower()) or [])
+                    for line in told:
+                        self.say(kernel, line)
+                    if closed:
+                        self.later(kernel)
+                    self.say(kernel, "Who is Maya?")
+                    self.say(kernel, "What's the weather for maya's run in Oslo today?")
+                    self.say(kernel, "What's the weather for Lindqvist in Oslo today?")
+                    self.assertFalse([query for query in asked if "maya" in query], asked)
+                    self.assertTrue(any("oslo" in query for query in asked))
+                    if told[-1] == "maya lindqvist":
+                        self.assertFalse([query for query in asked if "lindqvist" in query], asked)
+
+    def test_a_name_stays_home_however_long_ago_however_often_and_in_the_very_line_searched(self):
+        cases = (("Do you know my name?", "Maya.", *(f"The kettle boiled {n} times today." for n in range(12))),  # long out of the window
+                 ("Do you know my name?", "maya", "LATER", "maya"),  # said again, with nothing before it
+                 ("My name is Maya, can you hear me?", "LATER"),  # a question: no line is kept
+                 ())
+        for told in cases:
+            with self.subTest(told=told):
+                (self.dir / "kernel.sqlite3").unlink(missing_ok=True)
+                asked = []
+                kernel = self.kernel(search=lambda query, asked=asked: asked.append(query.lower()) or [])
+                for line in told:
+                    self.later(kernel) if line == "LATER" else self.say(kernel, line)
+                self.later(kernel)
+                kernel = self.kernel(search=lambda query, asked=asked: asked.append(query.lower()) or [])  # and a restart
+                self.say(kernel, "I'm called Maya, who won the match today?" if not told else "Who is Maya?")
+                self.say(kernel, "What's the weather for maya's run in Oslo today?")
+                self.assertFalse([query for query in asked if "maya" in query], asked)
+                self.assertTrue(any("oslo" in query for query in asked))
+
+    def test_with_memory_off_a_name_stays_home_only_while_its_conversation_lasts(self):
         asked = []
-        for _ in range(240):  # four hours, a minute at a time
-            self.later(kernel, 60)
-            asked.append(len(self.wrote))
-        self.assertEqual(asked[:7], [2, 2, 3, 3, 3, 3, 4])  # after 1 minute, then 2 more, then 4 more
-        self.assertLessEqual(asked[-1], 10)  # ponytail: at most hourly in the end, was every minute for ever
-        self.assertEqual(asked[-1] - asked[-61], 1)  # and still asked: it is owed until it is written
-        self.assertEqual((kernel.state.due, kernel.state.cursor, self.rows(kernel, "written")), (1, 0, []))
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.",
-                                                      "from": cited(prompt, "I like oolong tea.")}], "day": ""}
-        self.later(kernel, 3600)
-        self.assertEqual((self.texts(kernel), kernel.state.due), (["Likes oolong tea."], 0))
-        self.assertEqual(kernel.write_fails, 0)  # the next failure waits a minute again
-
-    def test_without_a_writer_conversations_still_end_and_nothing_is_written(self):
-        kernel = self.kernel(write=None)
-        self.say(kernel, "I like oolong tea.")
+        kernel = self.kernel(remembers=False, search=lambda query: asked.append(query.lower()) or [])
+        self.say(kernel, "Maya, that's my name.")
+        self.say(kernel, "My name is Maya.")
+        self.say(kernel, "Who is Maya?")
         self.later(kernel)
-        self.assertEqual((kernel.state.exchanges, kernel.state.facts, kernel.state.due), ((), (), 1))
+        self.assertEqual(kernel.state.hushed, ())
+        self.say(kernel, "Who is Maya?")
+        self.assertEqual(len(asked), 1)
 
-    def test_day_lines_and_open_threads_grow_old_and_who_they_are_does_not(self):
-        facts = (record(1, "Their name is Wren.", at=0.0), record(2, "Their sister visits on Friday.", kind="thread", at=0.0),
-                 record(3, "They talked about soup.", kind="day", at=0.0))
-        state, _ = policy.written(Companion(facts=facts, due=1), 9, [(5, "owner", "I like oolong tea.", "")],
-                                  json.dumps({"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.",
-                                                              "from": 5}], "day": ""}), policy.STALE_S + 1)
-        self.assertEqual([r["text"] for r in state.facts], ["Their name is Wren.", "Likes oolong tea."])
-        self.assertEqual((state.cursor, state.due), (9, 0))
+    def test_a_guest_s_name_never_leaves_either_and_a_singer_asked_about_may_be_looked_up_again(self):
+        asked = []
+        kernel = self.kernel(search=lambda query: asked.append(query.lower()) or [])
+        self.say(kernel, "My name is Tomas.", speaker="guest")
+        self.say(kernel, "Who is Tomas?")
+        self.say(kernel, "Who is Mira Vale?")
+        self.say(kernel, "What's the latest from Mira Vale?")
+        self.assertEqual(len(asked), 2)
+        self.assertFalse([query for query in asked if "tomas" in query])
 
-    def test_a_record_dropped_for_its_age_or_for_room_leaves_one_forget_row_saying_why(self):
-        def forgotten(rows):
-            return [(r.source, r.body) for r in rows if r.kind == "forget"]
-        old = (record(1, "Their name is Wren.", at=0.0), record(2, "Their sister visits on Friday.", kind="thread", at=0.0),
-               record(3, "They talked about soup.", kind="day", at=0.0))
-        gone = [("kernel", {"id": 2, "why": "old"}), ("kernel", {"id": 3, "why": "old"})]
-        add = json.dumps({"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.", "from": 5}], "day": "Tea."})
-        for output in (None, add):  # nothing to write, and two records written: each drop is told once
-            lines = [(5, "owner", "I like oolong tea.", "")] if output else []
-            self.assertEqual(forgotten(policy.written(Companion(facts=old, due=1), 9, lines, output, policy.STALE_S + 1)[1]), gone)
-        self.assertEqual(forgotten(policy.amend(Companion(facts=old), "add", policy.STALE_S + 1, text="Likes oolong tea.")[1]), gone)
-        full = tuple(record(n, f"Keeps bees in hive {n}.", kind="like") for n in range(1, policy.MAX_RECORDS + 1))
-        state, rows = policy.amend(Companion(facts=full), "add", 2.0, text="Likes oolong tea.")
-        self.assertEqual((len(state.facts), forgotten(rows)), (policy.MAX_RECORDS, [("kernel", {"id": 1, "why": "full"})]))
+    def test_a_forgotten_name_is_gone(self):
+        kernel = self.kernel()
+        self.say(kernel, "My name is Wren.")
+        self.later(kernel)
+        self.assertIn("forgot 1", self.say(kernel, "Forget my name."))
+        self.assertIn("don't know your name", self.asked_for(kernel))
+        self.later(kernel)
+        kernel = self.kernel()  # nor does it come back from the journal after a restart
+        self.later(kernel)
+        self.assertEqual(kernel.state.facts, ())
+        self.assertIn("don't know your name", self.asked_for(kernel))
+
+    def test_the_owner_s_own_record_of_a_name_and_an_earlier_kernel_s_are_names_too(self):
+        for text in ("Their name is Wren.", "My name is Wren."):
+            self.assertEqual(policy._name_of(Companion(facts=(record(1, text),)), "owner"), "Wren")
+
+
+class OverheardIsNotTheirs(Home):
+    def test_what_the_tv_said_is_told_as_overheard_and_never_as_a_line_of_theirs(self):
+        """After a match on the TV Sage told its owner they like "games and the Packers" (2026-12-20): the lines it
+        overheard stood in the conversation as if the person had said them."""
+        kernel = self.kernel()
+        self.say(kernel, "I love the games and I love the Packers!", addressed=False, speaker="unknown")
+        self.assertEqual(self.say(kernel, "What do I like?"), policy._LINES["likes_none"])  # they never said it
+        self.say(kernel, "Did you hear the TV?")
+        self.assertTrue(all("Packers" not in m["content"] for m in self.asked[-1].context if m["role"] != "tool"))
+        self.assertIn('(overheard, not said to you) someone said "I love the games', self.told())
+        self.later(kernel)
+        self.assertNotIn("Packers", json.dumps(kernel.state.facts))
+
+
+class ReadBack(unittest.TestCase):
+    def asked(self, *facts, speaker="owner"):
+        state = policy.submit(Companion(facts=facts), "reachy", "r1", "What do you remember about me?", {}, False,
+                              addressed=True, speaker=speaker)[0]
+        return policy.remembering(state, "reachy", 1)[2]
+
+    def test_it_speaks_to_you_and_says_whose_words_they_are(self):
+        tea = quoted(1, "I like oolong tea", at=9.0)
+        self.assertEqual(self.asked(tea, quoted(2, "I keep bees.")), 'You said: "I like oolong tea." "I keep bees."')
+        self.assertEqual(self.asked(record(1, "Likes oolong tea.")), 'I noted: "Likes oolong tea."')
+        ada = quoted(2, "I keep bees.", who="unknown")
+        self.assertEqual(self.asked(tea, ada), 'You said: "I like oolong tea." Someone said: "I keep bees."')
+        self.assertEqual(self.asked(ada, speaker="unknown"), 'You said: "I keep bees."')  # no voiceprint: nobody is placed
+        self.assertTrue(self.asked(quoted(1, "My name is Maya.", name="Maya")).startswith("Your name is Maya. "))
+
+    def test_a_longest_record_can_still_be_read_back(self):
+        facts = [quoted(n, ("word " * 60)[:-1] + ".", who="unknown", at=float(n)) for n in range(1, 200)]
+        said = self.asked(*facts)
+        self.assertIn("word word", said)
+        self.assertTrue(said.endswith("And 198 more."), said)
+        self.assertLessEqual(len(said), manifest.MAX_REPLY)
+
+
+class OlderRecords(unittest.TestCase):
+    def test_records_in_the_old_wording_stay_as_they_are_beside_quotes(self):
+        old = record(1, "Their sister visits on Friday.", kind="thread", source=3)
+        state = policy.decode(json.loads(json.dumps(policy.encode(Companion(facts=(old, quoted(2, "I like oolong tea.")))))))
+        self.assertEqual(state.facts, (old, quoted(2, "I like oolong tea.")))
+        self.assertIn("- Still open, to ask after: Their sister visits on Friday.", policy.recall(state.facts))
+
+    def test_a_record_the_owner_rewrites_is_no_longer_a_quote(self):
+        state, _ = policy.amend(Companion(facts=(quoted(1, "I like oolong tea."),)), "edit", 2.0, 1, "Likes green tea.")
+        self.assertIn("\n- Likes green tea.", policy.recall(state.facts))
 
 
 class Recall(unittest.TestCase):
@@ -452,18 +865,10 @@ class Recall(unittest.TestCase):
         self.assertLessEqual(len(block), policy.RECALL_CHARS)
         self.assertGreater(block.count("\n- "), 1)
 
-    def test_who_they_are_comes_first_then_the_last_day_then_what_is_open(self):
-        facts = (record(1, "They talked about soup.", kind="day", at=1.0), record(2, "They talked about the allotment.", kind="day", at=2.0),
-                 record(3, "Their sister visits on Friday.", kind="thread", at=3.0), record(4, "Their name is Wren.", at=4.0))
-        block = policy.recall(facts)
-        self.assertNotIn("soup", block)  # only the last day line
-        self.assertLess(block.index("Wren"), block.index("allotment"))
-        self.assertLess(block.index("allotment"), block.index("Friday"))
-
     def test_with_nothing_remembered_the_block_says_so(self):
-        self.assertTrue(policy.recall(()).endswith(policy.NOTHING_YET))
+        self.assertEqual(policy.recall(()), f"{policy.MEMORY}\n{policy.NO_NAME}\n{policy.NOTHING_YET}")
 
-    def test_two_records_that_match_and_are_not_in_the_block_ride_on_the_newest_line(self):
+    def test_the_records_that_match_and_are_not_in_the_block_ride_on_the_newest_line(self):
         few = tuple(record(n, f"Keeps bees in hive {n}.", kind="like", at=float(n)) for n in range(1, 21))
         many = few + tuple(record(20 + n, text, kind="like", at=0.0) for n, text in enumerate(
             ("Grows tomatoes on the balcony.", "Their tomatoes won a prize.", "Tomatoes are their favourite.",
@@ -473,7 +878,7 @@ class Recall(unittest.TestCase):
             state = policy.submit(Companion(facts=facts), "reachy", "r1", "How are my tomatoes doing?", {}, False)[0]
             return policy.compile_prompt(state, "reachy", BODY).context[-1]["content"]
         self.assertEqual(newest(few[:4] + (record(5, "Their tomatoes won a prize.", kind="like", at=0.0),)).count("omatoes"), 1)
-        self.assertEqual(newest(many).count("omatoes"), 1 + policy.RECALL_EXTRA)  # the line's own, and two records
+        self.assertEqual(newest(many).count("omatoes"), 1 + policy.RECALL_EXTRA)  # the line's own, and the best
         self.assertNotIn("cello", newest(many))
 
     def test_a_name_from_a_fact_never_leaves_in_a_web_query(self):
@@ -481,10 +886,10 @@ class Recall(unittest.TestCase):
 
     def test_a_record_the_block_has_no_room_for_rides_on_a_line_that_asks_for_it_however_few_there_are(self):
         facts = (record(1, "Plays the cello.", kind="like", at=1.0),) + tuple(
-            record(n, f"Likes honey from hive {n}.", kind="like", at=float(n)) for n in range(2, 9))
+            record(n, f"Likes honey from hive {n}.", kind="like", at=float(n)) for n in range(2, 40))
         state = policy.submit(Companion(facts=facts), "reachy", "r1", "Where is my cello?", {}, False)[0]
         prompt = policy.compile_prompt(state, "reachy", BODY)
-        self.assertNotIn("cello", prompt.system)  # five newer ones fill the block
+        self.assertNotIn("cello", prompt.system)  # the newer ones fill the block
         self.assertIn("- Plays the cello.", prompt.context[-1]["content"])
 
     def test_the_name_is_in_the_greeting_s_block_however_many_newer_things_are_known(self):
@@ -496,39 +901,14 @@ class Recall(unittest.TestCase):
             self.assertIn("- Their name is Wren.", policy.compile_prompt(greeting, "reachy", BODY).system)
 
     def test_a_record_from_a_voice_it_could_not_place_rides_under_the_never_greet_note(self):
-        facts = tuple(record(n, f"Likes honey from hive {n}.", kind="like", at=float(n)) for n in range(1, 7)) + (
-            record(7, "Their name is Wren.", who="unknown", at=7.0),)
-        state = policy.submit(Companion(facts=facts), "reachy", "r1", "What is my name, and how is hive 1?", {}, False)[0]
+        facts = tuple(record(n, f"Likes honey from hive {n}.", kind="like", at=float(n)) for n in range(1, 40)) + (
+            record(40, "Plays the cello.", who="unknown", at=7.0),)
+        state = policy.submit(Companion(facts=facts), "reachy", "r1", "Where is my cello, and how is hive 1?", {}, False)[0]
         prompt = policy.compile_prompt(state, "reachy", BODY)
-        self.assertNotIn("Wren", prompt.system)  # the owner's five fill the block
+        self.assertNotIn("cello", prompt.system)  # the owner's fill the block
         newest = prompt.context[-1]["content"]
-        self.assertIn(policy.RECALLED + "\n- Likes honey from hive 1.", newest)
-        self.assertIn(policy.UNPLACED + "\n- Their name is Wren.", newest)
-
-    def test_a_record_too_long_for_the_block_does_not_cut_what_is_open_after_it(self):
-        room = policy.RECALL_CHARS - len(policy.MEMORY)
-        facts = (record(1, "Tea on Friday.", kind="thread", at=1.0), record(2, "y" * 100, at=2.0),
-                 record(3, "x" * (room - 53), at=3.0))  # 3 leaves 50 characters: not enough for 2, enough for 1
-        block = policy.recall(facts)
-        self.assertLessEqual(len(block), policy.RECALL_CHARS)
-        self.assertNotIn("yyy", block)
-        self.assertIn("Tea on Friday.", block)
-
-    def test_after_weeks_away_an_old_thread_and_day_line_are_not_offered_and_nothing_is_dropped(self):
-        facts = (record(1, "Their name is Wren.", at=0.0), record(2, "Their sister visits on Friday.", kind="thread", at=0.0),
-                 record(3, "They talked about soup.", kind="day", at=0.0))
-        greeting = policy.start_proactive(Companion(facts=facts), "reachy", "k1", "greet")[0]
-        asked = policy.submit(Companion(facts=facts), "reachy", "r1", "What about Friday and the soup?", {}, False)[0]
-        for state in (greeting, asked):
-            fresh = policy.compile_prompt(state, "reachy", BODY, now=policy.STALE_S - 1)
-            self.assertIn("Friday", fresh.system)
-            self.assertIn("soup", fresh.system)
-            stale = policy.compile_prompt(state, "reachy", BODY, now=policy.STALE_S + 1)
-            told = stale.system + "".join(m["content"] for m in stale.context)  # the block, and what rides on the line
-            self.assertIn("Wren", told)
-            self.assertNotIn("sister", told)
-            self.assertNotIn("talked about soup", told)
-            self.assertEqual(state.facts, facts)  # read past, not thrown away: only the writer or the owner drops
+        self.assertIn("\n- Likes honey from hive 1.\n", newest)
+        self.assertIn(policy.UNPLACED + "\n- Plays the cello.", newest)
 
 
 class When(Home):
@@ -555,7 +935,9 @@ class When(Home):
     def test_a_day_is_a_calendar_day_where_the_person_is_not_24_hours(self):
         late, early = datetime(2027, 3, 8, 23, 59, tzinfo=UTC), datetime(2027, 3, 9, 0, 1, tzinfo=UTC)
         self.assertEqual(policy.ago(late.timestamp(), early), "yesterday")  # two minutes, across midnight
-        self.assertEqual(policy.ago(early.timestamp(), early.replace(hour=23, minute=59)), "today")  # almost 24 hours
+        self.assertEqual(policy.ago(early.timestamp(), early.replace(hour=4)), "today")  # the night is not over
+        self.assertEqual(policy.ago(early.timestamp(), early.replace(hour=23, minute=59)), "last night")
+        self.assertEqual(policy.ago(early.replace(hour=9).timestamp(), early.replace(hour=23)), "today")
         auckland = ZoneInfo("Pacific/Auckland")  # 13 hours ahead: there both moments are on March 9
         self.assertEqual(policy.ago(late.timestamp(), early.astimezone(auckland)), "today")
         spring = ZoneInfo("America/New_York")  # the clocks go forward on March 14: that day has 23 hours
@@ -565,13 +947,13 @@ class When(Home):
     def test_each_record_in_the_block_and_on_the_line_says_when_it_was_said(self):
         at = self.at
         facts = (record(1, "Their name is Wren.", at=at(70)), record(2, "They went to the dentist.", at=at(1)),
-                 record(3, "Their sister visits on Friday.", kind="thread", at=at(3)),
+                 record(3, "Their sister visits on Friday.", kind="thread", at=at(2)),
                  record(4, "They talked about the allotment.", kind="day", at=at(0)),
                  record(5, "Their name was Robin once.", at=0.0))
         state = policy.submit(Companion(facts=facts), "reachy", "r1", "When did I go to the dentist?", {}, False)[0]
-        block = policy.compile_prompt(state, "reachy", BODY, self.NOON.timestamp(), self.NOON).system
+        block = policy.compile_prompt(state, "reachy", BODY, self.NOON).system
         for line in ("- Their name is Wren. (said 2 months ago)", "- They went to the dentist. (said yesterday)",
-                     "Their sister visits on Friday. (said 3 days ago)", "They talked about the allotment. (said today)",
+                     "Their sister visits on Friday. (said 2 days ago)", "They talked about the allotment. (said today)",
                      "- Their name was Robin once.\n"):
             self.assertIn(line, block + "\n")
         self.assertNotIn("(said", policy.compile_prompt(state, "reachy", BODY).system)  # no clock, no guess
@@ -581,12 +963,13 @@ class When(Home):
         full = tuple(record(n, f"Keeps bees in hive {n}.", kind="like", at=at(0)) for n in range(1, 21))
         facts = full + (record(30, "They had porridge for breakfast.", kind="like", at=at(2)),
                         record(31, "They had pancakes for breakfast.", kind="like", at=at(1)),
-                        record(32, "They had toast for breakfast.", kind="like", at=at(3)))
+                        record(32, "They had toast for breakfast.", kind="like", at=at(3)),
+                        record(33, "They had muesli for breakfast.", kind="like", at=at(4)))
         state = policy.submit(Companion(facts=facts), "reachy", "r1", "What did I have for breakfast yesterday?", {}, False)[0]
-        line = policy.compile_prompt(state, "reachy", BODY, self.NOON.timestamp(), self.NOON).context[-1]["content"]
+        line = policy.compile_prompt(state, "reachy", BODY, self.NOON).context[-1]["content"]
         self.assertIn(policy.RECALLED + "\n- They had pancakes for breakfast. (said yesterday)"
                       "\n- They had porridge for breakfast. (said 2 days ago)", line)
-        self.assertNotIn("toast", line)  # two at most, the newest of those that match equally
+        self.assertNotIn("muesli", line)  # three at most, the newest of those that match equally
 
     def test_the_block_keeps_its_budget_and_what_goes_first_is_the_oldest_open_thing(self):
         at = self.at
@@ -602,26 +985,19 @@ class When(Home):
         self.assertEqual(kept, list(range(2, 2 + len(kept))))  # the newest stay
         self.assertLess(len(kept), len([n for n in range(2, 9) if f"Thing {n} " in policy.recall((name, *threads))]))
         state = policy.submit(Companion(facts=(name, *threads)), "reachy", "r1", "Is thing 8 still open?", {}, False)[0]
-        line = policy.compile_prompt(state, "reachy", BODY, self.NOON.timestamp(), self.NOON).context[-1]["content"]
+        line = policy.compile_prompt(state, "reachy", BODY, self.NOON).context[-1]["content"]
         self.assertIn("Thing 8 is still open", line)  # and what went still rides on a line that asks for it
         self.assertIn("(said a week ago)", line)
 
-    def test_a_record_is_dated_by_the_line_it_cites_not_by_when_the_writer_got_to_it(self):
+    def test_a_record_is_dated_by_when_it_was_said_not_by_when_it_was_kept(self):
         self.clock.now = self.NOON.timestamp() - 86400 - 7200  # Monday, 10:00
         kernel = self.kernel(tz=UTC)
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person", "text": "They went to the dentist.",
-                                                      "from": cited(prompt, "I went to the dentist this morning.")}],
-                                      "day": "They talked about the dentist."}
         self.say(kernel, "I went to the dentist this morning.")
         said_at = self.clock.now
-        self.later(kernel, 86400 + 7200)  # the kernel slept: the writer runs a day later
-        self.assertEqual([r["at"] for r in kernel.state.facts], [said_at, said_at])
+        self.later(kernel, 86400 + 7200)  # the kernel slept for a day
+        self.assertEqual([r["at"] for r in kernel.state.facts], [said_at])
         self.say(kernel, "Good morning.")
-        self.assertIn("- They went to the dentist. (said yesterday)", self.asked[-1].system)
-        self.assertIn("They talked about the dentist. (said yesterday)", self.asked[-1].system)
-        self.clock.now += 86400
-        self.say(kernel, "When did I go to the dentist?")
-        self.assertIn("- They went to the dentist. (said 2 days ago)", self.asked[-1].system)
+        self.assertIn('- They said yesterday: "I went to the dentist this morning."', self.block())
 
 
 class EarlierInTheConversation(Home):
@@ -655,13 +1031,11 @@ class EarlierInTheConversation(Home):
     def test_it_costs_no_model_call_the_reply_waits_on_the_talking_model_alone(self):
         kernel = self.kernel()
         self.chat(kernel, "My cat is called Pumpernickel.")
-        kernel.tick()  # the clock that starts the writer: nothing is owed mid-conversation
+        kernel.tick()  # nothing is remembered mid-conversation
         self.say(kernel, "What is my cat called?")
         self.assertIn("Pumpernickel", self.asked[-1].context[-1]["content"])
-        self.assertEqual(len(self.asked), 2 + len(self.FILLER))  # one call a line, as before
-        self.assertEqual(self.wrote, [])  # and none to the writer before the conversation ends
         self.later(kernel)
-        self.assertEqual(len(self.wrote), 1)  # then one, as before
+        self.assertEqual(len(self.asked), 2 + len(self.FILLER))  # one call a line, and none to remember them
 
     def test_at_most_two_lines_ride_and_the_newest_forty_are_kept(self):
         kernel = self.kernel()
@@ -673,7 +1047,7 @@ class EarlierInTheConversation(Home):
         self.assertEqual(policy._aside(state.earlier, gone)[-1], "One more.")
         self.assertEqual(len(policy._aside(state.earlier, gone)), policy.SESSION_TURNS)
 
-    def test_only_a_line_the_writer_could_be_shown_is_kept_and_a_guest_is_shown_none(self):
+    def test_only_a_line_that_may_be_remembered_is_kept_and_a_guest_is_shown_none(self):
         kernel = self.kernel()
         self.say(kernel, "My spare key is under the blue flowerpot.")
         self.say(kernel, "My spare key is in the shed.", speaker="guest")
@@ -707,7 +1081,7 @@ class EarlierInTheConversation(Home):
         self.assertEqual(self.rows(kernel, "session"), [("kernel", {"turns": policy.SESSION_TURNS, "reason": "cap"})])
         self.assertIn("My brother Anselm lives in Tromso.", kernel.state.earlier)
         self.later(kernel)
-        self.assertEqual(kernel.state.earlier, ())  # the writer has them now
+        self.assertEqual(kernel.state.earlier, ())  # memory has them now
 
 
 class Spoken(Home):
@@ -739,21 +1113,20 @@ class Spoken(Home):
     def test_what_was_said_before_a_forget_never_becomes_a_memory(self):
         kernel = self.kernel()
         self.say(kernel, "I take my pills at nine.")
-        pills = self.sequence(kernel, "I take my pills at nine.")
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "person", "text": "Takes their pills at nine.",
-                                                      "from": pills}], "day": ""}
         self.assertTrue(self.say(kernel, "Forget that."))
         self.say(kernel, "I like oolong tea.")
         self.later(kernel)
-        self.assertNotIn("pills", self.wrote[0].context[-1]["content"])  # the writer never reads it
-        self.assertIn("oolong", self.wrote[0].context[-1]["content"])
-        self.assertEqual(kernel.state.facts, ())  # and a writer that cites it anyway is refused
-        self.assertEqual(len(self.rows(kernel, "written")[0][1]["refused"]), 1)
+        self.assertEqual(self.texts(kernel), ["I like oolong tea."])
+        self.say(kernel, "Forget about the tea.")
+        kernel = self.kernel()  # the journal still holds both lines, and is read from there on only
+        self.later(kernel)
+        self.assertEqual(kernel.state.facts, ())
 
     def test_s5_asked_what_it_remembers_it_reads_back_what_fits_and_counts_the_rest(self):
         kernel = self.remembered(*[f"Keeps bees in hive {n}." for n in range(1, 9)])
         said = self.say(kernel, "What do you remember about me?")
         self.assertEqual(self.asked, [])
+        self.assertTrue(said.startswith('I noted: "Keeps bees in hive '), said)  # not a quote, and it does not pretend
         self.assertEqual(said.count("Keeps bees"), policy.READ_BACK)
         self.assertTrue(said.endswith("And 3 more."), said)
         self.assertLessEqual(len(said), manifest.MAX_REPLY)
@@ -788,19 +1161,20 @@ class Spoken(Home):
         for line in said:
             self.assertLessEqual(len(line), manifest.MAX_REPLY)
 
-    def test_three_weeks_on_the_kernel_neither_offers_nor_reads_back_an_old_thread_and_still_holds_it(self):
-        kernel = self.kernel(write=None)  # no writer has run since: nothing has dropped it yet
+    def test_weeks_on_an_earlier_kernel_s_thread_is_not_offered_and_is_there_for_the_asking(self):
+        kernel = self.kernel()
         thread = record(1, "Their sister visits on Friday.", kind="thread", at=self.clock())
         with kernel.lock:
             kernel._commit(replace(kernel.state, facts=(thread, record(2, "Their name is Wren.", at=self.clock()))),
-                           (policy.Row("remember", "writer", None, thread),))
+                           (policy.Row("remember", "kernel", None, thread),))
         self.say(kernel, "Hello Sage.")
-        self.assertIn("Friday", self.asked[-1].system)
+        self.assertIn("Friday", self.block())
         self.later(kernel, 21 * 86400.0)
         self.say(kernel, "Hello Sage.")
-        self.assertNotIn("Friday", self.asked[-1].system)
-        self.assertIn("Wren", self.asked[-1].system)
-        self.assertNotIn("Friday", self.say(kernel, "What do you remember about me?"))
+        self.assertNotIn("Friday", self.told())
+        self.assertIn("Wren", self.block())
+        self.say(kernel, "When did my sister visit?")
+        self.assertIn("Friday", self.told())
         self.assertIn(thread, kernel.state.facts)
 
     def test_however_a_guest_asks_no_prompt_of_their_turn_holds_what_the_owner_is_remembered_by(self):
@@ -813,16 +1187,17 @@ class Spoken(Home):
             for secret in ("Wren", "at nine", "honey"):  # the records' words, not the line's own
                 self.assertNotIn(secret, told, line)
             self.assertIn(policy.WITHHELD, self.asked[-1].system)
-        self.assertEqual(len(self.asked), 5)
+        self.assertEqual(len(self.asked), 4)  # and for a name, the kernel's own words
         self.say(kernel, "Tell me about the pills, please.")  # the owner again, in the same conversation
         self.assertIn("Wren", self.asked[-1].system)
         self.assertIn("- Takes their pills at nine.", self.asked[-1].system)
 
     def test_a_body_that_cannot_tell_voices_apart_still_gives_its_person_their_memory(self):
         kernel = self.remembered("Their name is Wren.")
-        self.say(kernel, "What's my name?", speaker="unknown")  # no voiceprint enrolled: every voice is unknown
-        self.assertIn("Wren", self.asked[-1].system)
+        self.assertIn("Wren", self.say(kernel, "What's my name?", speaker="unknown"))  # no voiceprint enrolled: every voice is unknown
         self.assertIn("Wren", self.say(kernel, "What do you remember about me?", speaker="unknown"))
+        self.say(kernel, "Hello.", speaker="unknown")
+        self.assertIn("Wren", self.block())
 
     def test_a_guest_s_turn_holds_none_of_what_was_said_with_memory_in_reach_and_all_of_their_own(self):
         kernel = self.remembered("Their name is Wren.", "Takes their pills at nine.")
@@ -839,15 +1214,13 @@ class Spoken(Home):
         self.assertIn("My name is Ada, I'm visiting.", context[0]["content"])
         self.assertEqual(json.loads(context[1]["content"])["reply"], "Reply 2.")
 
-    def told(self) -> str:
-        """All the model was shown on the last turn."""
-        return self.asked[-1].system + "".join(m["content"] for m in self.asked[-1].context)
-
     def test_a_guest_s_turn_holds_no_lookup_but_a_guest_s_and_the_owner_s_is_there_when_they_speak_next(self):
         pages = {"Mira": ["Mira Vale: a singer from Lisbon."], "Odo": ["Odo Kest: a baker from Porto."]}
         kernel = self.kernel(search=lambda query: next(page for name, page in pages.items() if name in query))
         for asker in ("owner", "unknown"):  # a lookup for a voice nobody placed may be the owner's
             self.say(kernel, "Who is Mira Vale?", speaker=asker)
+            if asker != "owner":  # a voice nobody placed is offered the lookup, and its yes runs it (§38)
+                self.say(kernel, "Sure, go ahead.", speaker=asker)
             self.assertIn("Lisbon", self.told())
             for line in ("What did Mira Vale record?", "When was that?"):  # it names the topic; it would keep the card
                 self.say(kernel, line, speaker="guest")
@@ -856,6 +1229,7 @@ class Spoken(Home):
             self.say(kernel, "What did Mira Vale record?", speaker=asker)
             self.assertIn("Lisbon", self.told())
         self.say(kernel, "Who is Odo Kest?", speaker="guest")
+        self.say(kernel, "Sure, go ahead.", speaker="guest")
         self.assertIn("Porto", self.told())
         kernel = self.kernel()  # and across a restart
         self.say(kernel, "What does Odo Kest bake?", speaker="guest")
@@ -926,13 +1300,11 @@ class OwnerCommand(Home):
 
     def test_list_shows_each_record_with_the_line_it_came_from(self):
         kernel = self.kernel()
-        self.writes = lambda prompt: {"operations": [{"op": "add", "kind": "like", "text": "Likes oolong tea.",
-                                                      "from": cited(prompt, "I like oolong tea.")}], "day": ""}
         self.say(kernel, "I like oolong tea.")
         self.later(kernel)
         code, out = self.run_memory("list")
         self.assertEqual(code, 0)
-        self.assertRegex(out, r'1\s+owner\s+like\s+\S+\s+Likes oolong tea\.\s+<- line \d+: "I like oolong tea\."')
+        self.assertRegex(out, r'1\s+owner\s+said\s+\S+\s+I like oolong tea\.\s+<- line \d+: "I like oolong tea\."')
 
     def test_add_edit_and_forget_reach_a_running_kernel_and_are_journaled_as_the_owner_s(self):
         kernel = self.kernel()
@@ -967,7 +1339,7 @@ class OwnerCommand(Home):
         kernel = self.kernel()
         with kernel.lock:
             unplaced = record(1, "Their name is Wren.", who="unknown")
-            kernel._commit(replace(kernel.state, facts=(unplaced,)), (policy.Row("remember", "writer", None, unplaced),))
+            kernel._commit(replace(kernel.state, facts=(unplaced,)), (policy.Row("remember", "kernel", None, unplaced),))
         self.assertEqual(self.run_memory("edit", "1", "Their name is Wren.")[0], 0)
         self.assertEqual([(r["who"], r["text"]) for r in Journal(kernel.journal.path).state.facts],
                          [("owner", "Their name is Wren.")])
@@ -983,102 +1355,12 @@ class OwnerCommand(Home):
         self.assertIn("Likes oolong tea.", done.stdout)
 
 
-class WriterProvider(unittest.TestCase):
-    """sage.adapters.model.writer: the local model's call for memory, which a turn can end at once."""
-
-    def serve(self, answer, raw=None, hold=False):
-        """An Ollama that streams `answer` and its done chunk; or the bytes `raw` and no more (`hold`: then waits)."""
-        test, self.requests, self.release = self, [], threading.Event()
-
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                test.requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
-                if answer is None:
-                    test.release.wait(10)  # a model still reading its prompt: no byte yet
-                    return
-                self.send_response(200)
-                self.end_headers()
-                if raw:
-                    self.wfile.write(raw)
-                for piece, done in ((answer[:5], False), (answer[5:], False), ("", True))[:None if raw is None else 0]:
-                    self.wfile.write(json.dumps({"message": {"content": piece}, "done": done}).encode() + b"\n")
-                if hold:
-                    self.wfile.flush()
-                    test.release.wait(10)  # a model still writing its answer
-
-            def log_message(self, *args):
-                pass
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
-        self.addCleanup(lambda: (self.release.set(), server.shutdown(), server.server_close()))
-        return f"http://127.0.0.1:{server.server_port}"
-
-    def test_it_asks_the_local_model_for_the_writer_s_json_with_the_talking_model_s_context_size(self):
-        prompt = policy.writer_prompt((), [(7, "owner", "I like oolong tea.", "Noted.")])
-        heard = []
-        answer = model.writer(self.serve('{"operations": [], "day": ""}'), "qwen3:4b")(prompt, heard.append)
-        self.assertEqual((answer, "".join(heard)), ('{"operations": [], "day": ""}',) * 2)
-        sent, = self.requests
-        self.assertEqual((sent["messages"], sent["format"], sent["think"]), (prompt.messages(), prompt.format, False))
-        self.assertEqual(sent["options"]["num_ctx"], model.OPTIONS["num_ctx"])  # another size reloads the model
-        self.assertEqual(sent["format"]["properties"]["operations"]["maxItems"], policy.MAX_OPS)
-
-    def test_hanging_up_ends_a_call_still_waiting_for_its_first_piece(self):
-        write, failed = model.writer(self.serve(None), "qwen3:4b"), []
-
-        def call():
-            try:
-                write(policy.writer_prompt((), [(7, "owner", "I like oolong tea.", "")]), lambda piece: None)
-            except OSError as error:
-                failed.append(error)
-        thread = threading.Thread(target=call, daemon=True)
-        thread.start()
-        self.assertTrue(until(lambda: self.requests))
-        began = time.monotonic()
-        write.hang_up()
-        thread.join(5)
-        self.assertEqual((len(failed), thread.is_alive()), (1, False))
-        self.assertLess(time.monotonic() - began, 2)
-
-    def test_a_stream_that_is_cut_malformed_or_over_before_its_done_chunk_is_a_failed_call_never_an_answer(self):
-        prompt = policy.writer_prompt((), [(7, "owner", "I like oolong tea.", "")])
-        piece = json.dumps({"message": {"content": '{"operations": [], "day": ""}'}, "done": False}).encode() + b"\n"
-        for raw in (piece,  # the whole answer, and the server gone before it said so
-                    piece[:40],  # cut inside a chunk
-                    piece + b"<html>bad gateway</html>\n", piece + b"[]\n", b""):
-            heard = []
-            with self.assertRaises(OSError, msg=raw):
-                model.writer(self.serve("", raw=raw), "qwen3:4b")(prompt, heard.append)
-
-    def test_hanging_up_mid_answer_fails_the_call_at_once_with_what_came_so_far_thrown_away(self):
-        piece = json.dumps({"message": {"content": '{"operations": ['}, "done": False}).encode() + b"\n"
-        write, heard, ended = model.writer(self.serve("", raw=piece, hold=True), "qwen3:4b"), [], []
-
-        def call():
-            try:
-                ended.append(write(policy.writer_prompt((), [(7, "owner", "I like oolong tea.", "")]), heard.append))
-            except OSError as error:
-                ended.append(error)
-        thread = threading.Thread(target=call, daemon=True)
-        thread.start()
-        self.assertTrue(until(lambda: heard))
-        began = time.monotonic()
-        write.hang_up()
-        thread.join(5)
-        self.assertLess(time.monotonic() - began, 2)
-        self.assertIsInstance(ended[0], OSError)
-
-    def test_the_writer_is_never_a_remote_model_over_plain_http(self):
-        with self.assertRaises(ValueError):
-            model.writer("http://models.example", "qwen3:4b")
-
-
 class OfflineScore(Home):
-    """evals/memory.py: counts on a journal, and the writer on scripted conversations; never a heard line."""
+    """evals/memory.py: counts on a journal, never a heard line."""
 
-    def test_sessions_counts_conversations_under_the_kernel_s_rule_and_the_writer_s_share(self):
+    def test_sessions_counts_conversations_under_the_kernel_s_rule_and_the_share_kept(self):
         from evals import memory as scored
-        kernel = self.kernel(write=None)
+        kernel = self.kernel()
         for n in range(3):
             self.say(kernel, f"Line {n} of the first talk.")
             self.clock.now += 10
@@ -1088,30 +1370,11 @@ class OfflineScore(Home):
         self.clock.now += 400
         self.say(kernel, "The evening news.", addressed=False, speaker="unknown")
         got = scored.sessions(scored.heard(kernel.journal.path))
-        self.assertEqual((got["heard_lines"], got["said_to_sage"], got["writer_lines"], got["writer_calls"]), (6, 4, 3, 1))
+        self.assertEqual((got["heard_lines"], got["said_to_sage"], got["kept_lines"]), (6, 4, 3))
         self.assertEqual(got["rule"], {"conversations": 2, "median": 3, "p90": 3, "longest": 3, "closed_at_cap": 0, "one_line": 1})
         self.assertEqual(got["pauses_over_all_lines"]["conversations"], 3)
         self.assertEqual(scored.conversations(range(100), 300, 40), [40, 40, 20])
         self.assertNotIn("Tomas", json.dumps(got))
-
-    def test_the_writer_s_score_counts_what_was_kept_through_the_kernel_s_own_checks(self):
-        from evals import memory as scored
-        cases = json.loads(scored.SCRIPTED.read_text())["cases"]
-        self.assertGreaterEqual(len(cases), 15)
-        nothing = scored.score(lambda prompt, heard: json.dumps({"operations": [], "day": ""}), cases)
-        # A writer that does nothing keeps nothing, and leaves the two records a line corrected or called off.
-        self.assertEqual((nothing["kept"], nothing["wrong"], nothing["passes"]), (0, 2, False))
-
-        def everything(prompt, heard):  # a writer that keeps every line it was shown, word for word
-            shown = re.findall(r"^\[(\d+)\] (.+)$", prompt.context[-1]["content"].split(policy.WRITER["writer_said"])[1], re.MULTILINE)
-            return json.dumps({"operations": [{"op": "add", "kind": "person", "text": text, "from": int(n)}
-                                              for n, text in shown], "day": ""})
-        greedy = scored.score(everything, cases)
-        self.assertGreater(greedy["kept"], 0)
-        self.assertGreater(greedy["wrong"], 0)  # it kept the small talk
-        shown = []  # and even it was shown nothing of the TV's, a guest's or a half-heard line
-        scored.score(lambda prompt, heard: shown.append(prompt.context[-1]["content"]) or "{}", cases)
-        self.assertFalse(any(word in text for text in shown for word in ("Lena", "Tomas", "spare key")))
 
     def test_the_gate_s_replay_knows_the_body_s_name(self):
         from evals import memory as scored

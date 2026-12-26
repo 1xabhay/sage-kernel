@@ -51,10 +51,10 @@ def _night(run, agents, uid, began, lines, now, sleep) -> str:
     else:
         return "skipped not quiet"
     try:
-        updown.down(run, uid, updown._model())
+        updown.down(run, uid, updown._model(), native=updown.STATE.exists())
         done = run(TESTS, check=False)
     finally:
-        updown.up(run, agents, uid)
+        updown.up(run, agents, uid, native=updown.STATE.exists())
     if not done.returncode:
         return "pass"
     print(done.stdout, done.stderr, sep="\n")

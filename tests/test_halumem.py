@@ -14,6 +14,7 @@ from unittest import mock
 from test_memory_bench import FakeOllama
 
 from evals import halumem
+from evals.fake_model import FakeModel
 
 ROOT = Path(__file__).resolve().parents[1]
 UNSURE = "I don't know that yet."
@@ -49,20 +50,15 @@ BRAM = {"uuid": "u-2", "persona_info": "Name: Bram Okoye; Gender: Male;", "sessi
 
 
 class Model:
-    """A model that knows only what the kernel shows it, keeps each line about a greyhound, and counts its calls."""
+    """A model that knows only what the kernel shows it, and counts its calls. The kernel keeps what was said."""
 
     def __init__(self):
         self.lines = []
 
     def __call__(self, shown: str, line: str) -> dict:
         self.lines.append(line)
-        names = re.findall(r"Greyhound: (\w+)", shown + line)
+        names = re.findall(r"greyhound is (?:now )?called (\w+)", shown + line)
         return {"reply": f"{names[-1]}." if names and "greyhound" in line else UNSURE}
-
-    def write(self, asked: str) -> dict:
-        said = re.findall(r"^\[(\d+)\] .*greyhound is (?:now )?called (\w+)", asked.rpartition("\n\n")[2], re.MULTILINE)
-        return {"operations": [{"op": "add", "kind": "person", "text": f"Greyhound: {name}", "from": int(n)}
-                               for n, name in said], "day": ""}
 
 
 class HaluMemTests(unittest.TestCase):
@@ -93,18 +89,19 @@ class HaluMemTests(unittest.TestCase):
         self.assertEqual((ilse["uuid"], ilse["user_name"], bram["user_name"]), ("u-1", "Ilse Moreau", "Bram Okoye"))
         first, second = ilse["sessions"]
         self.assertEqual(first["dialogue"], ILSE["sessions"][0]["dialogue"])
-        self.assertEqual(first["extracted_memories"], ["Greyhound: Pumpernickel"])
+        self.assertEqual(first["extracted_memories"], ["My greyhound is called Pumpernickel.", "The kettle takes ages."])
         known, unknown = first["questions"]
         self.assertEqual((known["system_response"], unknown["system_response"]), ("Pumpernickel.", UNSURE))
-        self.assertIn("Greyhound: Pumpernickel", known["context"])
+        self.assertIn("My greyhound is called Pumpernickel.", known["context"])
         self.assertEqual(known["answer"], "Pumpernickel")  # the reference stays, for the judge
         # Only what is new since the session before; what is in reach is asked for each updated point, and no other.
-        self.assertEqual(second["extracted_memories"], ["Greyhound: Biscuit"])
-        self.assertIn("Greyhound: Biscuit", second["memory_points"][0]["memories_from_system"])
+        self.assertEqual(second["extracted_memories"], ["My greyhound is now called Biscuit."])
+        self.assertIn("My greyhound is now called Biscuit.", second["memory_points"][0]["memories_from_system"])
         self.assertNotIn("memories_from_system", first["memory_points"][0])
         self.assertNotIn("questions", second)
         # Nothing of one person reaches the next.
-        self.assertEqual(bram["sessions"][0]["extracted_memories"], [])
+        self.assertEqual(bram["sessions"][0]["extracted_memories"], ["It rained all day."])
+        self.assertNotIn("greyhound", bram["sessions"][0]["questions"][0]["context"])
         self.assertEqual(bram["sessions"][0]["questions"][0]["system_response"], UNSURE)
 
     def test_the_history_is_the_dataset_s_own_words_and_the_model_answers_only_the_questions(self):
@@ -117,10 +114,19 @@ class HaluMemTests(unittest.TestCase):
 
     def test_a_question_is_never_remembered(self):
         """The evaluator's other systems are searched, not told: here a question is asked of a copy."""
-        with mock.patch.object(Model, "write", autospec=True, side_effect=Model.write) as write:
-            self.run_it()
-        self.assertEqual(write.call_count, 3)  # one per conversation
-        self.assertNotIn("sister", " ".join(call.args[1] for call in write.call_args_list))
+        real, told = halumem.Typed.say.__func__, []
+
+        def say(cls, line):
+            if cls is halumem.Typed:
+                told.append(line)
+            return real(cls, line)
+        with mock.patch.object(halumem.Typed, "say", classmethod(say)):
+            ilse, bram = self.run_it()
+        # The kernel that keeps the person hears only the dataset's lines; every question goes to a copy.
+        self.assertEqual(told, [turn["content"] for user in (ILSE, BRAM) for s in user["sessions"]
+                                for turn in s["dialogue"] if turn["role"] == "user"])
+        kept = [text for user in (ilse, bram) for s in user["sessions"] for text in s["extracted_memories"]]
+        self.assertFalse([text for text in kept if "sister" in text or "?" in text], kept)
 
     def test_a_reply_the_kernel_will_not_say_twice_ends_the_line_at_once(self):
         """The dataset sometimes repeats a reply word for word; the kernel says nothing rather than repeat itself."""
@@ -182,12 +188,18 @@ class HaluMemTests(unittest.TestCase):
             self.assertEqual(ask({"properties": {"lines": {"type": "array"}}}), {"lines": [1]})
 
     def test_the_stand_in_listens_on_this_machine_only(self):
-        with halumem.StandIn(self.url) as stand_in:
+        real = FakeModel(lambda path, body: b'{"embeddings": [[1.0]]}')
+        self.addCleanup(real.close)
+        with halumem.StandIn(real.url) as stand_in:
             stand_in.scripted = "Hm."
             body = json.dumps({"messages": [{"role": "user", "content": "Hi"}], "options": {},
                                "format": {"properties": {"reply": {}}}}).encode()
             with urllib.request.urlopen(urllib.request.Request(stand_in.url + "/api/chat", body)) as response:
                 first = json.loads(response.readline())
+            # Only a turn is scripted: a lookup by meaning still reaches the real model server.
+            embed = json.dumps({"model": "e", "input": ["Hi"]}).encode()
+            with urllib.request.urlopen(urllib.request.Request(stand_in.url + "/api/embed", embed)) as response:
+                self.assertEqual(json.loads(response.read()), {"embeddings": [[1.0]]})
         self.assertEqual(json.loads(first["message"]["content"]), {"reply": "Hm."})
         self.assertTrue(stand_in.url.startswith("http://127.0.0.1:"))
 

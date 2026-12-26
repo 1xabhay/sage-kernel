@@ -54,8 +54,8 @@
 
   {"id": "B12", "plane": "memory", "tier": "ci-fake", "level": "kernel",
    "given": "the person typed their name, and the conversation ended",
-   "when": "the writer has read the conversation, and the kernel restarts",
-   "expect": "the name is among what Sage remembers, written after the conversation and never mid-turn"},
+   "when": "the kernel has read the conversation into memory, and restarts",
+   "expect": "the name is among what Sage remembers, kept after the conversation and never mid-turn"},
   {"id": "B13", "plane": "memory", "tier": "ci-fake", "level": "kernel",
    "given": "the voice body, which sends what it heard with no confidence",
    "when": "the person says their name in a short whole sentence",

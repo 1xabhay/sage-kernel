@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -35,6 +36,14 @@ class Asks(unittest.TestCase):
             with self.subTest(line):
                 self.assertEqual(policy.needs_search(line, SURE, ()), "")
 
+    def test_weather_in_a_place_and_did_you_search_ask_the_web(self):  # Mac, 2026-12-24
+        for line in ("I want you to know about today. weather in Philadelphia.", "Weather in Lisbon.",
+                     "So did you do the search on Christmas?", "Did you look up the game?"):
+            with self.subTest(line):
+                self.assertTrue(policy.needs_search(line, VOICE, ()))
+        self.assertIn("Philadelphia", policy.needs_search("weather in Philadelphia.", VOICE, ()))
+        self.assertEqual(policy.needs_search("I like the weather here.", VOICE, ()), "")
+
     def test_a_search_word_inside_heard_lyrics_is_no_request(self):  # replay, 11-05: a song's line said "Google"
         line = "Spent a couple tickets on the bag and Google got a top five, then she took the long way home."
         self.assertEqual(policy.needs_search(line, SURE, ()), "")
@@ -58,6 +67,38 @@ class Asks(unittest.TestCase):
         self.assertEqual(policy.needs_search("Who is Mika?", SURE, facts), "")  # nothing left to ask
         self.assertNotIn("Mika", policy.needs_search("What's the weather for Mika's run today?", SURE, facts))
 
+    def left(self, fact, line):
+        return policy.needs_search(line, SURE, (fact,)).lower()
+
+    def test_a_name_stays_home_whatever_its_case_in_the_record_or_the_line(self):
+        """A record is the line as it was heard or typed, which may hold no capital letter."""
+        for fact in ("my name is abhay", "My name's Abhay.", "the names abhay people get it wrong", "my name is uh abhay you got that",
+                     "hey sage call me abhay please", "i'm called abhay", "i\u2019m called abhay", "I am called ABHAY.",
+                     "Their name is Abhay.", "their name is abhay", "my name is robert but call me abhay"):
+            for said in ("abhay", "Abhay", "ABHAY", "abhay's", "Abhay\u2019s"):
+                with self.subTest(fact=fact, said=said):
+                    query = self.left(fact, f"What's the weather for {said} run in Oslo today?")
+                    self.assertNotIn("abhay", query)
+                    self.assertIn("weather for run in oslo today", query)
+
+    def test_a_name_of_more_than_one_word_goes_whole_and_so_does_one_that_is_a_common_word(self):
+        for fact in ("my name is abhay kumar", "call me abhay kumar and turn it down", "my name is abhay kumar singh"):
+            with self.subTest(fact):
+                self.assertEqual(self.left(fact, "What's the weather for abhay kumar today?"), "what's the weather for today?")
+        self.assertNotIn("will", self.left("my name is will smith", "What's the news about will smith today?"))
+
+    def test_words_that_are_no_name_stay_in_the_search(self):
+        line = "What's the latest weather news for later dinner back in the film when it is ready tomorrow?"
+        for fact in ("call me later", "Call me when dinner is ready.", "call me back tomorrow", "call me if the weather is bad",
+                     "I forgot the name of the film.", "my name is abhay and the weather is bad", "My name is Abhay. Dinner is ready."):
+            with self.subTest(fact):
+                self.assertEqual(self.left(fact, line), line.lower())
+
+    def test_too_much_is_taken_out_rather_than_a_name_left_in(self):
+        """Accepted: with no full stop, a word close behind the name cannot be told from a surname, so it goes too."""
+        self.assertEqual(self.left("my name is abhay show me the news", "What's the news on the show today?"),
+                         "what's the news on the today?")
+
 
 class Turn(unittest.TestCase):
     def kernel(self, found):
@@ -65,10 +106,11 @@ class Turn(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         prompts, asked = [], []
 
-        def decide(prompt, heard):
+        def decide(prompt, heard):  # offers as told: a bare yes after a reply that asked nothing needs no model
             prompts.append(prompt)
-            heard(json.dumps({"reply": "Sunny."}))
-            return json.dumps({"reply": "Sunny."})
+            said = "Want me to look that up?" if policy.OFFER_SEARCH in prompt.context[-1]["content"] else "Sunny."
+            heard(json.dumps({"reply": said}))
+            return json.dumps({"reply": said})
 
         def look(query):
             asked.append(query)
@@ -77,8 +119,9 @@ class Turn(unittest.TestCase):
         kernel.hello("reachy", {"protocols": [1], "manifest": {"senses": ["speech"], "tools": []}})
         return kernel, prompts, asked
 
-    def ask(self, kernel, text, turn_id="r1"):
-        kernel.event("reachy", {"kind": "submitted", "turn_id": turn_id, "text": text, "input": SURE})
+    def ask(self, kernel, text, turn_id="r1", input=SURE, addressed=True, speaker="owner"):
+        kernel.event("reachy", {"kind": "submitted", "turn_id": turn_id, "text": text, "input": input},
+                     addressed=addressed, speaker=speaker)
         deadline = time.monotonic() + 5
         while kernel.state.turn.status == "active" and time.monotonic() < deadline:
             time.sleep(0.01)
@@ -138,13 +181,89 @@ class Turn(unittest.TestCase):
             return ["bbc.co.uk: a score."]
         kernel, prompts, _ = self.kernel(slow)
         kernel.event("reachy", {"kind": "submitted", "turn_id": "r1", "text": "Who won the game last night?",
-                                "input": SURE})
+                                "input": SURE}, addressed=True, speaker="owner")
         self.assertTrue(started.wait(5))
         kernel.event("reachy", {"kind": "stop", "turn_id": "r1"})
         release.set()
         searching[0].join(5)  # the turn's own thread: it ends once the kernel has dropped what came back
         self.assertEqual((prompts, kernel.state.topic), ([], ""))  # the stopped turn kept no notes either
 
+
+VOICE = {"medium": "speech"}  # as the robot sends a line: no confidence
+LOOK_UP_LINE = "Sage, can you look up the weather in Lisbon tomorrow?"
+INCIDENT = "Yeah, kind of. Can you a web search and find me everything about that recently happened?"
+
+
+class Sure(unittest.TestCase):
+    """A search runs only when Sage is sure the line asked it: said to Sage, and in the owner's voice or heard
+    SURE. Otherwise the model is told to offer, and a yes on the next line runs the held query (§36)."""
+
+    kernel, ask = Turn.kernel, Turn.ask
+
+    def offered(self, prompt):
+        return policy.OFFER_SEARCH in prompt.context[-1]["content"]
+
+    def test_the_overheard_incident_line_is_not_searched_and_sage_offers(self):  # robot, 2026-12-24
+        kernel, prompts, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")
+        self.assertEqual(asked, [])
+        self.assertTrue(self.offered(prompts[-1]))
+
+    def test_the_same_line_in_the_owners_voice_said_to_sage_is_searched(self):
+        kernel, prompts, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, INCIDENT, input=VOICE, speaker="owner")
+        self.assertEqual(len(asked), 1)
+        self.assertFalse(self.offered(prompts[-1]))
+
+    def test_an_owner_line_not_said_to_sage_is_not_searched(self):
+        kernel, _, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, INCIDENT, input=VOICE, speaker="owner", addressed=False)
+        self.assertEqual(asked, [])
+
+    def test_a_clear_line_in_an_unknown_voice_is_offered_not_searched(self):
+        """Heard right is not said by the owner: a 0.99 "Sage, look up ..." from a TV or a guest is offered (§38)."""
+        kernel, prompts, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, LOOK_UP_LINE, input={"medium": "speech", "confidence": 0.99}, speaker="unknown")
+        self.assertEqual(asked, [])
+        self.assertEqual(sum(map(self.offered, prompts)), 1)
+
+    def test_a_clear_line_in_the_owners_voice_or_typed_is_searched(self):
+        for input, speaker in (({"medium": "speech", "confidence": 0.99}, "owner"), ({"medium": "text"}, "unknown")):
+            with self.subTest(input):
+                kernel, _, asked = self.kernel(lambda q: ["x"])
+                self.ask(kernel, LOOK_UP_LINE, input=input, speaker=speaker)
+                self.assertEqual(len(asked), 1)
+
+    def test_a_yes_after_the_offer_searches_the_held_query(self):
+        for yes in ("Yes.", "yeah please", "Sure, go ahead.", "Yeah, why not?", "Sure, why not.", "Go for it.",
+                    "Yes please."):
+            with self.subTest(yes):
+                kernel, prompts, asked = self.kernel(lambda q: ["x"])
+                self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")
+                self.ask(kernel, yes, turn_id="r2", input=VOICE, speaker="unknown")
+                self.assertEqual(len(asked), 1)
+                self.assertIn("web search", asked[0])
+                self.assertFalse(self.offered(prompts[-1]))
+                self.assertIn("found on the web", prompts[-1].context[-1]["content"])
+
+    def test_a_no_or_anything_else_after_the_offer_searches_nothing_and_drops_it(self):
+        for other in ("No.", "Never mind, how are you?", "Not now.", "Why?"):
+            with self.subTest(other):
+                kernel, _, asked = self.kernel(lambda q: ["x"])
+                self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")
+                self.ask(kernel, other, turn_id="r2", input=VOICE, speaker="unknown")
+                self.ask(kernel, "Yes.", turn_id="r3", input=VOICE, speaker="unknown")  # dropped: a later yes runs nothing
+                self.assertEqual(asked, [])
+
+
+    def test_an_offer_after_an_offer_is_not_told_to_ask_no_question(self):
+        """Its last reply asked (the offer): the asked_last note would forbid the next offer's question."""
+        kernel, prompts, asked = self.kernel(lambda q: ["x"])
+        self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")
+        self.ask(kernel, "What's the latest news about the Mars mission?", turn_id="r2", input=VOICE, speaker="unknown")
+        self.assertEqual(asked, [])
+        self.assertTrue(self.offered(prompts[-1]))
+        self.assertNotIn(policy.REPAIRS["asked_last"], prompts[-1].context[-1]["content"])
 
 class Adapter(unittest.TestCase):
     def serve(self, reply, delay=0.0):
@@ -191,3 +310,46 @@ class Adapter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# Mac, 2026-12-24 evening (§39 Lane A): the lines as heard, in order, from an unknown voice, said to Sage.
+CHRISTMAS = ("How are you?", "Or you know what it is today?", "Yeah, why not?",
+             "Code: Claude is waiting for your input.", "Oh, that was a mistake, ignore that.",
+             "So did you do the search on Christmas?", "I want you to know about today.",
+             "I want you to know about today. weather in Philadelphia.")
+STALE = tuple(f"Old passage {n}: browsing data, cleared." for n in range(4))  # not the journal's text
+
+
+class Christmas(unittest.TestCase):
+    """The replay of §39: a day-old card (the whole search line as topic, 4 passages, notes_idle 2) on the
+    checkpoint, then tonight's lines."""
+
+    def test_the_old_card_is_never_shown_the_yes_searches_and_the_weather_is_offered(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        journal = Journal(Path(directory.name) / "k.sqlite3")
+        state, rows = policy.take_notes(policy.Companion(), "reachy", INCIDENT, STALE)
+        journal.append(rows, replace(state, notes_idle=2), 0.0)
+        prompts, asked = [], []
+
+        def decide(prompt, heard):
+            prompts.append(prompt)
+            said = "Want me to look that up?" if policy.OFFER_SEARCH in prompt.context[-1]["content"] else "Okay."
+            heard(json.dumps({"reply": said}))
+            return json.dumps({"reply": said})
+
+        def look(query):
+            asked.append(query)
+            return ["Fresh: the answer."]
+        kernel = Kernel(journal, decide, search=look)
+        kernel.hello("reachy", {"protocols": [1], "manifest": {"senses": ["speech"], "tools": []}})
+        offers, carded = [], 0
+        for n, line in enumerate(CHRISTMAS):
+            Turn.ask(self, kernel, line, turn_id=f"c{n}", input=VOICE, speaker="unknown")
+            content = prompts[-1].context[-1]["content"]
+            carded += any(p in content for p in STALE) or f"[Notes on {INCIDENT}" in content
+            offers.append(policy.OFFER_SEARCH in content)
+        self.assertEqual(carded, 0)
+        self.assertEqual(asked, [CHRISTMAS[1]])  # the yes ran the held query, and nothing else left
+        self.assertTrue(offers[1])
+        self.assertTrue(offers[-1])

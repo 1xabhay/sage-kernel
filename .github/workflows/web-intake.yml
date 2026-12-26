@@ -1,0 +1,32 @@
+# Sage's web intake body (devices/web-intake): a Cloudflare Worker in TypeScript. The tests run in workerd
+# with a stub model: no account, no network, no deploy. `secrets` is the root CI's.
+name: web-intake
+
+on:
+  push:
+    branches: [main]
+    paths: ["devices/web-intake/**", ".github/workflows/web-intake.yml"]
+  pull_request:
+    paths: ["devices/web-intake/**", ".github/workflows/web-intake.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  web-intake:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: devices/web-intake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: devices/web-intake/package-lock.json
+      - run: npm ci --no-fund --no-audit
+      - run: make lint imports vuln test bundle
+        timeout-minutes: 10

@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import signal
 import subprocess
 import sys
 import wave
@@ -11,6 +12,7 @@ import pytest
 
 from reachy_sage_voice import local
 from reachy_sage_voice.local import FileMedia
+from reachy_sage_voice.pipeline import RobotLinkLostError
 from reachy_sage_voice.transport import to_float32
 
 TICK_S = 1 / 16  # exact in binary: 1000 samples at 16 kHz
@@ -86,7 +88,7 @@ def declared(monkeypatch, env):
     """Return the manifest ``talk`` hands the run, and check the run is given no moves."""
     seen = {}
 
-    async def run(media, play_emote, moves, env, session):
+    async def run(media, play_emote, moves, env, session, **kwargs):
         seen.update(session.manifest, moves=moves)
 
     monkeypatch.setattr(local, "run", run)
@@ -275,3 +277,132 @@ def test_a_mac_with_no_robot_talks_on_its_own_token_alone(monkeypatch):
     monkeypatch.setattr(local, "talk", talk)
     local.main([])
     assert unset == [[]]
+
+
+# --- a microphone that gives nothing ------------------------------------------------
+
+
+def on_this_mac(monkeypatch, talk, audio=None):
+    """Run ``make talk`` with the settings taken as right and no real device opened."""
+    monkeypatch.setattr(local, "check", lambda env, required, reach: None)
+    monkeypatch.setattr(local, "sdk_audio", lambda: audio or FakeAudio())
+    monkeypatch.setattr(local, "talk", talk)
+    local.main([])
+
+
+def test_a_microphone_that_gives_no_audio_ends_in_one_line_naming_the_macs_setting(monkeypatch):
+    async def talk(media):
+        raise RobotLinkLostError("no audio from the robot's mic for 5 s")
+
+    with pytest.raises(SystemExit) as stopped:
+        on_this_mac(monkeypatch, talk)
+    line = stopped.value.code
+    assert line == local.NO_SOUND_LINE and "\n" not in line
+    assert "System Settings, Privacy & Security, Microphone" in line and "robot" not in line
+
+
+class Microphone(FakeAudio):
+    """Delivers the given stereo chunks, as the SDK does, then nothing."""
+
+    def __init__(self, chunks):
+        super().__init__()
+        self._chunks = iter(chunks)
+
+    def get_audio_sample(self):
+        return next(self._chunks, None)
+
+
+def printed(chunks, capsys):
+    media = local.DeviceMedia(Microphone(chunks))
+    heard = []
+    while (chunk := media.get_audio_sample()) is not None:
+        heard.append(chunk)
+    assert len(heard) == len(chunks)  # every sample still goes to the pipeline
+    return [line for line in capsys.readouterr().out.splitlines() if line != local.READY]
+
+
+ZEROS = np.zeros((320, 2), dtype=np.float32)  # 20 ms
+SECOND = 50
+
+
+def test_ten_seconds_of_exact_zeros_print_the_line_once_and_go_on(capsys):
+    assert printed([ZEROS] * 9 * SECOND, capsys) == []
+    assert printed([ZEROS] * 60 * SECOND, capsys) == [local.NO_SOUND_LINE]
+
+
+def test_a_silent_microphone_shows_the_same_fix_in_the_window_until_sound_comes(capsys):
+    media = local.DeviceMedia(Microphone([ZEROS] * 10 * SECOND + [ZEROS + 0.1]))
+    window = local.Window(lambda: media.level, note=lambda: media.note)
+    try:
+        for _ in range(10 * SECOND):
+            media.get_audio_sample()
+        assert window.status() == local.NO_SOUND_LINE
+        assert "System Settings, Privacy & Security, Microphone" in window.status()
+        media.get_audio_sample()  # the person turned it on
+        assert window.status() == local.READY
+    finally:
+        window.close()
+
+
+def test_a_quiet_but_live_microphone_is_never_called_silent(capsys):
+    # The least a 16-bit microphone can say: one sample one step from zero, every 5 s.
+    faint = ZEROS.copy()
+    faint[7, 1] = -1 / 32768
+    room = ([ZEROS] * (5 * SECOND - 1) + [faint]) * 12  # a minute
+    assert printed(room, capsys) == []
+    noise = np.random.default_rng(0).integers(-1, 2, (60 * SECOND, 320, 2)) / 32768
+    assert printed(list(noise.astype(np.float32)), capsys) == []
+
+
+
+def test_the_first_sound_read_says_ready_once_in_terminal_and_to_the_window(capsys):
+    media = local.DeviceMedia(Microphone([ZEROS, ZEROS]))
+    assert media.note == ""  # nothing read yet: the window says it is starting
+    media.get_audio_sample()
+    media.get_audio_sample()
+    assert capsys.readouterr().out.splitlines() == [local.READY] and media.note == local.READY
+
+
+def test_the_microphone_adapter_knows_how_loud_it_is_now():
+    audio = Microphone([np.full(320, 0.5, dtype=np.float32), np.zeros(320, dtype=np.float32)])
+    media = local.DeviceMedia(audio)
+    assert media.level == 0.0
+    media.get_audio_sample()
+    assert media.level == pytest.approx(0.5)
+    media.get_audio_sample()
+    assert media.level == 0.0
+
+
+@pytest.mark.parametrize("on_devices", [True, False])
+def test_talking_on_this_mac_opens_the_window_and_wav_files_open_none(
+        monkeypatch, tmp_path, capsys, on_devices):
+    opened, sessions, kills = [], [], []
+    monkeypatch.setattr(local.os, "kill", lambda pid, sig: kills.append((pid, sig)))
+
+    async def run(media, *args, session=None, **kwargs):
+        sessions.append(session)
+
+    monkeypatch.setattr(local, "run", run)
+    monkeypatch.setattr(local.webbrowser, "open", opened.append)
+    media = local.DeviceMedia(FakeAudio()) if on_devices else FileMedia([], tmp_path / "out.wav")
+    asyncio.run(local.talk(media, {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:1",
+                                   "SAGE_VOICE_LOCAL_TOKEN": "t"}))
+    assert len(opened) == on_devices and isinstance(sessions[0], local.Shown) == on_devices
+    if on_devices:
+        media.note = local.READY
+        assert sessions[0]._window.status() == local.READY
+        assert local.STOP_LINE in capsys.readouterr().out
+        sessions[0]._window.stop()  # Stop in the window is Control-C: the same clean end
+        assert kills == [(os.getpid(), signal.SIGINT)]
+
+
+def test_the_slow_first_open_of_the_microphone_says_so_before_it_starts(monkeypatch, capsys):
+    """The first open scans GStreamer's plugins for a minute in silence: it looks hung."""
+    import types
+
+    seen = []
+    fake = types.ModuleType("reachy_mini.media.audio_gstreamer")
+    fake.GStreamerAudio = lambda: seen.append(capsys.readouterr().out) or "audio"
+    monkeypatch.setitem(sys.modules, "reachy_mini.media.audio_gstreamer", fake)
+    assert local.sdk_audio() == "audio"
+    assert seen == [local.STARTING_LINE + "\n"]

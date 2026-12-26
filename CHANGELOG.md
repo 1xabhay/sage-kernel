@@ -297,6 +297,9 @@ once 0.5.0 has used it: going back needs the backup (docs/DEPLOYING.md).
 
 ### Added
 
+- `python3 -m evals.halumem`: HaluMem, a public benchmark of memory and of what is made up, put to a throwaway
+  kernel, written in the file its own evaluator reads. The dataset stays outside the repository.
+  [evals/README.md](evals/README.md).
 - `python3 -m evals.model_bench`: should Sage switch to another small model? 117 invented questions, scored by code, put
   to the model alone and to the whole Sage, two models compared in pairs, and a switch rule written before any model was
   run. No model has been run on it yet. [evals/README.md](evals/README.md#switch-should-sage-use-another-small-model).

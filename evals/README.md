@@ -196,6 +196,47 @@ python3 -m evals.noise compare evals/local/noise/memory.jsonl evals/local/noise/
   lucky guess (the control bounds that), and `write` is judged when the first probe is asked, so a kernel
   that writes only after a conversation ends shows no write within a single sitting.
 
+## HaluMem: a public benchmark, on the same kernel
+
+`halumem.py` puts [HaluMem](https://github.com/MemTensor/HaluMem) (EMNLP 2026) to a throwaway kernel. It measures
+what a memory keeps, what it updates, what it answers, and how much of that was made up. Its table is public and
+takes outside results, for all three tasks and all 20 people.
+
+```sh
+python3 -m evals.halumem ~/bench-data/HaluMem-Medium.jsonl --limit 2     # a sample: does it run at all
+python3 -m evals.halumem ~/bench-data/HaluMem-Medium.jsonl               # all of it; the same command goes on after a stop
+```
+
+- **Only with Sage stopped**, as every eval here.
+- **The data** is [on Hugging Face](https://huggingface.co/datasets/IAAR-Shanghai/HaluMem), 34 MB, CC BY-NC-ND 4.0:
+  non-commercial use, and no sharing of changed copies. The harness refuses a file inside this repository. The
+  results hold the dataset's text, so they stay in `evals/local/` too. Its authors allow
+  [publishing code and total scores](https://github.com/MemTensor/HaluMem/issues/13).
+- **Both sides of each conversation are the dataset's.** A stand-in model server gives the kernel the dataset's
+  reply to each line. Only the questions reach Ollama; the kernel keeps what was said with no model.
+- **Each question is asked of a copy of the kernel's state**, once the conversation is closed and written. So no
+  question is remembered, and no answer helps the next.
+- **What Sage is told beside the question:** "I'm <name>." The other systems get the name too. The body types, and has no
+  voiceprint: what a new person gets.
+- **What it writes:** `sage_eval_results.jsonl`, the file HaluMem's own `evaluation.py` reads, and `meta.json`: the
+  hashes of the data, kernel, character and harness, and how many lines went unanswered, came back changed by
+  the kernel's guards, or were not written to memory in time. Results of two different runs are never mixed.
+- **How long:** 1,387 conversations, 30,073 lines, 3,467 questions. About 10 to 17 hours (estimated from the ledger's
+  speeds and a run on a fake model; not measured). A stop loses at most the person under way.
+- **To score it**, in HaluMem's own checkout: copy the file to `eval/results/memos-sage/memos_eval_results.jsonl` and
+  run `python evaluation.py --frame memos --version sage`. The evaluator takes only the names it knows; `memos` is
+  just the file's name here. The harness itself scores nothing. The evaluator needs a judge model, GPT-4o for the public table. That costs money and
+  sends the dataset's invented text out, nothing of the owner's. A local judge costs nothing, and its scores
+  cannot be put beside the table's.
+
+**The rules.** The first complete run is the result, and is published whatever it says. `--limit` is for finding
+crashes, never for tuning: HaluMem has no separate practice set. Report the correct, made-up and left-out rates
+together: a system that always says "I don't know" makes nothing up.
+
+**The same ruler for a rival.** A rival runs through the same questions if it can be given the dataset's replies, a
+moved clock, and a copy of its state for each question. One that talks to Ollama can be given the same stand-in.
+Use its own released app and default settings, the same model where it allows, and the same judge. Say
+what could not be made equal.
 ## Switch: should Sage use another small model
 
 `model_bench.py` answers one question: should Sage switch from its present model to a challenger? It asks both the

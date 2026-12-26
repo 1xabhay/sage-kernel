@@ -7,13 +7,13 @@ const PAGE = 100;
 export function asksAfter(sql: SqlStorage, cursor: number) {
   const rows = sql
     .exec<Record<string, string | number | null>>(
-      "SELECT seq, id, channel, sender, contact, body, urgency, status, created_at FROM asks WHERE seq > ? ORDER BY seq LIMIT ?",
+      "SELECT seq, id, channel, sender, contact, body, urgency, spam, status, created_at FROM asks WHERE seq > ? ORDER BY seq LIMIT ?",
       cursor, PAGE,
     )
     .toArray();
   const asks = rows.map((r) => ({
     id: r.id, door: r.channel, from: r.sender, shownAs: `claims to be ${r.sender}`, contact: r.contact,
-    want: r.body, urgency: r.urgency, status: r.status, createdAt: r.created_at,
+    want: r.body, urgency: r.urgency, spam: r.spam === 1, status: r.status, createdAt: r.created_at,
   }));
   return { asks, cursor: rows.length ? (rows[rows.length - 1].seq as number) : cursor };
 }

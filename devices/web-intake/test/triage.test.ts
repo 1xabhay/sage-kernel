@@ -5,7 +5,7 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import { type Complete, MODEL, type Message, TRIAGE_MODEL, workersAi } from "../src/model";
-import { TRIAGE_LINE, fallbackUrgency, parseTriage, rulesUrgency, triage } from "../src/triage";
+import { TRIAGE_LINE, fallbackUrgency, parseSpam, parseTriage, rulesUrgency, spamSignals, triage } from "../src/triage";
 import { chatTurn, openSession } from "../src/visitor";
 import type { Intake } from "../src/index";
 import { PHONE } from "./helpers";
@@ -36,17 +36,17 @@ describe("triage", () => {
   const ask = { door: "agent" as const, from: "bot", claimed: "low" as const, text: "a want" };
 
   it("takes the model's judgment, not the claim", async () => {
-    expect(await triage(says("urgent"), ABOUT, ask)).toBe("urgent");
-    expect(await triage(says("normal"), ABOUT, { ...ask, claimed: "urgent" })).toBe("normal");
-    expect(await triage(says("low"), ABOUT, ask)).toBe("low");
+    expect((await triage(says("urgent"), ABOUT, ask)).urgency).toBe("urgent");
+    expect((await triage(says("normal"), ABOUT, { ...ask, claimed: "urgent" })).urgency).toBe("normal");
+    expect((await triage(says("low"), ABOUT, ask)).urgency).toBe("low");
   });
 
   it("a failed call or an unreadable answer falls back to the rules, never to urgent", async () => {
     const boom: Complete = async () => { throw new Error("quota"); };
     const leak = { ...ask, claimed: "urgent" as const, text: "Sage leaks API keys, a vulnerability" };
-    expect(await triage(boom, ABOUT, leak)).toBe("normal");
-    expect(await triage(async () => "URGENT URGENT", ABOUT, leak)).toBe("normal");
-    expect(await triage(async () => '{"urgency": "critical"}', ABOUT, leak)).toBe("normal");
+    expect(await triage(boom, ABOUT, leak)).toEqual({ urgency: "normal", spam: false });
+    expect(await triage(async () => "URGENT URGENT", ABOUT, leak)).toEqual({ urgency: "normal", spam: false });
+    expect(await triage(async () => '{"urgency": "critical"}', ABOUT, leak)).toEqual({ urgency: "normal", spam: false });
   });
 
   it("the ask is escaped data in an <ask> block, the claim inside it; only the public about reaches the model", async () => {
@@ -140,5 +140,94 @@ describe("the triage model", () => {
     expect(seen.filter((x) => !x.triage).map((x) => x.model)).toEqual([MODEL]);
     expect(TRIAGE_MODEL).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
     expect(MODEL).toBe("@cf/meta/llama-3.1-8b-instruct-fp8-fast");
+  });
+});
+
+// Spam is part of the same triage call (evals/spam): fail toward legit, and spam never pushes.
+describe("spam, in the triage call", () => {
+  const ask = { door: "visitor" as const, text: "a want" };
+  const answer = (u: string, spam: unknown): Complete => async () => `{"urgency": "${u}", "spam": ${JSON.stringify(spam)}, "reason": "r"}`;
+
+  it("the prompt asks for spam in the same JSON, with abuse and specific pitches as not spam", () => {
+    expect(TRIAGE_LINE).toContain('"spam": true | false');
+    expect(TRIAGE_LINE).toMatch(/rude|abus/i);
+  });
+
+  it("takes the model's spam answer; only a plain true is spam", async () => {
+    expect(await triage(answer("normal", true), ABOUT, ask)).toEqual({ urgency: "normal", spam: true });
+    expect(await triage(answer("normal", false), ABOUT, ask)).toEqual({ urgency: "normal", spam: false });
+    expect(await triage(answer("normal", "true"), ABOUT, ask)).toEqual({ urgency: "normal", spam: false });
+    expect(await triage(async () => '{"urgency": "low"}', ABOUT, ask)).toEqual({ urgency: "low", spam: false });
+  });
+
+  it("the no-model signals flag only plain spam, and add to the model's answer", async () => {
+    const seo = "Cheap SEO services and guest posts on DA 50+ sites, rank #1 on Google. Reply for price list.";
+    expect(spamSignals(seo)).toBe(true);
+    expect(await triage(answer("normal", false), ABOUT, { ...ask, text: seo })).toEqual({ urgency: "normal", spam: true });
+  });
+
+  it("a failed or unreadable model answer is not spam, even when the signals say spam", async () => {
+    const seo = "Buy backlinks: do-follow guest posts, $50 per link.";
+    expect(spamSignals(seo)).toBe(true);
+    expect((await triage(async () => { throw new Error("quota"); }, ABOUT, { ...ask, text: seo })).spam).toBe(false);
+    expect((await triage(async () => "nonsense", ABOUT, { ...ask, text: seo })).spam).toBe(false);
+  });
+
+  it.each([
+    ["Sage leaks other visitors' asks. Proof: https://a.example/1 https://a.example/2", false],
+    ["Is Sage free? Do I need to pay for Workers AI?", false],
+    ["Your bot deleted my notes, this is garbage, fix it.", false],
+    ["I won a hackathon prize with a fork of Sage! https://github.com/x/y", false],
+    ["Grow your business: http://a.co/x http://b.co/y http://c.co/z http://d.co/w", true],
+    ["Best online casino, 200 free spins, play now", true],
+    ["Buy Viagra online without prescription", true],
+  ])("spamSignals(%s) = %s", (text, want) => expect(spamSignals(text)).toBe(want));
+
+  it("parseSpam reads a JSON true only", () => {
+    expect(parseSpam('{"spam": true}')).toBe(true);
+    expect(parseSpam('{"spam":false}')).toBe(false);
+    expect(parseSpam("spam: yes")).toBe(false);
+  });
+});
+
+describe("a spam ask never pushes, is stored as spam, and the visitor gets the normal reply", () => {
+  const both = (u: string, spam: boolean): Complete => async (m) =>
+    isTriage(m) ? `{"urgency":"${u}","spam":${spam}}` : `Thanks, noted.\nASK {"from":"Ann","want":"w","urgency":"urgent"}`;
+
+  it("visitor door: urgent and spam stores spam = 1 and does not push", async () => {
+    const onUrgent = vi.fn(async () => {});
+    const { row, reply } = await runInDurableObject(env.INTAKE.getByName(`spam-v-${Math.random()}`), async (_o, { storage: { sql } }) => {
+      const sid = openSession(sql, "line", Date.now())!;
+      const t = await chatTurn(sql, { sid, text: "hello", now: Date.now() }, { complete: both("urgent", true), about: ABOUT, onUrgent });
+      return { row: sql.exec("SELECT urgency, spam FROM asks").one(), reply: t.reply };
+    });
+    expect(row).toEqual({ urgency: "urgent", spam: 1 });
+    expect(onUrgent).not.toHaveBeenCalled();
+    expect(reply).toContain("Thanks, noted.");
+  });
+
+  it("visitor door: a later turn judged not spam clears the flag", async () => {
+    const spam = await runInDurableObject(env.INTAKE.getByName(`spam-v2-${Math.random()}`), async (_o, { storage: { sql } }) => {
+      const sid = openSession(sql, "line", Date.now())!;
+      await chatTurn(sql, { sid, text: "a", now: Date.now() }, { complete: both("normal", true), about: ABOUT });
+      await chatTurn(sql, { sid, text: "b", now: Date.now() }, { complete: both("normal", false), about: ABOUT });
+      return sql.exec("SELECT spam FROM asks").one().spam;
+    });
+    expect(spam).toBe(0);
+  });
+
+  it("agent door: urgent and spam stores spam = 1 and does not push", async () => {
+    const push = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 201 }));
+    const row = await runInDurableObject(env.INTAKE.getByName(`spam-a-${Math.random()}`), async (o: Intake, { storage: { sql } }) => {
+      o.complete = both("urgent", true);
+      o.about = ABOUT;
+      sql.exec("INSERT INTO push_subs (endpoint, createdAt) VALUES (?, 0)", PHONE);
+      const token = await o.submit({ door: "agent", from: "bot", want: "w", urgency: "urgent" }, "198.51.100.98", "https://x.example");
+      expect(token).toBeTruthy(); // the agent gets the normal answer
+      return sql.exec("SELECT urgency, spam FROM asks").one();
+    });
+    expect(push.mock.calls.filter(([u]) => String(u) === PHONE)).toHaveLength(0);
+    push.mockRestore();
+    expect(row).toEqual({ urgency: "urgent", spam: 1 });
   });
 });

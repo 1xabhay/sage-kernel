@@ -202,14 +202,17 @@ function card(a: Record<string, SqlStorageValue>): string {
 
 function list(sql: SqlStorage, csrf: string, key: string | null): Response {
   const rows = sql
-    .exec("SELECT id, channel, sender, body, urgency, status, created_at FROM asks " +
+    .exec("SELECT id, channel, sender, body, urgency, spam, status, created_at FROM asks " +
       "ORDER BY urgency = 'urgent' DESC, created_at DESC")
     .toArray();
-  const open = rows.filter((r) => r.status === "open");
+  // Open spam waits, closed, at the bottom: never deleted, never in "Needs you" (evals/spam).
+  const spam = rows.filter((r) => r.status === "open" && r.spam === 1);
+  const open = rows.filter((r) => r.status === "open" && r.spam !== 1);
   const done = rows.filter((r) => r.status !== "open");
   let html = '<p class="note">Unverified: names and addresses are what each sender says.</p><h2>Needs you</h2>' +
     (open.length ? open.map(card).join("") : '<p class="note">Nothing needs you right now.</p>');
   if (done.length) html += `<h2>Done</h2>${done.map(card).join("")}`;
+  if (spam.length) html += `<details><summary>Probably spam (${spam.length})</summary>${spam.map(card).join("")}</details>`;
   html += alerts(csrf, key);
   html += `<footer><form method="post" action="/owner/logout-all">${csrfField(csrf)}` +
     '<button class="quiet">Log out on every device</button></form></footer>';

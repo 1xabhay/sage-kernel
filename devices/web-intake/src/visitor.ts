@@ -193,7 +193,7 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
   } catch {
     // The model failed (budget, network): the fixed reply, and the ask is still saved.
   }
-  const urgency = await judged;
+  const { urgency, spam } = await judged;
   // The owner may have erased this chat while the model ran: then write nothing.
   if (!sql.exec("SELECT 1 FROM visitor_sessions WHERE sid = ?", t.sid).toArray().length)
     return ENDED;
@@ -216,6 +216,8 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
       "sender = ?1, contact = ?2, body = ?3, urgency = ?4 WHERE id = ?5 AND status = 'open'",
     ask.from, ask.contact ?? null, ask.want, ask.urgency, ask.id,
   );
-  if (ask.urgency === "urgent") await deps.onUrgent?.(ask.id);
+  // Spam is flagged for the owner's list only: the visitor gets the same reply, and spam never pushes.
+  sql.exec("UPDATE asks SET spam = ? WHERE id = ? AND status = 'open'", Number(spam), ask.id);
+  if (ask.urgency === "urgent" && !spam) await deps.onUrgent?.(ask.id);
   return isNew ? { status: 200, reply, link } : { status: 200, reply };
 }

@@ -62,7 +62,8 @@ MAX_FACT = 120  # characters of a record the owner types, and of a long line whe
 # 60 ms to a prompt and 40 ms to a commit (5,000: 20 and 9); an SQLite FTS5 table, in both Pythons, if that is too slow.
 MAX_RECORDS = 20000
 # How much memory a prompt shows, the one setting of it: more for a model that reads more.
-RECALL_CHARS = 600  # the block at the end of the system prompt, and at most as much on the newest line (`_recalled`)
+RECALL_CHARS = 600  # at most this much on the newest line (`_recalled`), and an earlier line kept whole
+FRONT_LINES = 413  # in the block at the end of the system prompt, the room for what is remembered, whatever its header
 # The block holds what was said today or up to this many days back; anything older shows only when a line asks for it,
 # so Sage asks after last night's plans and not after last week's. ponytail: a guess.
 # What stays true (LASTING) and names no day fills the room that is left, however old.
@@ -81,6 +82,7 @@ READ_BACK = 5  # records read aloud when asked what it remembers
 # window can ride like any line.
 EARLIER, EARLIER_SHOWN = _PROMPT["earlier"], 2
 MEMORY, UNPLACED, NOTHING_YET, NO_NAME = (_PROMPT[key] for key in ("memory", "memory_unplaced", "memory_none", "memory_no_name"))
+BLOCK_CHARS = len(MEMORY) + FRONT_LINES  # the block: its header, and the lines' own room
 # In place of the block on a guest's turn (owner, 2026-11-23: memory is the owner's; a guest cannot read it back).
 # ponytail: wording unmeasured on any model; whatever the model makes of it, the records are not in its prompt.
 WITHHELD = _PROMPT["memory_withheld"]
@@ -1285,13 +1287,13 @@ def _front(facts, today) -> list[dict]:
     lasting = _lasting(r for r in rest if not _recent(r, today))
     wanted = [*name, *sorted(lately, key=lambda r: not TIMELY.search(r["text"])), *noted, *lasting]
     shown = _fitting(sorted(wanted, key=lambda r: r["who"] != "owner"), today, MEMORY,
-                     RECALL_CHARS - (0 if name else len(NO_NAME) + 1))
+                     BLOCK_CHARS - (0 if name else len(NO_NAME) + 1))
     order = [r["id"] for r in (*lately, *noted, *lasting)]
     return sorted(shown, key=lambda r: (r["kind"] != "name", r["kind"] != "name" and order.index(r["id"])))
 
 
 def recall(facts, today=None, named: bool = False) -> str:
-    """What Sage remembers, for the end of the system prompt: at most RECALL_CHARS, with the few words that say it knows
+    """What Sage remembers, for the end of the system prompt: at most BLOCK_CHARS, with the few words that say it knows
     no name, unless one is `named` in the conversation. It is a function of the records and the day, and the records
     change only between conversations, or when the owner forgets or fixes one."""
     shown = _front(facts, today)

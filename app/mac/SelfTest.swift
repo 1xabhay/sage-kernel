@@ -33,44 +33,44 @@ func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); exit(1
     }
 
     static func whyItStopped(_ kernel: String) {
-        func why(_ status: Int32 = 2, _ lines: [String] = [], docker: String = "docker --context colima",
-                 dockerUp: Bool? = nil, native: Bool = false, micDenied: Bool = false) -> Trouble {
-            whyStopped(status: status, lines: lines, docker: docker, dockerUp: dockerUp, native: native, micDenied: micDenied)
+        func why(_ status: Int32 = 2, _ lines: [String] = [], micDenied: Bool = false) -> Trouble {
+            whyStopped(status: status, lines: lines, micDenied: micDenied)
         }
-        let again = "then quit Sage and open it again."
-        check(why(0) == Trouble(cause: "Sage has stopped.", fix: "To talk again, quit Sage and open it again."), "a clean stop")
-        check(why(2, [kernel], dockerUp: false) == Trouble(cause: "Docker is not running, and Sage needs it.",
-              fix: "Type \"colima start\" in Terminal, wait one minute, \(again)"), "Colima is off")
-        check(why(2, [kernel], docker: "docker", dockerUp: false).fix == "Start Docker, wait one minute, \(again)", "another Docker")
-        let silent = "Sage's main part, the kernel, does not answer."
-        check(why(2, [kernel], dockerUp: true) == Trouble(cause: silent,
-              fix: "Type \"docker --context colima start sage-kernel-kernel-1\" in Terminal, \(again)"), "the kernel in Docker")
-        check(why(2, [kernel]).cause == silent, "Docker not known to be off is not blamed")
-        check(why(2, [kernel], dockerUp: false, native: true) == Trouble(cause: silent,
-              fix: "Type \"make -C ~/sage-kernel sage-up\" in Terminal, \(again)"), "the kernel without Docker")
-        check(why(2, ["cannot reach SAGE_VOICE_TTS_URL (http://127.0.0.1:8782): start it"], micDenied: true)
-              == Trouble(cause: "The part of Sage that hears or speaks does not answer.",
-                         fix: "Read the log at ~/Library/Logs/reachy-sage/app.log, \(again)"), "the speech services")
-        check(why(2, micDenied: true) == Trouble(cause: "Sage is not allowed to use the microphone.",
-              fix: "Turn on Sage in System Settings, Privacy & Security, Microphone, \(again)"), "the microphone")
-        // Docker is only asked about when the kernel is the trouble: off, with no such line, it is not the cause.
-        for unknown in [why(), why(15, ["make: *** [talk] Error 1"], dockerUp: false)] {
-            check(unknown == Trouble(cause: "Sage has stopped, and the cause is unknown.",
-                  fix: "Read the log at ~/Library/Logs/reachy-sage/app.log, \(again)"), "an unknown cause says so")
+        check(why(0) == Trouble(cause: "Sage has stopped.", fix: "It is not listening now.", action: .restart), "a clean stop")
+        check(why(2, [kernel]) == Trouble(cause: "A part of Sage is not running.",
+              fix: "Sage can start it for you. It can take a few minutes.", action: .startParts), "the kernel")
+        check(why(2, ["cannot reach SAGE_VOICE_TTS_URL (http://127.0.0.1:8782): start it"], micDenied: true).action == .startParts,
+              "the speech services")
+        check(why(2, micDenied: true).action == .microphone, "the microphone")
+        for unknown in [why(), why(15, ["make: *** [talk] Error 1"])] {
+            check(unknown.cause == "Sage has stopped, and the cause is unknown." && unknown.action == .restart && unknown.log,
+                  "an unknown cause says so")
         }
+        // Someone who only knows the app has no command line: nothing on show may send them there.
+        let all = [why(0), why(2, [kernel]), why(), micRefused, partsFailed(docker: "docker --context colima"),
+                   partsFailed(docker: "docker"), repairFailed, whyNoAnswer(micDenied: false, refused: true, models: nil, model: "m")!,
+                   whyNoAnswer(micDenied: false, refused: false, models: [], model: "m")!]
+        for trouble in all {
+            let words = (trouble.cause + " " + trouble.fix).lowercased()
+            check(!["terminal", "type ", "make ", "~/"].contains { words.contains($0) }, "no command line: \(words)")
+            check(trouble.action != nil, "a button for: \(words)")
+        }
+        check(partsFailed(docker: "docker").fix.contains("Open Docker"), "a Docker that is not Sage's to start")
+        let launch = Launch(home: "/h/someone", environment: [:])
+        check(launch.command(for: .startParts)! == ["/usr/bin/make", "-C", "/h/someone/sage-kernel", "sage-up"], "the parts")
+        check(launch.command(for: .pull("q; rm x"))! == ["/usr/bin/env", "ollama", "pull", "q; rm x"], "a model's name is one word")
+        check(launch.command(for: .restart) == nil && launch.command(for: .microphone) == nil, "nothing to run")
     }
 
     static func whyItCannotAnswer() {
         func why(refused: Bool = false, _ models: [String]? = nil, model: String = "qwen3:4b", micDenied: Bool = false) -> Trouble? {
             whyNoAnswer(micDenied: micDenied, refused: refused, models: models, model: model)
         }
-        check(why(refused: true) == Trouble(cause: "Ollama is not running, so Sage cannot answer.",
-              fix: "Open the Ollama app, or type \"ollama serve\" in Terminal."), "Ollama is off")
-        check(why(["other:latest"]) == Trouble(cause: "The language model qwen3:4b is missing, so Sage cannot answer.",
-              fix: "Type \"ollama pull qwen3:4b\" in Terminal."), "the model is missing")
+        check(why(refused: true)?.action == .startOllama, "Ollama is off")
+        check(why(["other:latest"])?.action == .pull("qwen3:4b"), "the model is missing")
         check(why(["Qwen3:4b"]) == nil && why(["phi4-mini:latest"], model: "phi4-mini") == nil, "the model is there")
         check(why() == nil, "an Ollama that is only slow is not blamed")
-        check(why(["qwen3:4b"], micDenied: true)?.cause == "Sage is not allowed to use the microphone.", "refused while it runs")
+        check(why(["qwen3:4b"], micDenied: true)?.action == .microphone, "refused while it runs")
 
         let env = "#SAGE_DOCKER=no\nSAGE_MODEL_URL=\nSAGE_MODEL = 'a=b' \n"
         check(setting("SAGE_MODEL", in: env) == "a=b", "a setting is read")
@@ -96,10 +96,10 @@ func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); exit(1
         let secret = "http://127.0.0.1:5123/s3cr3t/"
         let voice = run("echo \(secret); echo 'x | DEBUG    | said aloud' >&2; echo 'cannot reach SAGE_VOICE_STT_URL (u)' >&2; exit 2",
                         in: folder)
-        check(voice.trouble?.cause == "The part of Sage that hears or speaks does not answer.", "the child's last line is read")
+        check(voice.trouble?.cause == "A part of Sage is not running.", "the child's last line is read")
         let log = (try? String(contentsOfFile: voice.log, encoding: .utf8)) ?? ""
         check(log == """
-            The part of Sage that hears or speaks does not answer.
+            A part of Sage is not running.
             exit code 2
             cannot reach SAGE_VOICE_STT_URL
 
@@ -132,7 +132,28 @@ func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); exit(1
 
             """, "the log has the cause, the exit code, and where each warning came from: \(kept)")
         check(run("exit 0", in: folder).trouble?.cause == "Sage has stopped.", "a clean stop is not an error")
-        check(run("exit 0", in: "/usr/bin").trouble == Trouble(cause: "Sage's folder, sage-kernel, is missing from your home folder or is not yours.",
-              fix: "Install Sage again, then quit Sage and open it again."), "no folder")
+        check(run("exit 0", in: "/usr/bin").trouble?.cause == "Sage's folder, sage-kernel, is missing from your home folder or is not yours.", "no folder")
+        theButtons(folder)
+    }
+
+    /// Start after a Stop runs the voice again; a repair that works does too, and one that fails says so.
+    static func theButtons(_ folder: String) {
+        var launch = Launch(home: "/h/someone", environment: [:])
+        (launch.executable, launch.arguments, launch.folder) = ("/bin/sh", ["-c", "echo run >> '\(folder)/runs'"], folder)
+        let voice = Voice(log: folder + "/logs/app.log")
+        func runs() -> Int { ((try? String(contentsOfFile: folder + "/runs", encoding: .utf8)) ?? "").split(separator: "\n").count }
+        func settle(_ done: () -> Bool) { let end = Date() + 20; while !done() && Date() < end { RunLoop.main.run(until: Date() + 0.05) } }
+        voice.start(launch)
+        settle { voice.stopped }
+        voice.act(.restart)
+        settle { runs() == 2 && voice.stopped }
+        check(runs() == 2 && voice.stopped, "Start runs the voice again")
+        voice.repair(["/usr/bin/true"], for: .startParts)
+        check(voice.busy != nil, "a repair on its way is on show")
+        settle { runs() == 3 && voice.stopped }
+        check(runs() == 3 && voice.busy == nil, "the voice starts once its parts are up")
+        voice.repair(["/usr/bin/false"], for: .startParts)
+        settle { voice.busy == nil }
+        check(runs() == 3 && voice.trouble?.cause == partsFailed(docker: "colima").cause, "a repair that failed says so")
     }
 }

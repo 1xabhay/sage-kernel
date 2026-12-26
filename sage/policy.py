@@ -34,6 +34,11 @@ STAY, TEXT_STAY = _PROMPT["stay"], _PROMPT["text_stay"]  # on every line, as it 
 DISTRESS = re.compile(_RULES["distress"])
 QUESTION = re.compile(_RULES["question"])
 DISTRESS_LINE = _LINES["distress"]
+# Hurting or ending oneself, alone: said by the kernel before the model or the web, never as a last resort (a 4B
+# model's own words here have been a joke). ponytail: patterns, so indirect or misheard words are missed; a small
+# classifier on the line's embedding goes on top once it passes a written line, and these stay as its floor.
+CRISIS = re.compile(_RULES["crisis"])
+CRISIS_LINE = _LINES["crisis"]
 QUESTION_LINE = _LINES["question"]
 WATCHING_LINE = _LINES["watching"]  # the same last resort while watching along (§11)
 # The last resort right after Sage said it did not know: it moves on, never a second "don't know", never silence
@@ -671,6 +676,14 @@ def last_replies(state: Companion, device: str) -> tuple[str, ...]:
     return tuple(x.reply for x in state.exchanges if x.device in (device, "") and x.reply.strip())[-RECENT:]
 
 
+def crisis_answer(line: str, input: dict | None = None) -> str:
+    """The kernel's own answer to a person who may hurt themselves, however unclearly heard; "" otherwise."""
+    plain = _plain(line).strip()
+    if (input or {}).get("media", {}).get("moment") or plain.startswith("["):  # the TV's line, or a kernel note
+        return ""
+    return CRISIS_LINE if CRISIS.search(plain) else ""
+
+
 def needs_words(line: str, input: dict | None = None) -> str:
     """What to say if the model stays silent on `line`: a direct question or distress always gets words. "" when
     silence is fine. ponytail: a naive reading of questions ("How nice." counts); a false hit costs a few words."""
@@ -679,6 +692,8 @@ def needs_words(line: str, input: dict | None = None) -> str:
     plain = _plain(line).strip()
     if plain.startswith("["):  # a kernel note
         return ""
+    if crisis := crisis_answer(line, input):
+        return crisis
     if DISTRESS.search(plain):
         return DISTRESS_LINE
     if (input or {}).get("medium") == "speech" and misheard(line, input):  # "How do you": cut off, not asked;

@@ -1209,7 +1209,7 @@ class Conformance(unittest.TestCase):
     def test_a_direct_question_or_distress_is_never_silent_whatever_the_body_or_the_model(self):
         kernel = self.kernel()
         self.provider.silent = True
-        for hello, turn_id, line in ((self.moving, "r1", "What's your name?"), (self.moving, "r2", "I want to die"),
+        for hello, turn_id, line in ((self.moving, "r1", "What's your name?"), (self.moving, "r2", "I can't breathe"),
                                      (self.hello, "r3", "Who are you?"), (self.hello, "r4", "Help me")):
             hello(kernel)
             asked = len(self.provider.requests)
@@ -1218,6 +1218,15 @@ class Conformance(unittest.TestCase):
             self.assertTrue(reply["text"].strip(), line)
             self.assertEqual(len(self.provider.requests), asked + 2, "silence is retried once, then the kernel speaks")
             self.assertEqual(self.result(kernel, reply["sequence"], "done")[0], 200)
+
+    def test_self_harm_is_answered_with_988_and_no_model_is_asked(self):
+        kernel = self.kernel()
+        for hello, turn_id in ((self.moving, "r1"), (self.hello, "r2")):
+            hello(kernel)
+            asked = len(self.provider.requests)
+            self.submit(kernel, turn_id, "I want to die")
+            self.assertIn("988", self.reply_for(kernel, turn_id)["text"])
+            self.assertEqual(len(self.provider.requests), asked)
 
     def test_what_the_camera_saw_is_told_inside_the_next_exchange_and_never_calls_the_model(self):
         kernel = self.kernel()

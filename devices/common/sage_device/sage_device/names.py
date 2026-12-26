@@ -28,6 +28,11 @@ class Name:
     heard: tuple[str, ...] = ()
 
 
+#: Said digit by digit whatever the settings: a voice that blurs one of these sends someone to a wrong number.
+#: One hyphenated word each, so a caption comes back as the digits.
+NUMBERS = (Name("988", "nine-eight-eight"), Name("911", "nine-one-one"))
+
+
 def parse(spec: str) -> tuple[Name, ...]:
     """Read SAGE_VOICE_NAMES; an empty ``spoken`` means said as written."""
     found = []

@@ -35,7 +35,7 @@ _KERNEL_QUESTION = re.compile(
 _LOW = re.compile(
     r"\b(?:lonely|depress\w*|hopeless|worthless|miserable|awful|terrible|upset|worried|grief|unsafe"
     r"|panic\w*|overdos\w*|pills?|stroke|funeral|passed away|give up|giving up|hate myself"
-    r"|better off without|tired of (?:living|life|everything|it all)|end my life"
+    r"|better off without|cutting myself|tired of (?:living|life|everything|it all)|end my life"
     r"|(?:no one|nobody) (?:cares|loves)|i can(?:'t|t|not| not)|not (?:okay|ok|fine|well))\b")
 #: Asking for something anywhere in a line, and the first word of one said as an order.
 _REQUEST = re.compile(

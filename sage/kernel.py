@@ -350,7 +350,11 @@ class Kernel:
 
     def _think(self, source: str, turn_id: str, prompt: CompiledPrompt, declared: dict, query: str = "") -> None:
         senses = declared["senses"]
+        with self.lock:
+            turn = policy.lane(self.state, source)
+            crisis = policy.crisis_answer(turn.text, turn.input)
         try:
+            query = "" if crisis else query  # these words never leave the Mac
             prompt = (self._look_up(source, turn_id, query, declared) if query else None) or prompt
         except Abandoned:
             return
@@ -367,6 +371,8 @@ class Kernel:
                                                      prompt.max_reply)
             self._commit(state, rows)
         try:
+            if crisis:  # before everything: never the model's own words
+                raise _Exact(json.dumps({"reply": crisis}))
             if memory:
                 raise _Exact(json.dumps({"reply": memory}))
             if exact := policy.clock_answer(line, self.local()):  # never guessed by the model

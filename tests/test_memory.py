@@ -405,7 +405,7 @@ class TheNextMorning(Home):
         self.assertIn("\n- They said last night: ", block)
         for line in self.SAID:
             self.assertIn(f'"{line}"', block)
-        self.assertLessEqual(len(policy.MEMORY + block), policy.RECALL_CHARS + len(policy.NO_NAME) + 1)
+        self.assertLessEqual(len(policy.MEMORY + block), policy.BLOCK_CHARS + len(policy.NO_NAME) + 1)
         with kernel.lock:
             greeting = policy.start_proactive(kernel.state, "reachy", "k1", "greet")[0]
         today = datetime.fromtimestamp(self.clock.now, UTC)
@@ -527,7 +527,7 @@ class WhatStaysTrue(unittest.TestCase):
         old = (30, "I like oolong tea.")
         self.assertEqual(policy.recall(self.facts(*lately), self.NOON), policy.recall(self.facts(old, *lately), self.NOON).replace(
             '\n- They said 4 weeks ago: "I like oolong tea."', ""))
-        self.assertLessEqual(len(policy.recall(self.facts(old, *lately), self.NOON)), policy.RECALL_CHARS)
+        self.assertLessEqual(len(policy.recall(self.facts(old, *lately), self.NOON)), policy.BLOCK_CHARS)
 
     def test_food_asks_for_what_someone_does_not_eat_however_much_else_is_kept(self):
         lately = [(1, f"I fixed shelf number {n} and it is straight again, which took most of the hour.") for n in range(12)]
@@ -862,7 +862,7 @@ class Recall(unittest.TestCase):
         facts = tuple(record(n, f"Fact number {n} " + "about the allotment " * 5, kind=("person", "like", "thread")[n % 3],
                              who=("owner", "unknown")[n % 2], at=float(n)) for n in range(1, 60))
         block = policy.recall(facts)
-        self.assertLessEqual(len(block), policy.RECALL_CHARS)
+        self.assertLessEqual(len(block), policy.BLOCK_CHARS)
         self.assertGreater(block.count("\n- "), 1)
 
     def test_with_nothing_remembered_the_block_says_so(self):
@@ -975,11 +975,11 @@ class When(Home):
         at = self.at
         many = tuple(record(n, f"Fact number {n} " + "about the allotment " * 5, kind=("person", "like", "thread")[n % 3],
                             who=("owner", "unknown")[n % 2], at=at(n)) for n in range(1, 60))
-        self.assertLessEqual(len(policy.recall(many, self.NOON)), policy.RECALL_CHARS)
+        self.assertLessEqual(len(policy.recall(many, self.NOON)), policy.BLOCK_CHARS)
         name = record(1, "Their name is Wren.", at=at(400))
         threads = tuple(record(n, f"Thing {n} is still open: " + "x" * 60, kind="thread", at=at(n)) for n in range(2, 9))
         block = policy.recall((name, *threads), self.NOON)
-        self.assertLessEqual(len(block), policy.RECALL_CHARS)
+        self.assertLessEqual(len(block), policy.BLOCK_CHARS)
         self.assertIn("- Their name is Wren. (said over a year ago)", block)
         kept = [n for n in range(2, 9) if f"Thing {n} " in block]
         self.assertEqual(kept, list(range(2, 2 + len(kept))))  # the newest stay

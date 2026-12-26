@@ -66,37 +66,32 @@ describe("only effects.ts sends (I2)", () => {
 
 describe("send() fetches only allowlisted https hosts, each with its one method (I2)", () => {
   afterEach(() => vi.restoreAllMocks());
-  const ics = "https://calendar.example/secret.ics";
-  const e = { SAGE_INTAKE_ICS_URL: ics };
 
-  for (const [url, method, env] of [
-    ["https://evil.example/x", "POST", e],
-    ["http://web.push.apple.com/x", "POST", e],
-    ["https://web.push.apple.com.evil.example/", "POST", e],
-    ["https://evil.example/notify.windows.com", "POST", e],
-    ["https://fcm.googleapis.com.evil.example/", "POST", e],
-    ["https://evilpush.services.mozilla.com/", "POST", e],
-    ["https://user@evil.example/", "POST", e],
-    ["not a url", "POST", e],
-    ["https://web.push.apple.com/x", "GET", e], // push services are POST only
-    ["https://ntfy.sh/", "POST", e], // gone: Web Push replaced it
-    ["https://calendar.example/secret.ics", "POST", e], // the ICS host is GET only
-    ["https://calendar.example/secret.ics", "GET", {}], // no ICS URL set: its host is not allowed
-    ["https://calendar.example/secret.ics", "GET", { SAGE_INTAKE_ICS_URL: "http://calendar.example/secret.ics" }],
+  for (const [url, method] of [
+    ["https://evil.example/x", "POST"],
+    ["http://web.push.apple.com/x", "POST"],
+    ["https://web.push.apple.com.evil.example/", "POST"],
+    ["https://evil.example/notify.windows.com", "POST"],
+    ["https://fcm.googleapis.com.evil.example/", "POST"],
+    ["https://evilpush.services.mozilla.com/", "POST"],
+    ["https://user@evil.example/", "POST"],
+    ["not a url", "POST"],
+    ["https://web.push.apple.com/x", "GET"], // push services are POST only
+    ["https://ntfy.sh/", "POST"], // gone: Web Push replaced it
+    ["https://calendar.example/secret.ics", "GET"], // gone: the calendar stays home
   ] as const)
-    it(`refuses ${method} ${url} (ICS ${JSON.stringify(env)}) and calls no fetch`, async () => {
+    it(`refuses ${method} ${url} and calls no fetch`, async () => {
       const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
-      await expect(send(env, url, { method })).rejects.toThrow();
+      await expect(send(url, { method })).rejects.toThrow();
       expect(spy).not.toHaveBeenCalled();
     });
 
-  it("sends a POST to each push service once, and a GET to the ICS host from env once", async () => {
+  it("sends a POST to each push service once", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
     const pushes = ["https://web.push.apple.com/x", "https://fcm.googleapis.com/fcm/send/x",
       "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-bn3p.notify.windows.com/w/?token=x"];
-    for (const p of pushes) await send(e, p, { method: "POST" });
-    await send(e, ics, { method: "GET" });
-    expect(spy).toHaveBeenCalledTimes(pushes.length + 1);
+    for (const p of pushes) await send(p, { method: "POST" });
+    expect(spy).toHaveBeenCalledTimes(pushes.length);
   });
 });
 
@@ -208,7 +203,7 @@ describe("only send() fetches, at run time (I2)", () => {
   it("a fetch outside send() is caught, and send()'s own is not", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
     await globalThis[("fe" + "tch") as "fetch"]("https://web.push.apple.com/x", { method: "POST" });
-    await send({}, "https://web.push.apple.com/x", { method: "POST" });
+    await send("https://web.push.apple.com/x", { method: "POST" });
     expect(takeOutside()).toEqual(["https://web.push.apple.com/x"]);
   });
 });

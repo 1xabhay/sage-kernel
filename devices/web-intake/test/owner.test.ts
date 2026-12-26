@@ -85,12 +85,14 @@ describe("owner pages", () => {
     expect(await count("approvals", "o2")).toBe(0);
     expect(await count("outbox", "o2")).toBe(0);
 
-    // Erase is a hard delete of one contact: the ask, its approval and its outbox row.
+    await inDO((sql) => sql.exec("INSERT INTO blasts (ask_id, hash, day, site) VALUES ('o1', 'h', 1, 's')"));
+    // Erase is a hard delete of one contact: the ask, its approval its outbox row and its blast rows.
     expect((await go("/owner/erase", form({ contact: "ann@example.com" }, cookie))).status).toBe(403);
     expect((await go("/owner/erase", form({ contact: "ann@example.com", csrf }, cookie))).status).toBe(303);
     expect(await inDO((sql) => sql.exec("SELECT COUNT(*) AS n FROM asks WHERE id = 'o1'").one().n)).toBe(0);
     expect(await count("approvals", "o1")).toBe(0);
     expect(await count("outbox", "o1")).toBe(0);
+    expect(await inDO((sql) => sql.exec("SELECT COUNT(*) AS n FROM blasts WHERE ask_id = 'o1'").one().n)).toBe(0);
     expect(await inDO((sql) => sql.exec("SELECT COUNT(*) AS n FROM asks WHERE id = 'o2'").one().n)).toBe(1);
   });
 });

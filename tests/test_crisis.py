@@ -77,7 +77,7 @@ class EndToEnd(unittest.TestCase):
                 self.addCleanup(directory.cleanup)
                 searched = []
                 kernel = Kernel(Journal(Path(directory.name) / "k.sqlite3"), lambda prompt, heard: json.dumps({"reply": "Hm."}),
-                                search=lambda query: searched.append(query) or ["x"])
+                                search=lambda query, seen=searched: seen.append(query) or ["x"])
                 kernel.hello("body", {"protocols": [1], "manifest": BODY})
                 for turn_id, said in (("t1", line), ("t2", "Okay.")):
                     kernel.event("body", {"kind": "submitted", "turn_id": turn_id, "text": said,

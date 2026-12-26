@@ -354,7 +354,6 @@ class Kernel:
             turn = policy.lane(self.state, source)
             crisis = policy.crisis_answer(turn.text, turn.input)
         try:
-            query = "" if crisis else query  # these words never leave the Mac
             prompt = (self._look_up(source, turn_id, query, declared) if query else None) or prompt
         except Abandoned:
             return

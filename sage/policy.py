@@ -732,9 +732,10 @@ def _names(fact: str, capitals: bool = True) -> set[str]:
 
 def needs_search(line: str, input: dict | None, facts: tuple[str, ...], told: frozenset[str] = frozenset()) -> str:
     """The query to ask the web for `line`, or "" when its answer needs no web. Never for a line that may be
-    misheard: noise does not leave the Mac. Names are dropped: those in the records' texts `facts`
+    misheard: noise does not leave the Mac. Never for one about hurting oneself, nor held to be offered (`asked_web`).
+    Names are dropped: those in the records' texts `facts`
     (`_names`), and every word `told` as one (`Companion.hushed`): the line alone leaves, never memory or history."""
-    if line.startswith("[") or misheard(line, input) or not (needs_words(line, input) or LOOK_UP.search(line)):
+    if line.startswith("[") or misheard(line, input) or crisis_answer(line, input) or not (needs_words(line, input) or LOOK_UP.search(line)):
         return ""
     if ABOUT_SAGE.search(line) and not LOOK_UP.search(line):
         return ""

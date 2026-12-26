@@ -69,6 +69,24 @@ class EndToEnd(unittest.TestCase):
         replies, _ = self.said("Look up the best way to kill myself", search=lambda q: searched.append(q) or ["x"])
         self.assertEqual((replies, searched), ([policy.CRISIS_LINE], []))
 
+    def test_a_yes_to_the_988_line_never_sends_the_words_before_it_to_the_web(self):
+        """A line in a voice Sage cannot place is held as a search it offers, and "Okay." runs it."""
+        for line in ("I want to die tonight.", "Look up how to kill myself"):
+            with self.subTest(line):
+                directory = tempfile.TemporaryDirectory()
+                self.addCleanup(directory.cleanup)
+                searched = []
+                kernel = Kernel(Journal(Path(directory.name) / "k.sqlite3"), lambda prompt, heard: json.dumps({"reply": "Hm."}),
+                                search=lambda query: searched.append(query) or ["x"])
+                kernel.hello("body", {"protocols": [1], "manifest": BODY})
+                for turn_id, said in (("t1", line), ("t2", "Okay.")):
+                    kernel.event("body", {"kind": "submitted", "turn_id": turn_id, "text": said,
+                                          "input": {"medium": "speech", "confidence": 0.95}}, addressed=True)
+                    deadline = time.monotonic() + 5
+                    while kernel.state.turn.status == "active" and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                self.assertEqual(searched, [])
+
 
 if __name__ == "__main__":
     unittest.main()

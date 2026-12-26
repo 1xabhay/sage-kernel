@@ -14,7 +14,7 @@ and hid real people as spam. This fix is the smallest change that could stop the
 
 1. One rule in the triage prompt, before the urgency rules: an ask that wants the owner to click a link, log
    in, verify an account, enter a code or pay is phishing (spam true, not urgent), even with security words.
-   A real security report (concrete steps or a location, no link to click, no login or code asked) stays
+   A real security report (concrete steps or where it happens, no link to click, no login or code asked) stays
    under the owner's rules.
 2. A code invariant: if spam is true (the model's answer or the code signals), urgency is never urgent.
 

@@ -1,5 +1,16 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { defineConfig } from "vitest/config";
+import { claimRun } from "./test-real/budget";
+
+// The eval cap (test-real/budget.ts): these runs share the live intake's Workers AI quota. One eval file a run,
+// as the budget counts per file, and one run a UTC day unless EVAL_FORCE=1, logged in evals/.runs (gitignored).
+const args = process.argv.slice(process.argv.indexOf("run") + 1).filter((a) => !a.startsWith("-") && !a.includes("vitest.real"));
+if (args.length !== 1) throw new Error("name one eval file to run, e.g. `npx vitest run -c vitest.real.config.ts phishing`");
+const runs = `${import.meta.dirname}/evals/.runs`;
+const day = `${runs}/${new Date().toISOString().slice(0, 10)}.json`;
+mkdirSync(runs, { recursive: true });
+writeFileSync(day, claimRun(existsSync(day) ? readFileSync(day, "utf8") : undefined, { at: new Date(), pid: process.pid, args: args[0], force: process.env.EVAL_FORCE === "1" }));
 
 // The real-model evals (evals/i6-real-model, evals/urgency, evals/spam): remote AI binding, the owner's Workers AI quota. Not in make test.
 export default defineConfig({

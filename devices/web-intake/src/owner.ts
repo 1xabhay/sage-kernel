@@ -27,9 +27,9 @@ const STYLE =
   ".go{background:#0071e3;color:#fff;font-weight:600}.quiet{background:none;color:#d70015;font-size:.85rem}" +
   ".back{text-decoration:none;color:#0071e3}footer{margin-top:2rem}" +
   "a.go{display:block;text-align:center;text-decoration:none;border-radius:12px;padding:.8rem;margin:.3rem 0}" +
-  "input{font:inherit;width:100%;box-sizing:border-box;padding:.8rem;border:1px solid #d2d2d7;border-radius:12px}" +
+  "input,textarea{font:inherit;width:100%;box-sizing:border-box;padding:.8rem;border:1px solid #d2d2d7;border-radius:12px}" +
   ".code{font-size:1.6rem;font-weight:600;letter-spacing:.15em;text-align:center}";
-const STYLE_HASH = "sha256-XtQvK/CDR1lBjkd/VOSJ/qD+6wTSObev76BBlka7nFc=";
+const STYLE_HASH = "sha256-JjFdMqu1eHvbbLq0wpfzsrEYiU+Uqa1fGHAhUEfoGx0=";
 const CSP = `default-src 'none'; style-src '${STYLE_HASH}'; form-action 'self'; frame-ancestors 'none'`;
 // Only the list runs a script, its own (the phone alerts button), and links the Home Screen app's manifest.
 const APP_CSP = `${CSP}; script-src 'self'; worker-src 'self'; manifest-src 'self'; img-src 'self'`;
@@ -224,17 +224,20 @@ async function askPage(sql: SqlStorage, id: string, csrf: string, ensureDraft: D
   const a = sql.exec("SELECT * FROM asks WHERE id = ?", id).toArray()[0];
   if (!a) return no(404);
   const who = String(a.contact ?? a.sender);
-  const decide = a.status === "open"
+  // Open: the draft is a plain textarea in the form, so the owner edits it before approving (no script).
+  const draft = a.status === "open" && a.draft
     ? `<form method="post">${csrfField(csrf)}<input type="hidden" name="hash" value="${await askHash(a)}">` +
+      `<textarea name="draft" rows="8" maxlength="4000" aria-label="Reply">${esc(a.draft)}</textarea>` +
       '<button class="go" name="decision" value="approve">Approve and send this reply</button>' +
       '<button name="decision" value="decline">Decline</button></form>'
-    : `<p class="note">You ${a.status === "approved" ? "approved" : "declined"} this ask.</p>`;
+    : `<div class="box">${esc(a.draft) || "No draft yet."}</div>` +
+      (a.status === "open" ? "" : `<p class="note">You ${a.status === "approved" ? "approved" : "declined"} this ask.</p>`);
   return page(
     String(a.sender),
     `<a class="back" href="/owner">‹ All asks</a>` +
       `<p class="meta">${urgentPill(a.urgency)} ${via(a.channel)} · ${ago(a.created_at)} · ${esc(a.contact ?? "no contact given")} (unverified)</p>` +
       `<h2>What they want</h2><div class="box">${esc(a.body)}</div>` +
-      `<h2>Sage's draft reply</h2><div class="box">${esc(a.draft) || "No draft yet."}</div>${decide}` +
+      `<h2>Sage's draft reply</h2>${draft}` +
       `<footer><form method="post" action="/owner/erase">${csrfField(csrf)}` +
       `<input type="hidden" name="contact" value="${esc(who)}">` +
       `<button class="quiet">Erase everything from ${esc(who)}</button></form></footer>`,
@@ -254,7 +257,14 @@ async function decideAsk(sql: SqlStorage, id: string, f: URLSearchParams): Promi
     sql.exec("UPDATE asks SET status = 'declined' WHERE id = ?", id);
     return page("Declined", '<p>Nothing was sent.</p><a class="back" href="/owner">‹ All asks</a>');
   }
-  if (!approve(sql, id, "send_email", String(f.get("hash")), now) || !(await release(sql, id, "owner", now)))
+  // The owner's edit of the draft, if the form sent one, is what goes out. The approval holds its hash.
+  const edited = f.get("draft")?.replace(/\r\n/g, "\n").trim().slice(0, 4000);
+  if (edited === "") return no(400);
+  if (edited !== undefined) {
+    sql.exec("UPDATE asks SET draft = ? WHERE id = ?", edited, id);
+    a.draft = edited;
+  }
+  if (!approve(sql, id, "send_email", await askHash(a), now) || !(await release(sql, id, "owner", now)))
     return no(409);
   sql.exec("UPDATE asks SET status = 'approved' WHERE id = ?", id);
   // The owner sends it from their own mail app and address, so the answer comes straight back to them.
@@ -290,7 +300,7 @@ export type Drafter = (askId: string) => Promise<void>;
 // env: the VAPID key for phone alerts (absent in tests that do not need them).
 export async function owner(
   req: Request, sql: SqlStorage, secret: string | undefined, ensureDraft: Drafter,
-  env: { SAGE_INTAKE_VAPID_PRIVATE?: string; SAGE_INTAKE_ICS_URL?: string } = {},
+  env: { SAGE_INTAKE_VAPID_PRIVATE?: string } = {},
 ): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;

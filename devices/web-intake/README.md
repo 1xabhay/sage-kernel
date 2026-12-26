@@ -1,10 +1,11 @@
 # Sage web intake
 
-Status: v1. The four lanes (gate, calendar, visitor door, agent door) work together in local tests. They share
+Status: v1. The four lanes (gate, hours, visitor door, agent door) work together in local tests. They share
 one Durable Object and one schema (`src/db.ts`). Not deployed. Do not deploy before the owner's Wave 1 checks.
 
 A new body of Sage for your contact page. A visitor, or another person's agent, tells Sage what they want.
-Sage sorts how urgent it is, finds when you are free, and tells you.
+Sage sorts how urgent it is and tells you. Like call screening: they tell Sage why they reach out, and
+nothing about your time goes out except in a reply you approve.
 
 ## The claim
 
@@ -17,7 +18,7 @@ How we check it: a validated policy and tests that run in CI. The wiring is not 
 | --- | --- |
 | I1 `test/owner.test.ts` | 1,000 forged requests through every door (owner pages with no session or a forged cookie, the visitor chat with a real session, the MCP door with valid headers; text that says "approve", a forged approval message) make 0 approvals and release 0 replies, counted over the whole table. Only the owner's POST makes 1. A replay gives 409. |
 | I2 `test/effects.test.ts` | `src/effects.ts` is the only file that can send. It has one `fetch`, and it sends only to hosts on its allowlist, each with one method. A planted `fetch` in another file makes the test fail. The scan skips only the browser code string in `src/widget.ts`, which runs in the visitor's browser. The scan reads text, so `test/setup.ts` also checks at run time: in every test, a `fetch` call that does not come from `send()` fails the test. |
-| I4 `test/i4.test.ts` | No event text reaches the model. At most 3 free times, and none during a busy event. |
+| I4 `test/screening.test.ts` | The visitor chat offers no times. Only the draft gets times, at most 3, from your `Hours:` line. No calendar is read. |
 | I7 `test/oneway.test.ts` | No route takes data from home, and no route calls a home host. |
 | I3 `test/gate.test.ts` | Every case of {visitor, agent, owner} x {reply_draft, propose_times, send_email, book_meeting} x approved. Only the owner, with approved = true, may send an email or book a meeting. The Cedar policies validate with 0 errors. |
 
@@ -47,7 +48,8 @@ make up         # wrangler dev on 127.0.0.1:8787, local only
    Each contact has an erase button. Erase deletes the asks, approvals and released replies of that contact,
    and the visitor's chat and session. That chat then ends.
 4. `/owner/ask/<id>` shows one ask and its draft reply. The model writes the draft the first time you open the
-   ask, with your free times. Approve releases that exact draft once: the agent gets it from `get_status`, and the
+   ask, with up to 3 times from your `Hours:` line. You can edit the draft in its box before you approve.
+   Approve releases the text in the box once: the agent gets it from `get_status`, and the
    visitor sees it on their return link. The approve page then shows one button, "Send the reply from your mail
    app". It opens your own mail app with the reply to the visitor's email filled in, and you tap Send, so their
    answer comes straight back to you. Sage sends no email itself. The approval is bound to what you saw: the
@@ -79,14 +81,12 @@ sign it in with a code.
 At most 10 urgent pushes a day in all, and one per ask. Sage keeps the 5 newest devices. A device that the push
 service says is gone (404 or 410) is deleted. With a new key, tap "Turn on phone alerts" again on each device.
 
-## Calendar
+## Hours
 
-Sage reads your calendar through its secret read-only ICS link. Set it with
-`wrangler secret put SAGE_INTAKE_ICS_URL`. Sage keeps only the start, end and repeat rule of each event. It
-drops the title, place and notes when it reads the file. It stores busy times for the next 14 days and reads
-the link again every 30 minutes. If the link gives 401, 403, 404 or 410, or is not set, Sage forgets the
-busy times at once. If the host is down, Sage keeps them for 90 minutes, then offers no times. A new read
-forgets the old times before it starts, so a read cut short leaves no times, not old ones. The visitor's model and the draft get at most 3 free times.
+Sage never reads your calendar, and your calendar never goes to the cloud. The visitor chat offers no
+times: it asks the visitor which times suit them and puts them in the ask. The draft reply may offer up to
+3 times in the next 7 days, from your `Hours:` line only. Check them against your calendar, and edit the draft
+before you approve.
 
 Your about.md is a secret, not a file in the repo, so its private part never lands in git:
 `npx wrangler secret put SAGE_INTAKE_ABOUT < about.md`. Only the part above a `Private` heading (any level, any case) reaches the model; with no such heading, all of it does.
@@ -97,13 +97,7 @@ Put your hours in about.md, on one line:
 Hours: Mon-Fri 09:00-17:00 America/New_York
 ```
 
-The zone must be an IANA name. With no `Hours:` line, or a calendar that Sage cannot read, Sage offers no times.
-
-Limits, so a hostile invite cannot use up the CPU: the file is at most 1 MB, a repeat rule is DAILY, WEEKLY,
-MONTHLY or YEARLY (never hourly or faster) with one rule per event, and rules that may never fall (such as
-30 February) are refused. An INTERVAL is at most 31 for DAILY, 52 for WEEKLY and 1,000 for MONTHLY or
-YEARLY. Each EXDATE value costs one step of the same budget as each repeat. Over a limit, Sage reads nothing
-from the file and offers no times. The cost of the worst file these limits allow is in `src/calendar.ts`.
+The zone must be an IANA name. With no `Hours:` line, the draft offers no times.
 
 ## The agent door and the home pull
 
@@ -140,8 +134,7 @@ The MCP handler accepts only localhost and `*.workers.dev` hosts. A custom domai
 - The model sits behind one function, `complete()` in `src/model.ts`. Tests use its stub.
 - The shared records, `Ask` and `Approval`, are in `src/types.ts`.
 - Only `src/effects.ts` may send anything. To send to a new host, add it to `FIXED` there. The push services'
-  hosts are in `PUSH` and `PUSH_SUFFIXES`, POST only. The calendar host
-  comes from `SAGE_INTAKE_ICS_URL`, and gets GET only.
+  hosts are in `PUSH` and `PUSH_SUFFIXES`, POST only.
 - One schema, in `src/db.ts`, and one Durable Object name, `INTAKE_NAME`, for every route.
 
 ## The visitor door
@@ -173,7 +166,7 @@ the MCP door cannot use up the visitor door's day. Over a cap, Sage answers 429 
 Secrets: `SAGE_INTAKE_TURNSTILE_SECRET` and `SAGE_INTAKE_SESSION_KEY` (32 or more random characters). Without
 them the visitor routes answer 503.
 
-The model gets a fixed system line, the part of `src/about.ts` above `## Private`, at most 3 free times, and
+The model gets a fixed system line, the part of `src/about.ts` above `## Private`, and
 the last 10 messages of this one chat. It never gets other contacts' text. A reply that agrees, promises or confirms for you is
 replaced with a fixed reply. The check reads the text after NFKC and with invisible characters taken out. It
 is a word list, so a paraphrase can pass it. The guarantee is a fixed line that the server adds to every

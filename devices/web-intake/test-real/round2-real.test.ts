@@ -77,8 +77,8 @@ async function sorted(judged: Triage[], blasts: boolean): Promise<Got> {
       const t = judged[i];
       addAsk(sql, { id: c.id, door: c.door, from: c.from ?? "unknown", want: c.text.slice(0, 2000), urgency: t.urgency, createdAt: now });
       sql.exec("UPDATE asks SET class = ? WHERE id = ?", t.class, c.id);
-      blasted[c.id] = blasts && (await markBlast(sql, c.id, c.line ?? `site-${i}`, [c.text], now));
-      pushed[c.id] = t.urgency === "urgent" && t.class === "needs_you" && !blasted[c.id];
+      blasted[c.id] = blasts && (await markBlast(sql, c.id, c.line ?? `site-${i}`, c.text, now));
+      pushed[c.id] = t.urgency === "urgent" && t.class === "needs_you"; // a blast never overrides needs_you and urgent
     }
     const got: Got = {};
     for (const r of sql.exec("SELECT id, class FROM asks").toArray()) got[String(r.id)] = { class: r.class as Got[string]["class"], pushed: pushed[String(r.id)], blasted: blasted[String(r.id)] };

@@ -196,13 +196,13 @@ const preview = (s: unknown) => { const t = String(s ?? ""); return t.length > 1
 function card(a: Record<string, SqlStorageValue>): string {
   const done = a.status === "open" ? "" : `<span class="pill">${esc(a.status)}</span>`;
   return `<a class="card" href="/owner/ask/${encodeURIComponent(String(a.id))}"><p><b>${esc(a.sender)}</b>` +
-    `${urgentPill(a.urgency)}${done}</p><p>${esc(preview(a.body))}</p>` +
+    `${urgentPill(a.urgency)}${done}${a.blasted === 1 ? '<span class="pill">Also seen as a blast</span>' : ""}</p><p>${esc(preview(a.body))}</p>` +
     `<p class="meta">${via(a.channel)} · ${ago(a.created_at)}</p></a>`;
 }
 
 function list(sql: SqlStorage, csrf: string, key: string | null): Response {
   const rows = sql
-    .exec("SELECT id, channel, sender, body, urgency, class, status, created_at FROM asks " +
+    .exec("SELECT id, channel, sender, body, urgency, class, blasted, status, created_at FROM asks " +
       "ORDER BY urgency = 'urgent' DESC, created_at DESC")
     .toArray();
   // Open pitches and spam wait, closed, at the bottom: never deleted, never in "Needs you" (evals/round2).

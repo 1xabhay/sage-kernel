@@ -64,9 +64,9 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     const token = addAsk(sql, { ...a, urgency: fallbackUrgency(a.want), id, createdAt: now });
     const t = await triage(this.triageModel(), this.aboutMd(), { door: "agent", from: a.from, claimed: a.urgency, text: a.want });
     sql.exec("UPDATE asks SET urgency = ?, class = ? WHERE id = ? AND status = 'open'", t.urgency, t.class, id);
-    const blast = await markBlast(sql, id, blastSite, [a.want], now);
-    // Pitch and spam never push; the agent still gets its token, as for any ask.
-    if (t.urgency === "urgent" && t.class === "needs_you" && !blast) await pushUrgent(sql, this.env, origin, id, now);
+    await markBlast(sql, id, blastSite, a.want, now);
+    // Pitch and spam never push; a blast never overrides needs_you and urgent. The agent still gets its token.
+    if (t.urgency === "urgent" && t.class === "needs_you") await pushUrgent(sql, this.env, origin, id, now);
     return token;
   }
   askStatus(token: string) {

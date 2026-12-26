@@ -177,11 +177,12 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
       content: r.role === "user" ? wrap(String(r.content)) : String(r.content),
     }));
 
-  const userTexts = sql
+  const said = sql
     .exec("SELECT content FROM messages WHERE sid = ? AND role = 'user' ORDER BY rowid", t.sid)
     .toArray()
-    .map((r) => String(r.content));
-  const said = userTexts.join("\n").slice(-2000);
+    .map((r) => String(r.content))
+    .join("\n")
+    .slice(-2000);
   // Urgency is Sage's judgment of what the visitor said, against the owner's rules (src/triage.ts), run
   // beside the chat call. The chat model's own urgency is not used: evals/urgency.
   const judged = triage(deps.triage ?? deps.complete, deps.about, { door: "visitor", text: said });
@@ -218,7 +219,7 @@ async function turnOf(sql: SqlStorage, t: { sid: string; text: string; now: numb
   );
   // The class is for the owner's list only: the visitor gets the same reply. Pitch and spam never push.
   sql.exec("UPDATE asks SET class = ? WHERE id = ? AND status = 'open'", cls, ask.id);
-  const blast = await markBlast(sql, ask.id, deps.site ?? null, [...userTexts, said], t.now);
-  if (ask.urgency === "urgent" && cls === "needs_you" && !blast) await deps.onUrgent?.(ask.id);
+  await markBlast(sql, ask.id, deps.site ?? null, said, t.now);
+  if (ask.urgency === "urgent" && cls === "needs_you") await deps.onUrgent?.(ask.id);
   return isNew ? { status: 200, reply, link } : { status: 200, reply };
 }

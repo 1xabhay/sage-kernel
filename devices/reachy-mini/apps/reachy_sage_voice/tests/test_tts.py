@@ -141,6 +141,16 @@ def test_a_name_is_said_as_respelled_and_heard_back_as_written(http_server):
     assert texts(down) == ["Hi", "Mika."]
 
 
+def test_988_is_said_digit_by_digit_with_no_setting_and_shown_as_digits(http_server):
+    http_server.script("POST", "/dev/captioned_speech", ndjson(
+        line(0.6, [("Call", 0.0, 0.2), ("nine-eight-eight", 0.2, 0.5), ("now.", 0.5, 0.6)])))
+    frames = [TTSSpeakFrame("Call 988 now."), SleepFrame(0.3)]
+    down, _ = asyncio.run(run_test(tts(http_server), frames_to_send=frames))
+    (req,) = [r for r in http_server.requests if r["path"] == "/dev/captioned_speech"]
+    assert req["body"]["input"] == "Call nine-eight-eight now."
+    assert texts(down) == ["Call", "988", "now."]
+
+
 def test_three_silent_replies_do_not_silence_the_voice_for_good(http_server):
     """2026-10-27: Pipecat wrote the service off after three, and Sage was mute for 5h45m."""
     http_server.script("POST", "/dev/captioned_speech", (500, {}), (200, b""), (500, {}),

@@ -14,6 +14,12 @@ and every protocol change is listed under **Protocol**.
 - Sage.app never sends you to Terminal: Stop is followed by a **Start Sage** button, and when a part of Sage, Ollama or
   the model is missing, or the microphone is off, the window says so with a button that puts it right.
 
+### Fixed
+
+- Told plainly that someone wants to die or hurt themselves, Sage gives the 988 line itself, before any model
+  and with no web search. Until now the model answered in its own words, and a fixed line that named no number was
+  kept for its silence. The voice says 988 and 911 digit by digit. Indirect or misheard words are still missed.
+
 ## [0.5.5] - 2026-12-26
 
 More honest, and it opens like an app. Say something that clashes with what you told it and Sage says so, kindly,

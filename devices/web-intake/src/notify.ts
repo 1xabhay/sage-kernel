@@ -10,7 +10,7 @@ export const URGENT_PUSHES_PER_DAY = 10;
 // The phones kept (the newest); an older one is dropped when the owner subscribes another.
 export const PHONES = 5;
 
-type Env = { SAGE_INTAKE_VAPID_PRIVATE?: string; SAGE_INTAKE_ICS_URL?: string };
+type Env = { SAGE_INTAKE_VAPID_PRIVATE?: string };
 
 const b64u = (b: ArrayBuffer | Uint8Array) =>
   btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -46,7 +46,7 @@ export async function pushAll(sql: SqlStorage, env: Env, origin: string): Promis
       const exp = Math.floor(Date.now() / 1000) + 3600;
       const unsigned = `${enc({ typ: "JWT", alg: "ES256" })}.${enc({ aud: new URL(endpoint).origin, exp, sub: origin })}`;
       const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(unsigned));
-      const res = await send(env, endpoint, {
+      const res = await send(endpoint, {
         method: "POST",
         headers: { authorization: `vapid t=${unsigned}.${b64u(sig)}, k=${vapidPublic(env)}`, ttl: "86400", urgency: "high" },
         body: "",

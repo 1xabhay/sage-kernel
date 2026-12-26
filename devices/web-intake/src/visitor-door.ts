@@ -53,7 +53,7 @@ async function verifyTurnstile(env: Cloudflare.Env, token: string, secret: strin
   form.append("response", token);
   if (ip) form.append("remoteip", ip);
   try {
-    const res = await send(env, SITEVERIFY, { method: "POST", body: form });
+    const res = await send(SITEVERIFY, { method: "POST", body: form });
     return ((await res.json()) as { success?: boolean }).success === true;
   } catch {
     return false;

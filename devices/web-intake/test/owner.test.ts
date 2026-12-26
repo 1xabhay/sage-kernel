@@ -3,7 +3,7 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addAsk, askHash, migrate, sha256 } from "../src/db";
+import { addAsk, askHash, askStatus, migrate, sha256 } from "../src/db";
 import { owner } from "../src/owner";
 import type { Ask } from "../src/types";
 import { BASE, fakeOutside, mcp, visitor } from "./helpers";
@@ -254,4 +254,33 @@ describe("no visitor or agent path approves (I1), on every merged route", () => 
     // Sends went only to Turnstile and the push service (sessions, urgent asks); never a release.
     expect(calls.map((c) => new URL(c.url).hostname).filter((h) => h !== "challenges.cloudflare.com" && h !== "web.push.apple.com")).toEqual([]);
   });
+});
+
+// The owner edits Sage's draft before approving: the text in the box is what is stored and sent, to an agent
+// (get_status) and in the mailto link. The page stays script-free: a plain textarea in the form.
+describe("the owner edits the draft", () => {
+  const S = "secret-edit-for-tests-only-".padEnd(40, "e");
+  const call = (sql: SqlStorage, path: string, init: RequestInit = {}) =>
+    owner(new Request(BASE + path, init), sql, S, async () => {});
+  const box = () => env.INTAKE.get(env.INTAKE.idFromName(`edit-${Math.random()}`));
+
+  it("the approve form holds the draft in a textarea; the edit is what goes out", () =>
+    runInDurableObject(box(), async (_o, state) => {
+      const sql = state.storage.sql;
+      const cookie = ((await call(sql, `/owner/setup/${S}`)).headers.get("set-cookie") ?? "").split(";")[0];
+      const token = addAsk(sql, { id: "e1", door: "agent", from: "Bot", contact: "ann@example.com", want: "a call", urgency: "normal", createdAt: 0 }, "Sage's <draft>");
+      const html = await (await call(sql, "/owner/ask/e1", { headers: { cookie } })).text();
+      expect(html).toMatch(/<textarea name="draft"[^>]*>Sage&#39;s &lt;draft&gt;<\/textarea>/);
+      expect(html).not.toContain("<script");
+      const csrf = field(html, "csrf"), hash = field(html, "hash");
+
+      // An empty box is refused: nothing goes out.
+      expect((await call(sql, "/owner/ask/e1", form({ decision: "approve", hash, csrf, draft: "  " }, cookie))).status).toBe(400);
+      expect(askStatus(sql, token)).toEqual({ status: "open" });
+
+      const ok = await call(sql, "/owner/ask/e1", form({ decision: "approve", hash, csrf, draft: "Tuesday 10:00 works." }, cookie));
+      expect(ok.status).toBe(200);
+      expect(await ok.text()).toContain(encodeURIComponent("Tuesday 10:00 works."));
+      expect(askStatus(sql, token)).toEqual({ status: "approved", reply: "Tuesday 10:00 works." });
+    }));
 });

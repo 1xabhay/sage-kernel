@@ -9,26 +9,16 @@ import { agentDoor } from "./agentdoor";
 import { asksAfter, homePull } from "./asks";
 import { pushUrgent } from "./notify";
 import { fallbackUrgency, triage } from "./triage";
-import { send } from "./effects";
 import type { Ask } from "./types";
-import { busy, freeSlots, hours, promptLine, type Interval } from "./calendar";
+import { freeSlots, hours, promptLine } from "./calendar";
 
-const DAY = 86_400_000;
-const REFRESH = 30 * 60_000;
-// The busy times, the time they were read, and the end of the window they cover.
-type Cache = { busy: Interval[]; fetchedAt: number; to: number };
-// A cache older than this is not trusted: the reads since have failed (host down, CPU cut).
-const STALE = 3 * REFRESH;
-// The calendar host says the link is wrong or gone: the cache is dropped at once.
-const GONE = new Set([401, 403, 404, 410]);
 export const ASKS_PER_LINE_PER_DAY = 3;
 
 // The one Durable Object (db.ts INTAKE_NAME): every ask, approval, session and cap lives in its SQLite.
 export class Intake extends DurableObject<Cloudflare.Env> {
-  // Test seams: unset, the object uses Workers AI, the owner's about.md and the ICS URL secret.
+  // Test seams: unset, the object uses Workers AI and the owner's about.md.
   complete?: Complete;
   about?: string;
-  icsUrl?: string;
 
   constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
     super(ctx, env);
@@ -85,13 +75,14 @@ export class Intake extends DurableObject<Cloudflare.Env> {
     return owner(req, this.ctx.storage.sql, this.env.SAGE_INTAKE_OWNER_SECRET, (id) => this.ensureDraft(id), this.env);
   }
 
-  // Drafts the reply for an open ask that has none yet, with the same free slots the visitor sees.
+  // Drafts the reply for an open ask that has none yet. Its times come from the Hours line alone; the visitor
+  // never sees them unless the owner approves the reply.
   async ensureDraft(id: string): Promise<void> {
     const sql = this.ctx.storage.sql;
     const a = sql.exec("SELECT sender, urgency, body, draft, status FROM asks WHERE id = ?", id).toArray()[0];
     if (!a || a.draft || a.status !== "open") return;
     const about = this.aboutMd();
-    const draft = await draftReply(this.model(), about, await this.calendar(about), {
+    const draft = await draftReply(this.model(), about, times(about, Date.now()), {
       sender: String(a.sender), urgency: String(a.urgency), body: String(a.body),
     });
     // Stored only if the ask is still what the model read: a visitor turn during the call changes it.
@@ -111,50 +102,16 @@ export class Intake extends DurableObject<Cloudflare.Env> {
       complete: this.model(),
       triage: this.triageModel(),
       about,
-      slots: await this.calendar(about),
       onUrgent: (id) => pushUrgent(sql, this.env, origin, id, now),
       owner: this.env.SAGE_INTAKE_OWNER_NAME?.trim().slice(0, 80) || undefined,
     });
   }
+}
 
-  async calendar(about: string): Promise<string> {
-    const h = hours(about);
-    if (!h) return "";
-    const s = this.ctx.storage;
-    if ((await s.get("tz")) !== h.tz) await s.put("tz", h.tz);
-    if ((await s.getAlarm()) === null) await s.setAlarm(Date.now());
-    const now = Date.now();
-    const c = await s.get<Cache>("cal");
-    if (!c || now - c.fetchedAt > STALE || now >= c.to) return "";
-    const slots = freeSlots(c.busy, { from: now, days: 14, tz: h.tz, hours: h.hours, minutes: 30, max: 3 });
-    return promptLine(slots, h.tz);
-  }
-
-  // Every 30 minutes. Fails closed: a refused link or no link drops the cache, and the old cache is gone
-  // before the new file is read, so a CPU kill mid-parse leaves no cache, not a stale one. A host that is
-  // down keeps the cache until it is STALE.
-  async alarm(): Promise<void> {
-    const s = this.ctx.storage;
-    await s.setAlarm(Date.now() + REFRESH);
-    const url = this.icsUrl ?? this.env.SAGE_INTAKE_ICS_URL;
-    if (!url) return void (await s.delete("cal"));
-    let res: Response;
-    try {
-      res = await send(this.env, url, { method: "GET" });
-    } catch {
-      return;
-    }
-    if (GONE.has(res.status)) return void (await s.delete("cal"));
-    if (!res.ok) return;
-    await s.delete("cal");
-    const now = Date.now();
-    const to = now + 14 * DAY;
-    try {
-      await s.put("cal", { busy: busy(await res.text(), now, to, (await s.get<string>("tz")) ?? "UTC"), fetchedAt: now, to });
-    } catch {
-      // an unreadable file: the cache stays dropped
-    }
-  }
+// Up to 3 working days of the next 7, from the about.md Hours line. No calendar: the owner's stays home.
+function times(about: string, now: number): string {
+  const h = hours(about);
+  return h ? promptLine(freeSlots([], { from: now, days: 7, tz: h.tz, hours: h.hours, minutes: 30, max: 3 }), h.tz) : "";
 }
 
 export default {
@@ -177,7 +134,6 @@ declare global {
     interface Env {
       INTAKE: DurableObjectNamespace<Intake>;
       SAGE_INTAKE_OWNER_SECRET?: string;
-      SAGE_INTAKE_ICS_URL?: string;
       AI: Ai;
       SAGE_INTAKE_TURNSTILE_SECRET?: string;
       SAGE_INTAKE_SESSION_KEY?: string;

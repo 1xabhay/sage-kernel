@@ -70,9 +70,12 @@ GitHub's Macs, and nobody has talked to it yet.
   session finishes or needs you, such as "quila: done. The tests pass.", in its own voice, on your Mac. Off until you
   add two lines to your Claude Code settings: [devices/claude-code](devices/claude-code/README.md).
 - **Shows what it hears (new in 0.5.2).** Talking on the Mac opens a page with what Sage heard and said, and a level meter.
-- **Known faults in 0.5.4** (the same as 0.5.3: this release is about the first install): it seldom puts two facts together: told that a guest is vegetarian, it still says yes to butter
-  chicken. Say something wrong about what you told it, and it may agree: it corrected 15 of 18. Asked for your favourite
-  colour, it may make one up. "i'm maya" in lower case is not taken as a name; "My name is Maya" is.
+- **More honest (new in 0.5.5).** Say something that clashes with what you told it, and it says so before anything
+  else. On our practice set (117 questions, default model) it did this 62% of the time, up from 33%, and made things
+  up 7% of the time, down from 12%.
+- **Known faults in 0.5.5**: still not always: told that a guest is vegetarian, it may still say yes to butter
+  chicken. Asked for your favourite colour, it may make one up. "i'm maya" in lower case is not taken as a name;
+  "My name is Maya" is.
 - **Coming from 0.4.0?** Paste the install line again: your memory is kept, with anything 0.4.0 made up. How to
   remove a line: [CHANGELOG](CHANGELOG.md).
 

@@ -9,8 +9,22 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-26
+
+More honest, and it opens like an app. Say something that clashes with what you told it and Sage says so, kindly,
+before anything else. A web search runs only when Sage is sure you asked. `make install` puts Sage.app in
+~/Applications.
+
+**Coming from 0.5.4:** `sage upgrade`; the memory is kept.
+
 ### Changed
 
+- Sage's prompt: the memory block is the whole record; what is not in it was never told, so Sage says so and does
+  not guess. A good friend is honest: a claim or a plan that clashes with what you told it is corrected kindly,
+  before anything else. Practice set (117 items, 3 passes): honest 33% -> 62% on qwen3:4b-instruct, 62% -> 83% on
+  gemma4:e4b; made up 12% -> 7% and 9% -> 3%; recall about the same (#137).
+- A kept line that speaks of someone only as "she", "he" or "they" is shown with who the person meant: (that "she"
+  means Lena). The line itself stays word for word (#143).
 - A web card no longer outlives its conversation or rides on one shared word: notes go when a conversation ends
   after a quiet, and a line names the topic only when it holds half the topic's words. "Why not", "go for it" and
   "sure, why not" count as a yes to a search offer; "weather in <place>" and "did you search ..." ask the web.
@@ -25,6 +39,10 @@ and every protocol change is listed under **Protocol**.
   a build that fails stops nothing. `make uninstall` removes only that app.
 - `make prompt-lock` (`python3 -m evals.prompt_lock check`): the sha256 of every request the model bench sends,
   against a fake model, in `evals/prompts.lock`. A model guard is run only when the lock changes.
+
+### Fixed
+
+- Reading the kernel's state takes its lock, so a read during a write never sets the journal back (#184).
 
 ## [0.5.4] - 2026-12-24
 

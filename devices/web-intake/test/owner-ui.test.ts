@@ -67,7 +67,7 @@ describe("owner pages read well on a phone", () => {
       seed(sql, { id: "n1", want: "REAL-ASK" });
       seed(sql, { id: "s1", from: "Seo Co", want: "SPAM-ASK", urgency: "urgent" });
       seed(sql, { id: "d1", want: "DONE-ASK" });
-      sql.exec("UPDATE asks SET spam = 1 WHERE id = 's1'");
+      sql.exec("UPDATE asks SET class = 'spam' WHERE id = 's1'");
       sql.exec("UPDATE asks SET status = 'declined' WHERE id = 'd1'");
       const html = await cspAllowsItsStyle(await get("/owner"));
       const at = (s: string) => html.indexOf(s);
@@ -80,10 +80,29 @@ describe("owner pages read well on a phone", () => {
       expect(await (await get("/owner/ask/s1")).text()).toContain("SPAM-ASK");
     }));
 
+  it("pitches sit in their own collapsed section, after Done and before Probably spam, and still open", () =>
+    signedIn(async (get, sql) => {
+      seed(sql, { id: "n1", want: "REAL-ASK" });
+      seed(sql, { id: "p1", from: "Growth Co", want: "PITCH-ASK" });
+      seed(sql, { id: "s1", want: "SPAM-ASK" });
+      seed(sql, { id: "d1", want: "DONE-ASK" });
+      sql.exec("UPDATE asks SET class = 'pitch' WHERE id = 'p1'");
+      sql.exec("UPDATE asks SET class = 'spam' WHERE id = 's1'");
+      sql.exec("UPDATE asks SET status = 'declined' WHERE id = 'd1'");
+      const html = await cspAllowsItsStyle(await get("/owner"));
+      const at = (s: string) => html.indexOf(s);
+      expect(html).toMatch(/<details[^>]*><summary>Pitches \(1\)<\/summary>/); // closed by default
+      expect(at("REAL-ASK")).toBeLessThan(at("DONE-ASK"));
+      expect(at("DONE-ASK")).toBeLessThan(at("Pitches (1)"));
+      expect(at("Pitches (1)")).toBeLessThan(at("PITCH-ASK"));
+      expect(at("PITCH-ASK")).toBeLessThan(at("Probably spam"));
+      expect(await (await get("/owner/ask/p1")).text()).toContain("PITCH-ASK");
+    }));
+
   it("with only spam open, Needs you says nothing needs the owner", () =>
     signedIn(async (get, sql) => {
       seed(sql, { id: "s1", want: "SPAM-ASK" });
-      sql.exec("UPDATE asks SET spam = 1");
+      sql.exec("UPDATE asks SET class = 'spam'");
       expect(await (await get("/owner")).text()).toContain("Nothing needs you");
     }));
 

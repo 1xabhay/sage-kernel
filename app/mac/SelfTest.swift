@@ -98,9 +98,39 @@ func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); exit(1
                         in: folder)
         check(voice.trouble?.cause == "The part of Sage that hears or speaks does not answer.", "the child's last line is read")
         let log = (try? String(contentsOfFile: voice.log, encoding: .utf8)) ?? ""
-        check(log == "cannot reach SAGE_VOICE_STT_URL (u)\n", "the log has why, not the address or what was said")
+        check(log == """
+            The part of Sage that hears or speaks does not answer.
+            exit code 2
+            cannot reach SAGE_VOICE_STT_URL
+
+            """, "the log has why, not the address or what was said: \(log)")
         let mode = try? FileManager.default.attributesOfItem(atPath: voice.log)[.posixPermissions] as? Int
         check(mode == 0o600, "the log is the owner's alone")
+        // Every line with a spoken word in it has "plum" there: a reply over several lines, one of them dressed as a
+        // record, a transcript in an error, and a traceback that holds a reply.
+        let speech = """
+            2026-12-26 08:00:00.000 | DEBUG    | pipecat.services.tts_service:run:167 - TTS request: 1 - plum one
+            plum two
+            ERROR:plum:three
+            cannot reach plum four
+            2026-12-26 08:00:01.000 | ERROR    | pipecat.services.openai.stt:run_stt:88 - bad request: {'text': 'plum five'}
+            WARNING:reachy_sage_voice.pipeline:could not say plum six
+            INFO:reachy_sage_voice.pipeline:plum seven
+            Traceback (most recent call last):
+              File "x.py", line 1, in plum_eight
+            ValueError: plum nine
+            """
+        try! speech.write(toFile: folder + "/speech", atomically: true, encoding: .utf8)
+        let spoken = run("cat '\(folder)/speech' >&2; exit 3", in: folder)
+        let kept = (try? String(contentsOfFile: spoken.log, encoding: .utf8)) ?? ""
+        check(!kept.contains("plum"), "no spoken word is in the log: \(kept)")
+        check(kept == """
+            Sage has stopped, and the cause is unknown.
+            exit code 3
+            2026-12-26 08:00:01.000 | ERROR    | pipecat.services.openai.stt:run_stt:88
+            WARNING:reachy_sage_voice.pipeline
+
+            """, "the log has the cause, the exit code, and where each warning came from: \(kept)")
         check(run("exit 0", in: folder).trouble?.cause == "Sage has stopped.", "a clean stop is not an error")
         check(run("exit 0", in: "/usr/bin").trouble == Trouble(cause: "Sage's folder, sage-kernel, is missing from your home folder or is not yours.",
               fix: "Install Sage again, then quit Sage and open it again."), "no folder")

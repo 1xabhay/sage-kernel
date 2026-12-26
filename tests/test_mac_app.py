@@ -48,7 +48,8 @@ class MacAppTests(unittest.TestCase):
             subprocess.run(["swiftc", "-D", "SELFTEST", "-parse-as-library", "-o", f"{out}/selftest",
                             str(APP / "Sage.swift"), str(APP / "SelfTest.swift")], check=True, timeout=600)
             ran = subprocess.run([f"{out}/selftest"], check=False, capture_output=True, text=True, timeout=60)
-            self.assertEqual((ran.returncode, ran.stdout), (0, "ok\n"), ran.stdout)
+            self.assertEqual((ran.returncode, ran.stdout.splitlines()[-1:]), (0, ["ok"]), ran.stdout)
+            self.assertNotIn("s3cr3t", ran.stdout)  # it starts a stand-in voice, whose other lines are passed on
 
 
 if __name__ == "__main__":

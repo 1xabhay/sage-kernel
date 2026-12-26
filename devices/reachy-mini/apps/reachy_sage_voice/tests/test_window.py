@@ -159,7 +159,10 @@ def test_stop_ends_talking_only_from_its_own_page():
         root = "/".join(window.url.split("/")[:3])
         page, _ = fetch(window.url)
         assert ">Stop<" in page
-        assert "Close this tab and Sage keeps listening; press Stop to end." in page
+        assert "If you close this, Sage keeps listening. Press Stop to end." in page
+        # Shown in Sage.app too, where there is no command line.
+        assert "Terminal" not in page
+        assert "asked?'Sage has stopped.'" in page  # a Stop that was pressed is not a fault
         for url, origin in ((window.url + "stop", "http://evil.example"),  # another site
                             (window.url + "stop", "null"), (window.url + "stop", None),
                             (root + "/stop", root), (root + "/guess/stop", root)):

@@ -53,7 +53,7 @@ STARTING_LINE = "Starting the microphone and speaker. The first time takes about
 STOP_LINE = "To stop: press Control-C here, or Stop in the window."
 #: Printed when this Mac's microphone gives nothing: no audio at all, or ``ZEROS_S`` of exact zeros.
 NO_SOUND_LINE = ("I hear nothing from the microphone. Open System Settings, Privacy & Security, "
-                 "Microphone, and turn on Terminal (or the app you typed this in). "
+                 "Microphone, and turn on the app you started Sage from: Sage or Terminal. "
                  "Then start Sage again.")
 #: A live microphone's noise is never exactly zero this long, in seconds, however quiet the room.
 #: ponytail: that macOS gives zeros when it refuses the microphone is a guess, not yet seen.

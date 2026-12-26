@@ -298,6 +298,7 @@ def test_a_microphone_that_gives_no_audio_ends_in_one_line_naming_the_macs_setti
         on_this_mac(monkeypatch, talk)
     line = stopped.value.code
     assert line == local.NO_SOUND_LINE and "\n" not in line
+    assert "Sage or Terminal" in line  # the app's window shows it as well
     assert "System Settings, Privacy & Security, Microphone" in line and "robot" not in line
 
 

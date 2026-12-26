@@ -9,6 +9,11 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Changed
+
+- Sage.app never sends you to Terminal: Stop is followed by a **Start Sage** button, and when a part of Sage, Ollama or
+  the model is missing, or the microphone is off, the window says so with a button that puts it right.
+
 ### Fixed
 
 - Told plainly that someone wants to die or hurt themselves, Sage gives the 988 line itself, before any model

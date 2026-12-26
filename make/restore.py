@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import uuid
+from contextlib import closing
 from pathlib import Path
 
 from updown import DOCKER, KERNEL_JOB, STATE  # DOCKER: SAGE_DOCKER, by default the colima context
@@ -45,7 +46,7 @@ print(f"{rows} rows to sequence {last}")
 def check(backup: Path) -> tuple[int, int]:
     """A backup's row count and last sequence; exits, naming it, when it is no whole journal."""
     try:
-        with sqlite3.connect(f"file:{backup}?immutable=1", uri=True) as journal:
+        with closing(sqlite3.connect(f"file:{backup}?immutable=1", uri=True)) as journal:
             if journal.execute("pragma integrity_check").fetchone()[0] != "ok":
                 raise sqlite3.DatabaseError("integrity check failed")
             rows, last = journal.execute("select count(*), max(sequence) from journal").fetchone()

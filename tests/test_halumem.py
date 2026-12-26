@@ -5,6 +5,7 @@ import io
 import json
 import re
 import tempfile
+import time
 import unittest
 import urllib.request
 from pathlib import Path
@@ -127,6 +128,15 @@ class HaluMemTests(unittest.TestCase):
         kept = [text for user in (ilse, bram) for s in user["sessions"] for text in s["extracted_memories"]]
         self.assertFalse([text for text in kept if "sister" in text or "?" in text], kept)
 
+    def test_a_reply_the_kernel_will_not_say_twice_ends_the_line_at_once(self):
+        """The dataset sometimes repeats a reply word for word; the kernel says nothing rather than repeat itself."""
+        twice = {**BRAM, "sessions": [session("Jun 01, 2025, 09:00:00", [("It rained.", "Rain again."),
+                                                                          ("It rained more.", "Rain again.")])]}
+        self.data, started = self.write("twice.jsonl", [twice]), time.monotonic()
+        self.run_it()
+        self.assertLess(time.monotonic() - started, 20)  # not the 30 s a reply is waited for
+        self.assertEqual((self.meta()["counts"]["lines"], self.meta()["counts"]["unanswered"]), (2, 1))
+
     def test_a_stopped_run_goes_on_after_the_last_whole_person(self):
         real, seen = halumem.person, []
 
@@ -164,12 +174,26 @@ class HaluMemTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside the repository"):
             self.run_it(data=ROOT / "evals" / "memory_bench.json")
 
+    def test_a_turn_is_known_by_the_reply_it_asks_for_and_not_by_the_writer(self):
+        """A kernel whose writer asks in another shape, or that has none, is replayed the same way."""
+        def ask(form) -> dict:
+            body = json.dumps({"messages": [{"role": "user", "content": "Hi"}], "options": {}, "format": form}).encode()
+            with urllib.request.urlopen(urllib.request.Request(stand_in.url + "/api/chat", body)) as response:
+                return json.loads(json.loads(response.readline())["message"]["content"])
+        with halumem.StandIn(self.url) as stand_in:
+            stand_in.scripted = "Hm."
+            self.assertEqual(ask({"properties": {"reply": {"type": "string"}}}), {"reply": "Hm."})
+            self.assertEqual(ask({"properties": {"lines": {"type": "array"}}, "required": ["lines"]}), {"reply": UNSURE})
+            stand_in.write = lambda body: {"lines": [1]}  # and it can be answered with no model
+            self.assertEqual(ask({"properties": {"lines": {"type": "array"}}}), {"lines": [1]})
+
     def test_the_stand_in_listens_on_this_machine_only(self):
         real = FakeModel(lambda path, body: b'{"embeddings": [[1.0]]}')
         self.addCleanup(real.close)
         with halumem.StandIn(real.url) as stand_in:
             stand_in.scripted = "Hm."
-            body = json.dumps({"messages": [{"role": "user", "content": "Hi"}], "options": {}}).encode()
+            body = json.dumps({"messages": [{"role": "user", "content": "Hi"}], "options": {},
+                               "format": {"properties": {"reply": {}}}}).encode()
             with urllib.request.urlopen(urllib.request.Request(stand_in.url + "/api/chat", body)) as response:
                 first = json.loads(response.readline())
             # Only a turn is scripted: a lookup by meaning still reaches the real model server.

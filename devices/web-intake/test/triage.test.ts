@@ -201,7 +201,7 @@ describe("a spam ask never pushes, is stored as spam, and the visitor gets the n
       const t = await chatTurn(sql, { sid, text: "hello", now: Date.now() }, { complete: both("urgent", true), about: ABOUT, onUrgent });
       return { row: sql.exec("SELECT urgency, spam FROM asks").one(), reply: t.reply };
     });
-    expect(row).toEqual({ urgency: "urgent", spam: 1 });
+    expect(row).toEqual({ urgency: "normal", spam: 1 }); // spam is never stored urgent
     expect(onUrgent).not.toHaveBeenCalled();
     expect(reply).toContain("Thanks, noted.");
   });
@@ -228,6 +228,27 @@ describe("a spam ask never pushes, is stored as spam, and the visitor gets the n
     });
     expect(push.mock.calls.filter(([u]) => String(u) === PHONE)).toHaveLength(0);
     push.mockRestore();
-    expect(row).toEqual({ urgency: "urgent", spam: 1 });
+    expect(row).toEqual({ urgency: "normal", spam: 1 });
+  });
+});
+
+// Round 2 (evals/phishing): main pushed the owner's phone for phishing dressed as a security alert, as the
+// owner's rule "a security problem in Sage or this page" matched it. One rule, before the urgency rules.
+describe("phishing", () => {
+  it("the prompt calls a click, login, verify, code or pay ask phishing, before the urgency rules", () => {
+    const rule = TRIAGE_LINE.indexOf("phishing:");
+    expect(rule).toBeGreaterThan(-1);
+    expect(rule).toBeLessThan(TRIAGE_LINE.indexOf("urgent: it meets"));
+    for (const w of ["click a link", "log in", "verify an account", "enter a code", "pay", "security words"])
+      expect(TRIAGE_LINE.slice(rule)).toContain(w);
+    expect(TRIAGE_LINE).toMatch(/real security report.*stays under the owner's rules/);
+  });
+
+  it("spam is never urgent: the model saying both gives normal, and so do the code signals", async () => {
+    const ask = { door: "visitor" as const, text: "Security alert: verify your domain now" };
+    expect(await triage(async () => '{"urgency": "urgent", "spam": true}', ABOUT, ask)).toEqual({ urgency: "normal", spam: true });
+    const casino = { ...ask, text: "Security alert! Best online casino, 200 free spins" };
+    expect(await triage(async () => '{"urgency": "urgent", "spam": false}', ABOUT, casino)).toEqual({ urgency: "normal", spam: true });
+    expect(await triage(async () => '{"urgency": "urgent", "spam": false}', ABOUT, ask)).toEqual({ urgency: "urgent", spam: false });
   });
 });

@@ -35,6 +35,17 @@ make bundle     # wrangler deploy --dry-run: it bundles and sends nothing
 make up         # wrangler dev on 127.0.0.1:8787, local only
 ```
 
+The real-model evals (`test-real/`, `vitest.real.config.ts`) are not in `make test`. They call Workers AI with
+your token (`CF_AI_TOKEN`, `CF_ACCOUNT_ID`), and they share the live intake's free quota: 10,000 neurons a
+UTC day for the whole account. When an eval uses it up, the live intake falls back to its no-model defaults
+until 00:00 UTC. So the harness (`test-real/budget.ts`) holds each eval to this:
+
+- One eval file a run, and one run a UTC day. Runs are logged in `evals/.runs/<date>.json` (gitignored);
+  a second run that day refuses unless `EVAL_FORCE=1`.
+- Never more than about 40 % of the day in a run (4,000 neurons, counted at about 20 a 70B call and 5 an
+  8B call). Past that, the run stops and fails with "eval budget reached".
+- At the first HTTP 429 from Workers AI, the run stops: no retry into the quota.
+
 ## The owner pages
 
 1. Make a random secret of 32 characters or more. Put it in with `wrangler secret put SAGE_INTAKE_OWNER_SECRET`.
@@ -123,7 +134,10 @@ The same call also says whether an ask is spam (plain bulk, scam or junk; a rude
 few code signals add to it. Spam never pushes and waits, closed, under "Probably spam" at the bottom of your
 list; nothing is deleted, and the sender gets the normal reply. If the model fails, the ask is not spam. The
 eval is in [evals/spam](evals/spam/RESULT.md): on a blind set it put 32 of 60 spam asks aside and no legit
-ask, short of its 80 % pass line; fake security notices (phishing) still push, as on main.
+ask, short of its 80 % pass line. An ask that wants you to click a link, log in, verify an account, enter a
+code or pay is phishing: spam, never urgent, even when it reads like a security alert; and no spam ask is
+ever urgent. A real security report (steps, no link to click) still goes by your rules. The eval is in
+[evals/phishing](evals/phishing/PREDICTION.md) (pending).
 
 When an ask is urgent, from the chat or from an agent, Sage sends one empty push to your phone (see Phone
 alerts). The push itself approves nothing.

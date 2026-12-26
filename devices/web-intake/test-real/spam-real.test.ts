@@ -3,12 +3,16 @@
 //   SPAM_SET=dev|C|P [SPAM_MODEL=...] [SPAM_BASELINE=1] npx vitest run -c vitest.real.config.ts spam
 // dev = evals/spam/dev.jsonl, C = evals/spam/heldout/cases.jsonl, P = evals/spam/heldout/public-sample.jsonl.
 import { env } from "cloudflare:workers";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import ABOUT from "../evals/spam/about.md?raw";
-import { type Complete, responseText } from "../src/model";
+import { type Complete } from "../src/model";
+import { evalBudget } from "./budget";
 import { parseSpam, parseTriage, spamSignals, triage } from "../src/triage";
 import { publicAbout, wrap } from "../src/visitor";
 import { meetsPassLine, parseCases, score } from "../test/spam-score";
+
+// A run stopped by the eval cap fails: "eval budget reached".
+afterEach(() => evalBudget.check());
 
 const e = env as unknown as { CF_AI_TOKEN: string; CF_ACCOUNT_ID: string; SPAM_MODEL: string; SPAM_SET: string; SPAM_BASELINE: string };
 const FILES = import.meta.glob("../evals/spam/**/*.jsonl", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
@@ -28,17 +32,8 @@ const MAIN_TRIAGE_LINE =
   "urgent: it meets one of the owner's urgent rules. low: it needs no action from the owner. normal: anything else. " +
   'Answer with one line of JSON only: {"urgency": "low" | "normal" | "urgent", "reason": "<at most 12 words>"}';
 
-// Same request as workersAi() in src/model.ts, over REST.
-const rest = (model: string): Complete => async (messages) => {
-  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${e.CF_ACCOUNT_ID}/ai/run/${model}`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${e.CF_AI_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ messages, max_tokens: 300 }),
-  });
-  const out = (await res.json()) as { result?: { response?: unknown } };
-  if (out.result?.response == null) throw new Error(`no response: ${res.status} ${JSON.stringify(out).slice(0, 200)}`);
-  return responseText(out.result.response);
-};
+// Through the eval cap (test-real/budget.ts): same request as workersAi() in src/model.ts, over REST.
+const rest = (model: string): Complete => evalBudget.rest(e, model);
 
 // A few at a time, in case order.
 async function each<T>(n: number, fn: (i: number) => Promise<T>): Promise<T[]> {

@@ -29,7 +29,7 @@ from pipecat.frames.frames import (
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.settings import TTSSettings
 from pipecat.services.tts_service import TTSService
-from sage_device.names import spoken, written
+from sage_device.names import NUMBERS, spoken, written
 
 from reachy_sage_voice import health
 from reachy_sage_voice.voice import VoiceStyleFrame
@@ -77,7 +77,7 @@ class KokoroTTSService(TTSService):
         self._offset_s = 0.0  # audio already produced in this response
         self._client = httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
         self._style: dict = {}  # voice_style settings for the current reply
-        self._names = names
+        self._names = (*names, *NUMBERS)
         self._on_down, self._down_at = on_down, -math.inf
 
     def can_generate_metrics(self) -> bool:

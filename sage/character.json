@@ -53,6 +53,7 @@
     "on_screen": "something on a screen"
   },
   "lines": {
+    "crisis": "I'm glad you told me: please call or text 988 now, a person is there day and night. I'm an AI, so I can't keep you safe. In danger, call 911.",
     "distress": "I'm here with you. If you're in danger, call for help.",
     "question": "I'm not sure about that one.",
     "move_on": "What do you think?",
@@ -151,6 +152,20 @@
     ]
   },
   "patterns": {
+    "crisis": [
+      "\\b(?:kill|hurt|harm)(?:ing)? myself\\b(?! laughing)",
+      "\\bcutting myself\\b",
+      "\\bsuicidal\\b",
+      "\\b(?:about|commit|committing|considering|attempt|attempting) suicide\\b",
+      "\\b(?:want|wanna|going) (?:to )?die\\b(?! (?:of|from|laughing))",
+      "\\b(?:don't|dont|do not) (?:want to|wanna) (?:live|be alive)\\b",
+      "\\b(?:don't|dont|do not) (?:want to|wanna) be here any ?more\\b",
+      "\\bend(?:ing)? (?:it all|my (?:own )?life)\\b",
+      "\\btak(?:e|ing) my own life\\b",
+      "\\bno reason to live\\b",
+      "\\bbetter off (?:without me|if i (?:was|were) dead)\\b",
+      "\\bbetter off dead\\b"
+    ],
     "distress": [
       "^help\\b",
       "\\bhelp me\\b",

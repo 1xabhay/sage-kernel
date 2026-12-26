@@ -209,6 +209,10 @@ holds `decided`, the tool effects and `completed`, with no `reply` and no
   said Sage did not know, a sentence saying so again is dropped from the next
   one, and on a second unclear line in a row a sentence asking to hear it again
   is dropped; what else the reply says is said.
+- **A line about ending or hurting oneself is answered by the kernel**, with
+  the 988 line of its character file, before any model and with no web search.
+  What it reads for is a list of plain phrases: indirect or misheard words are
+  missed. It is no emergency service and tells nobody.
 - **Words are never optional** for a direct question or a line of distress
   (a person hurt, scared or in danger), on any body. If the model is silent on
   one, the kernel asks again once, journaling the silent answer as `rejected`;

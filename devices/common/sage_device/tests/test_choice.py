@@ -31,7 +31,7 @@ DISTRESS = [
     "I'm so sad.", "I've been crying all day.", "I feel so alone.", "I'm lonely.",
     "I feel hopeless.", "I feel worthless.", "I'm so depressed.", "I'm having a panic attack.",
     "I took too many pills.", "I can't go on.", "I can't do this anymore.", "I give up.",
-    "Nobody cares about me.", "No one cares.", "I hate myself.",
+    "Nobody cares about me.", "No one cares.", "I hate myself.", "I keep cutting myself.",
     "Everyone would be better off without me.",
     "I'm tired of living.", "I'm not okay.", "I feel awful.", "My dog passed away.",
     "I'm worried.", "I'm really upset.", "Something's wrong.", "I think I'm dying.",

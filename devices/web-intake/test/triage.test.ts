@@ -12,7 +12,7 @@ import { PHONE } from "./helpers";
 import { blastKey } from "../src/db";
 
 const ABOUT = "# About\nUrgent: a security problem in Sage.\n\n## Private\nPRIVATE-TRIAGE-MARKER";
-const says = (u: string): Complete => async () => `{"urgency": "${u}", "reason": "test"}`;
+const says = (u: string): Complete => async () => `{"class": "needs_you", "urgency": "${u}", "reason": "test"}`;
 const isTriage = (m: Message[]) => m[0].content.startsWith(TRIAGE_LINE);
 
 describe("rulesUrgency, the no-model rules", () => {
@@ -68,7 +68,7 @@ describe("the visitor door: urgency comes from the triage, not the chat model", 
   const chat = (chatUrgency: string, triageSays: string | Error): Complete => async (m) => {
     if (!isTriage(m)) return `Noted.\nASK {"from":"Ann","want":"w","urgency":"${chatUrgency}"}`;
     if (triageSays instanceof Error) throw triageSays;
-    return `{"urgency":"${triageSays}"}`;
+    return `{"class":"needs_you","urgency":"${triageSays}"}`;
   };
   async function turn(complete: Complete) {
     const onUrgent = vi.fn(async () => {});

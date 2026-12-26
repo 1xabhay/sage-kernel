@@ -38,7 +38,7 @@ describe("one shared schema", () => {
       q.exec("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'")
         .toArray().map((r) => String(r.name)).sort(),
     );
-    expect(tables).toEqual(["approvals", "asks", "caps", "device_links", "messages", "outbox", "owner_sessions", "push_subs", "setup_used", "visitor_sessions"]);
+    expect(tables).toEqual(["approvals", "asks", "blasts", "caps", "device_links", "messages", "outbox", "owner_sessions", "push_subs", "setup_used", "visitor_sessions"]);
     const cols = await sql((q) => q.exec("SELECT name FROM pragma_table_info('asks')").toArray().map((r) => String(r.name)));
     for (const c of ["id", "seq", "token", "sender", "channel", "urgency", "body", "draft", "status", "created_at"])
       expect(cols).toContain(c);
@@ -110,7 +110,7 @@ describe("one Intake object for every route", () => {
 });
 
 describe("urgent push from both doors", () => {
-  const urgent = async () => 'Noted.\nASK {"from":"VIS-SENDER","want":"VIS-WANT","urgency":"urgent"}';
+  const urgent = async () => 'Noted.\nASK {"class":"needs_you","from":"VIS-SENDER","want":"VIS-WANT","urgency":"urgent"}';
 
   it("an urgent visitor ask pushes once, empty; the owner list it opens shows the ask", async () => {
     await addPhone();

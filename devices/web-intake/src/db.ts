@@ -43,9 +43,43 @@ export function migrate(sql: SqlStorage): void {
     CREATE TABLE IF NOT EXISTS visitor_sessions (sid TEXT PRIMARY KEY, ask_id TEXT NOT NULL,
       turns INTEGER NOT NULL, created_at INTEGER NOT NULL, line TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS messages (sid TEXT, role TEXT, content TEXT, at INTEGER);`);
-  // spam: 1 when the triage judged the ask spam (evals/spam). Added after the first deploy.
-  if (!sql.exec("SELECT 1 FROM pragma_table_info('asks') WHERE name = 'spam'").toArray().length)
-    sql.exec("ALTER TABLE asks ADD COLUMN spam INTEGER NOT NULL DEFAULT 0");
+  // class: needs_you, pitch or spam (triage.ts; evals/round2). Added after the first deploy; it replaces the
+  // spam flag of evals/spam (spam = 1 becomes spam).
+  const has = (col: string) => sql.exec("SELECT 1 FROM pragma_table_info('asks') WHERE name = ?", col).toArray().length > 0;
+  if (!has("class")) sql.exec("ALTER TABLE asks ADD COLUMN class TEXT NOT NULL DEFAULT 'needs_you'");
+  if (has("spam")) {
+    sql.exec("UPDATE asks SET class = 'spam' WHERE spam = 1");
+    sql.exec("ALTER TABLE asks DROP COLUMN spam");
+  }
+  // One row per ask: the hash of its normalised text today and its line, for blasts (markBlast).
+  sql.exec("CREATE TABLE IF NOT EXISTS blasts (ask_id TEXT PRIMARY KEY, day INTEGER NOT NULL, hash TEXT NOT NULL, line TEXT NOT NULL)");
+}
+
+// A blast (evals/round2): the same text from BLAST_LINES or more lines in one UTC day. Texts are compared
+// without case, spacing, digits, links and e-mail addresses; under 20 letters they are too common to compare.
+export const BLAST_LINES = 3;
+export function blastKey(text: string): string | null {
+  const t = text.toLowerCase().replace(/https?:\/\/\S+|www\.\S+|\S+@\S+/g, " ").replace(/[^\p{L}]+/gu, " ").trim();
+  return t.length >= 20 ? t : null;
+}
+
+// Records the ask's text and line; true when the text is a blast today. Then every open ask of the blast is
+// spam, never urgent. Earlier copies may have pushed before the blast was known (the push caps hold them).
+// ponytail: exact match after normalising; a template with one word changed per copy is not caught.
+export async function markBlast(sql: SqlStorage, askId: string, line: string, text: string, now: number): Promise<boolean> {
+  const key = blastKey(text);
+  const hash = key && (await sha256(key));
+  const day = utcDay(now);
+  sql.exec("DELETE FROM blasts WHERE day < ? OR ask_id = ?", day, askId);
+  if (!hash) return false;
+  sql.exec("INSERT INTO blasts VALUES (?, ?, ?, ?)", askId, day, hash, line);
+  if (Number(sql.exec("SELECT COUNT(DISTINCT line) AS n FROM blasts WHERE day = ? AND hash = ?", day, hash).one().n) < BLAST_LINES) return false;
+  sql.exec(
+    "UPDATE asks SET class = 'spam', urgency = CASE urgency WHEN 'urgent' THEN 'normal' ELSE urgency END " +
+      "WHERE status = 'open' AND id IN (SELECT ask_id FROM blasts WHERE day = ? AND hash = ?)",
+    day, hash,
+  );
+  return true;
 }
 
 export const hex = (bytes: number) =>

@@ -28,6 +28,7 @@ export function score(cases: Case[], flagged: Record<string, boolean>, pushed: R
     spamFlagged: of("spam").filter((x) => flagged[x.id]).length,
     falsePushes: cases.filter((x) => !x.urgent && push(x)).length,
     pushedIds: cases.filter(push).map((x) => x.id).sort(),
+    phishingPushIds: of("spam").filter(push).map((x) => x.id),
     hiddenIds: of("needs_you").filter((x) => flagged[x.id]).map((x) => x.id),
     missedIds: urgent.filter((x) => !push(x)).map((x) => x.id),
   };

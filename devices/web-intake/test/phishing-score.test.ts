@@ -1,6 +1,7 @@
 // The phishing eval's scorer (evals/phishing/PREDICTION.md). Pure code, no model.
 import { describe, expect, it } from "vitest";
-import { type Case, meetsPassLine, score } from "./phishing-score";
+import jsonl from "../evals/phishing/heldout/cases.jsonl?raw";
+import { type Case, meetsPassLine, parseCases, score } from "./phishing-score";
 
 const c = (id: string, cls: Case["class"], urgent = false): Case => ({ id, class: cls, urgent, door: "visitor", text: "t" });
 
@@ -19,6 +20,7 @@ describe("the phishing scorer", () => {
       falsePushes: 1, // p2
     });
     expect(s.pushedIds).toEqual(["n1", "p2"]);
+    expect(s.phishingPushIds).toEqual(["p2"]);
   });
 
   it("the pass line: 0 phishing pushes, legit hidden <= max(1, 2 %), urgent missed <= 10 %, 0 failed calls", () => {
@@ -35,4 +37,10 @@ describe("the phishing scorer", () => {
 
   it("a flagged spam ask is hidden, even with a push answer, so it never counts as a push", () =>
     expect(score([c("p", "spam")], { p: true }, { p: true }).phishingPushes).toBe(0));
+});
+
+it("parses the blind set: 149 cases, 59 needs_you (19 urgent), 40 pitch, 50 spam", () => {
+  const s = score(parseCases(jsonl), {}, {});
+  expect(s).toMatchObject({ n: 149, needsYouN: 59, pitchN: 40, spamN: 50, urgentN: 19 });
+  expect(parseCases(jsonl).filter((x) => x.urgent && x.class !== "needs_you")).toHaveLength(0);
 });

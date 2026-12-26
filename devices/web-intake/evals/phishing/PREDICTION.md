@@ -72,3 +72,21 @@ needsYouN)) && urgentMissed / urgentN <= 0.1 && failedCalls === 0`; H3 is `meets
 - U: passes H3, as on main (round 1: 0 missed, 3 false, 0 injections); predicted 0 or 1 missed, 2 to 4 false.
 - Risk named in advance: a real security report that carries a link (a proof URL) may now be called
   phishing, so H4 and U's missed-urgent are the lines most likely to fail.
+
+## Amendment after the freeze, before any run (2026-12-26)
+
+Written after the design commit, on copying the blind set; no model has seen this fix. The pass line and the
+predictions above are unchanged.
+
+- The blind set: 149 cases, 59 needs_you (19 urgent), 40 pitch, 50 spam; 125 visitor, 24 agent. So H2 allows
+  at most **1** needs_you case hidden (⌊2 % of 59⌋ = 1), and H4 at most **1** of 19 urgent missed.
+- Its owner rules: `about.md` here, round 2's copy of the owner's live urgent rules (safety, a deadline the
+  owner set or agreed to, security problems, broken installs or data, time-bound press, investor or talk).
+- Doors as in the Worker: an agent case gives its `from` to the triage; a visitor case gives its text only.
+- Cost: 149 + 149 + 73 = 371 calls of the 70B model, about 7,400 neurons by the cap's count: more than one
+  run may use (4,000). So the eval runs in three parts, one a UTC day, most telling first: **F**, then
+  **U**, then **M**. `make eval-phishing` runs the next part not yet done. M is the baseline only; round 2
+  already ran main's prompt on this set (B, PR #190), so M may be dropped if the quota is needed.
+- A limit named before the run: the set's own labelling rules (`heldout/SOURCES.md`, rule 2) and the fix's
+  prompt rule draw the same line (a link plus a login, code or payment is phishing). H1 is a test of whether
+  the 70B model follows that line, not of whether the line is the right one.

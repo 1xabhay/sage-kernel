@@ -5,6 +5,7 @@ as its fallback.
 Standard library only. The answer is the model's raw JSON; the kernel decodes and checks it.
 """
 
+import hashlib
 import http.client
 import json
 import queue
@@ -19,6 +20,8 @@ from sage.policy import CompiledPrompt
 
 LOCAL = ("localhost", "127.0.0.1", "::1", "host.docker.internal")
 TIMEOUT_S = 30
+EMBED_TIMEOUT_S = 1.0  # an embedding is on the turn's path: past this the turn goes on by words alone
+EMBED_BATCH = 64  # lines embedded in one call; the rest on later turns. ponytail: a guess, small enough for 1 s
 MAX_ANSWER = 65536
 # bench/LEDGER.md: num_predict 200 for the format_best harness; keep the live model loaded.
 # Temperature 0.4 (owner, 2026-10-20; the bench ran 0.7).
@@ -313,6 +316,51 @@ def routed(local, hosted, addressed, deadline_s: float = HOSTED_DEADLINE_S):
             answer.timing = {**(answer.timing or {}), "fallback": type(error).__name__}
             return answer
     return decide
+
+
+def embed_key(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+class Embedder:
+    """`texts -> vectors` from Ollama's /api/embed at base URL `url`, kept in memory by sha256 of the text, for lines
+    that ride by meaning (`policy._recalled`). Up to `batch` new texts a call; the rest are None until a later one.
+    A call that fails or takes over EMBED_TIMEOUT_S gives None, and the turn goes on by words alone: said once.
+    ponytail: the cache only grows, by a vector per new line (about 10 KB at 384 wide); bound it if memory shows."""
+
+    def __init__(self, url: str, model: str, batch: int = EMBED_BATCH, timeout_s: float = EMBED_TIMEOUT_S,
+                 cache: dict | None = None):
+        if not model or _bad(url):
+            raise ValueError("Set SAGE_MODEL_URL to Ollama's base URL (no path; plain http only on this machine) "
+                             "and SAGE_EMBED_MODEL to an embedding model, or unset it")
+        self.endpoint, self.model, self.batch, self.timeout_s = url.rstrip("/") + "/api/embed", model, batch, timeout_s
+        self.cache = {} if cache is None else cache
+        self.opener = urllib.request.build_opener(NoRedirect())
+        self.said = False
+
+    def __call__(self, texts):
+        missing = [t for t in dict.fromkeys(texts) if embed_key(t) not in self.cache][:self.batch]
+        if missing:
+            body = json.dumps({"model": self.model, "input": missing}).encode()
+            request = urllib.request.Request(self.endpoint, body, {"Content-Type": "application/json"})
+            try:
+                with self.opener.open(request, timeout=self.timeout_s) as response:
+                    vectors = json.load(response)["embeddings"]
+                if len(vectors) != len(missing):
+                    raise ValueError("a vector per text")
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                if not self.said:
+                    print(f"sage: embedding failed ({type(error).__name__}): matching by words alone", file=sys.stderr)
+                    self.said = True
+                return None
+            self.cache.update(zip(map(embed_key, missing), vectors))
+        return [self.cache.get(embed_key(t)) for t in texts]
+
+
+def embedder(env) -> Embedder | None:
+    """Lines matched by meaning as well as by word, with SAGE_EMBED_MODEL from Ollama; unset: by word alone."""
+    name = env.get("SAGE_EMBED_MODEL", "")
+    return Embedder(env.get("SAGE_MODEL_URL", ""), name) if name else None
 
 
 def from_env(env, local):

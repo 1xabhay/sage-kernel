@@ -89,14 +89,20 @@ def on(run, root: Path, agents: Path, state: Path, commit: str, uid: str, log: P
 
 def settings(file: Path) -> None:
     """Put the settings file in the environment as compose.yaml does: what is set there already wins, and an
-    empty value is no value. Docker's name for this Mac, in .env.example, is this Mac."""
+    empty value is no value. Docker's name for this Mac, in .env.example, is this Mac. SAGE_EMBED_MODEL is
+    all-minilm unless the file names it: there, empty is the owner's way to turn recall by meaning off."""
+    named = set()
     for line in file.read_text().splitlines():
         key, equals, value = line.partition("=")
         value = value.strip().strip("\"'").replace("host.docker.internal", "127.0.0.1")
-        if equals and value and not key.lstrip().startswith("#"):
-            os.environ.setdefault(key.strip(), value)
+        if equals and not key.lstrip().startswith("#"):
+            named.add(key.strip())
+            if value:
+                os.environ.setdefault(key.strip(), value)
     os.environ.setdefault("SAGE_MODEL_URL", "http://127.0.0.1:11434")
     os.environ.setdefault("SAGE_MODEL", "qwen3:4b-instruct")
+    if "SAGE_EMBED_MODEL" not in named:
+        os.environ.setdefault("SAGE_EMBED_MODEL", "all-minilm")
 
 
 def trim(out: int, log: Path, limit: int = LOG_LIMIT) -> None:

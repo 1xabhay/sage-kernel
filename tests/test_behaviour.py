@@ -56,15 +56,17 @@ class Behaviour(unittest.TestCase):
         while policy.lane(sage.state, "body").status == "active" and time.monotonic() < deadline:
             time.sleep(0.01)
 
-    def hears(self, sage, text, input=None):
-        """Say `text` to the body and wait for the turn; returns what the body was given to do for it."""
+    def hears(self, sage, text, input=None, **marks):
+        """Say `text` to the body and wait for the turn; returns what the body was given to do for it. `marks`: the
+        body's `addressed` and `speaker`."""
         turn_id = f"t{next(TURN)}"
-        sage.event("body", {"kind": "submitted", "turn_id": turn_id, "text": text, **({"input": input} if input else {})})
+        sage.event("body", {"kind": "submitted", "turn_id": turn_id, "text": text, **({"input": input} if input else {})},
+                   **marks)
         self.settle(sage)
         return [e for e in sage.effects("body", 0, 0, 0)["effects"] if e.get("turn_id") == turn_id]
 
-    def says(self, sage, text, input=None):
-        return [e["text"] for e in self.hears(sage, text, input) if e["kind"] == "reply"]
+    def says(self, sage, text, input=None, **marks):
+        return [e["text"] for e in self.hears(sage, text, input, **marks) if e["kind"] == "reply"]
 
     def started_by_sage(self, sage):
         return [e for e in sage.effects("body", 0, 0, 0)["effects"] if e.get("turn_id", "").startswith("kernel-")]
@@ -113,7 +115,7 @@ class Behaviour(unittest.TestCase):
         asked = []
         sage, prompts = self.sage("Rain until noon.", search=lambda q: asked.append(q) or [
             "weather.example: Rain until noon, then clear and windy."])
-        self.assertEqual(self.says(sage, "What's the weather like today?", SURE), ["Rain until noon."])
+        self.assertEqual(self.says(sage, "What's the weather like today?", SURE, addressed=True, speaker="owner"), ["Rain until noon."])
         self.assertEqual(len(asked), 1)
         newest = prompts[-1].context[-1]["content"]
         self.assertIn("found on the web", newest)
@@ -135,7 +137,7 @@ class Behaviour(unittest.TestCase):
                             ("What's your name?", SURE), ("Look it up tonight", HEARD)):  # cut off: maybe misheard
             self.hears(sage, line, input)
         self.assertEqual(asked, [])
-        self.hears(sage, "Look it up tonight.", SURE)  # the same words, said whole and heard well
+        self.hears(sage, "Look it up tonight.", SURE, addressed=True, speaker="owner")  # the same words, said whole and heard well
         self.assertEqual(asked, ["Look it up tonight."])
 
     # --- memory ---------------------------------------------------------------------------------------

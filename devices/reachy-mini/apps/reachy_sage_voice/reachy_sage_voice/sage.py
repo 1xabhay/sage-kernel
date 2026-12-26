@@ -69,6 +69,7 @@ from reachy_sage_voice.grammar import (
 )
 from reachy_sage_voice.interruption import InterruptionTracker
 from reachy_sage_voice.manifest import EMOTIONS, NO_SOUND
+from reachy_sage_voice.obs import ObsError
 from reachy_sage_voice.plan import Plan, dump, parse
 from reachy_sage_voice.song import LISTENING
 from reachy_sage_voice.speech import TOOLS, SpeechStream, is_self_echo, move_sound, trim_echo
@@ -252,7 +253,8 @@ class SageProcessor(FrameProcessor):
                  now: Callable[[], float] = time.monotonic, play_sound: Callable | None = None,
                  engine: dict = ENGINES["kokoro"], song=None, names: tuple = (), executor=None,
                  finish: frozenset = frozenset(), hold_s: float = 0.0, see=None,
-                 scene_s: float = 0.0, low_confidence: float = gate.LOW_CONFIDENCE, **kwargs):
+                 scene_s: float = 0.0, low_confidence: float = gate.LOW_CONFIDENCE, obs=None,
+                 obs_unverified: bool = False, **kwargs):
         """Talk through ``session``; ``play_emote(name, sound)`` performs a move, muted or not.
 
         ``play_sound(move)`` plays a move's own sound for a vocal (None: no sounds),
@@ -265,6 +267,8 @@ class SageProcessor(FrameProcessor):
         ``hold_s``: a transcript that stops mid-sentence (``hearing.unfinished``) waits until
         this long after the end of speech for the rest of the turn (0: never).
         ``low_confidence``: the STT confidence under which the gate steps a line down.
+        ``obs(tool, input)`` performs an obs_ tool (``obs.Obs``; None: not declared), for the
+        owner's voice only; ``obs_unverified``: for any voice while no voiceprint is enrolled.
         ``see(question)`` returns what the camera shows now, in words (``sage_device.vision``;
         None: no sight). A sight question ("What am I holding?") looks before its turn, and every
         ``scene_s`` (0: never) a quiet body tells the kernel a changed scene.
@@ -272,7 +276,8 @@ class SageProcessor(FrameProcessor):
         super().__init__(**kwargs)
         self._session, self._play_emote, self._playback, self._now = (
             session, play_emote, playback, now)
-        self._play_sound, self._engine, self._song = play_sound, engine, song
+        self._play_sound, self._engine, self._song, self._obs = play_sound, engine, song, obs
+        self._obs_unverified = obs_unverified
         self._names, self._executor, self._finish = names, executor, finish
         self._finishing: set[asyncio.Task] = set()  # short emotes: a new turn lets them finish
         self._plans: set[asyncio.Task] = set()  # not the turn's: a barge-in must not end them
@@ -945,6 +950,9 @@ class SageProcessor(FrameProcessor):
             else:
                 self._run_plan(plan, sequence)
             return
+        if effect["kind"].startswith("obs_") and self._obs is not None:
+            self.create_task(self._obs_tool(turn, effect))
+            return
         if effect["kind"] == "listen_to_song" and self._song is not None and not effect.get("stale"):
             self._listening = self.create_task(self._listen(effect["sequence"]))
             return
@@ -959,6 +967,30 @@ class SageProcessor(FrameProcessor):
         if ok and name in self._finish:
             self._finishing.add(task)
             task.add_done_callback(self._finishing.discard)
+
+    async def _obs_tool(self, turn: _Turn, effect: dict) -> None:
+        """Perform an OBS tool for the owner's voice and report it; OBS's own words when it fails.
+
+        On a stream a guest, an alert or a video must not switch scenes, unmute or record: only
+        a line in the enrolled owner's voice runs OBS (SAGE_OBS_UNVERIFIED=1: any voice, while
+        no voiceprint is enrolled). Never the TV's moment, never a turn the kernel began.
+        """
+        sequence = effect["sequence"]
+        if effect.get("stale"):
+            await self._report(sequence, "failed", reason="stale")
+            return
+        owner = turn.speaker == "owner" or (turn.speaker == "" and self._obs_unverified)
+        if not owner or turn.moment or turn.turn_id.startswith(KERNEL_TURN):
+            logger.warning("%s refused: not the owner's voice", effect["kind"])
+            await self._report(sequence, "failed", reason="not_owner")
+            return
+        try:
+            await self._obs(effect["kind"], effect.get("input") or {})
+        except ObsError as error:
+            logger.warning("%s failed: %s", effect["kind"], error)
+            await self._report(sequence, "failed", reason="obs", text=str(error)[:RESULT_TEXT])
+            return
+        await self._report(sequence, "done")
 
     async def _voice_tool(self, turn: _Turn, effect: dict) -> None:
         sequence, value = effect["sequence"], next(iter((effect.get("input") or {}).values()), "")

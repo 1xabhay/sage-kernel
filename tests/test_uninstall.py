@@ -6,6 +6,7 @@ command goes to a fake runner that records it and answers from a table, and the 
 
 import contextlib
 import io
+import plistlib
 import re
 import shlex
 import sys
@@ -199,6 +200,17 @@ class Uninstall(unittest.TestCase):
     def test_the_makefile_runs_it_only_from_the_main_checkout(self):
         self.assertRegex((ROOT / "Makefile").read_text(),
                          r"(?m)^uninstall:\n\t\$\(MAIN_ONLY\)\n\t@?\$\(PYTHON\) make/uninstall\.py$")
+
+    def test_only_our_sage_app_is_removed_from_applications(self):
+        for ident, gone in (("ai.sage.app", True), ("local.sage.talk", False)):
+            with self.subTest(ident=ident):
+                app = self.home / "Applications" / "Sage.app"
+                (app / "Contents").mkdir(parents=True, exist_ok=True)
+                (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": ident}))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    uninstall.remove_app(self.home / "Applications")
+                self.assertEqual(app.exists(), not gone)
+        uninstall.remove_app(self.home / "Nowhere")  # no app: nothing to do
 
 
 if __name__ == "__main__":

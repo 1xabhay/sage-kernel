@@ -590,6 +590,51 @@ class WhatStaysTrue(unittest.TestCase):
         self.assertNotIn("rain", line)
 
 
+class WhoSheIs(unittest.TestCase):
+    """2026-12-21: "My sister Lena ..." then "She quit coffee, it makes her ill." was kept as "She ...", and coffee beans for
+    Lena did not meet it. The line stays word for word; the block says who "she" is, when the person's own lines tell."""
+
+    def block(self, *said):
+        lines = [(n, "owner", text, "", 1000.0 + n) for n, text in enumerate(said, 1)]
+        state, _ = policy.written(Companion(due=1), len(said), lines)
+        return state, policy.recall(state.facts)
+
+    def test_a_pronoun_is_shown_with_the_one_person_the_lines_before_named(self):
+        for said, line, name in (
+                (("My sister Lena started a new job.",), "She quit coffee, it makes her ill.", "she\" means Lena"),
+                (("My nephew Otto just turned seven.",), "He is terrified of dogs.", "he\" means Otto"),
+                (("My niece Mila is staying with us.",), "I promised to babysit her on Friday evening.", "her\" means Mila"),
+                (("I had lunch with Sam today.", "The soup was cold."), "They never eat meat.", "they\" means Sam")):
+            state, block = self.block(*said, line)
+            self.assertIn(line, [r["text"] for r in state.facts])  # word for word
+            self.assertIn(f'"{line}" (that "{name})', block)
+
+    def test_no_name_is_shown_when_the_lines_do_not_tell_one_person(self):
+        for said, line in (
+                (("My sister Lena and my friend Maya came over.",), "She quit coffee."),  # two who fit
+                (("My sister Lena called.", "My mom is sick."), "She quit coffee."),
+                (("My sister started a new job.",), "She quit coffee."),  # no name
+                (("My brother Tom started a new job.",), "She quit coffee."),  # he, not she
+                (("My name is Maya.",), "She quit coffee."),  # their own name
+                (("I flew to Paris last week.",), "She loved the food."),  # a place
+                (("I do my shopping on Thursdays.",), "They open at nine."),  # a day
+                (("My sister Lena started a new job.",), "I quit coffee."),
+                (("My sister Lena started a new job.",), "We quit coffee."),
+                (("My sister Lena started a new job.",), "You were right about coffee."),
+                (("My sister Lena bought a kettle.",), "It makes too much noise."),
+                (("My sister Lena started a new job.",), "My mom says she works too hard."),  # the line names its own
+                (("My sister Lena started a new job.",), "She told him to stop."),  # two kinds
+                ((), "She quit coffee.")):
+            with self.subTest(line=line, said=said):
+                self.assertNotIn("means", self.block(*said, line)[1])
+
+    def test_an_owner_s_edit_drops_the_name(self):
+        state, _ = self.block("My sister Lena started a new job.", "She quit coffee.")
+        id = next(r["id"] for r in state.facts if r["text"] == "She quit coffee.")
+        state, _ = policy.amend(state, "edit", 2000.0, id, "She quit tea.")
+        self.assertNotIn("means", policy.recall(state.facts))
+
+
 class TheirName(Home):
     def asked_for(self, kernel, line="Do you know my name?", **marks):
         before = len(self.asked)
@@ -1174,6 +1219,8 @@ class Spoken(Home):
         kernel = self.kernel(search=lambda query: next(page for name, page in pages.items() if name in query))
         for asker in ("owner", "unknown"):  # a lookup for a voice nobody placed may be the owner's
             self.say(kernel, "Who is Mira Vale?", speaker=asker)
+            if asker != "owner":  # a voice nobody placed is offered the lookup, and its yes runs it (§38)
+                self.say(kernel, "Sure, go ahead.", speaker=asker)
             self.assertIn("Lisbon", self.told())
             for line in ("What did Mira Vale record?", "When was that?"):  # it names the topic; it would keep the card
                 self.say(kernel, line, speaker="guest")
@@ -1182,6 +1229,7 @@ class Spoken(Home):
             self.say(kernel, "What did Mira Vale record?", speaker=asker)
             self.assertIn("Lisbon", self.told())
         self.say(kernel, "Who is Odo Kest?", speaker="guest")
+        self.say(kernel, "Sure, go ahead.", speaker="guest")
         self.assertIn("Porto", self.told())
         kernel = self.kernel()  # and across a restart
         self.say(kernel, "What does Odo Kest bake?", speaker="guest")

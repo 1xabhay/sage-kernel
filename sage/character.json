@@ -35,11 +35,13 @@
     },
     "recall_quote": "They said{when}: {text}",
     "recall_tomorrow": " (that \"tomorrow\" means {when})",
+    "recall_about": " (that \"{word}\" means {name})",
     "last_night": "last night",
     "needs_words": "[They need words here. Answer aloud in a few words: \"reply\" must not be empty.]",
     "unclear_again": "[You already asked them to say it again. Do not ask again: answer your best guess at what they meant, or go back to what you were talking about.]",
     "unknown_again": "[You just said you did not know. Do not say that again: say what you do know, or ask them about it.]",
     "asked_last": "[Your last reply was a question. No question in this one.]",
+    "offer_search": "[Nothing was looked up: you are not sure this was asked of you. Do not answer it from what you know. Ask in a few words if they want you to look it up, like \"Want me to look that up?\"]",
     "alive_note": "[You are not alive or conscious, and you have no feelings. Do not say you are or do; say so kindly, in a few words.]",
     "proactive": {
       "greet": "[The person has just come back into view. Greet them in a few words, by name only if they told you it, or say nothing. You may ask after one thing they told you lately, never more than one.]",
@@ -202,7 +204,8 @@
       "\\b(?:weather|forecast|news|headlines?|latest|newest|recent(?:ly)?|today|tonight|tomorrow|this (?:week|weekend|month|year)|right now|currently|scores?|who won|won the|results?|prices?|stocks?|release date|come out|coming out|open now|opening hours)\\b"
     ],
     "look_up": [
-      "(?:^|[.!?]\\s+)(?:(?:can|could|would|will) you |please )?(?:look (?:it |that )?up|search (?:for|the web)|google)\\b"
+      "(?:^|[.!?]\\s+)(?:(?:can|could|would|will) you |please )?(?:look (?:it |that )?up|search (?:for|the web)|google|weather (?:in|for|at))\\b",
+      "\\bdid you (?:do (?:a |the )?)?(?:search|look (?:it |that )?up)\\b"
     ],
     "who_is": [
       "\\b(?i:who|what) (?i:is|was|are|were)\\s+(?!I\\b)[A-Z]"
@@ -349,6 +352,29 @@
       "good night",
       "good morning"
     ],
+    "agrees": [
+      "why not",
+      "go for it",
+      "sounds good",
+      "of course",
+      "for sure",
+      "please do",
+      "yes",
+      "yeah",
+      "yep",
+      "yup",
+      "sure",
+      "ok",
+      "okay",
+      "please",
+      "go",
+      "ahead",
+      "do",
+      "it",
+      "look",
+      "that",
+      "up"
+    ],
     "backchannel": [
       "yeah",
       "yes",
@@ -471,6 +497,13 @@
       "what",
       "you"
     ],
+    "she": ["she", "her", "hers", "herself"],
+    "he": ["he", "him", "his", "himself"],
+    "they": ["they", "them", "their", "theirs", "themself", "themselves"],
+    "her_kin": ["sister", "mother", "mom", "mum", "daughter", "wife", "girlfriend", "aunt", "niece", "grandma", "granny", "grandmother", "gran"],
+    "his_kin": ["brother", "father", "dad", "son", "husband", "boyfriend", "uncle", "nephew", "grandpa", "grandad", "grandfather"],
+    "any_kin": ["friend", "cousin", "boss", "partner", "neighbour", "neighbor", "flatmate", "roommate", "colleague", "coworker", "teacher", "child", "kid", "baby", "guest"],
+    "place_words": ["at", "from", "in", "into", "near", "of", "on", "to", "visit", "visited", "visiting"],
     "akin": [
       "list buy need get groceries shopping ingredients shop store",
       "doing plan plans today tomorrow tonight going meet meeting",

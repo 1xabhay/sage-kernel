@@ -8,16 +8,15 @@ import itertools
 import json
 import sqlite3
 import tempfile
-import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
 from evals import memory_bench as bench
 from evals import noise
 from evals import test_live_conversation as live
+from evals.fake_model import FakeModel
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {case["name"]: case for case in bench.FIXTURE["cases"]}
@@ -62,34 +61,16 @@ def model(cases, remembers=True, invents=False):
     return answer
 
 
-class FakeOllama:
+def FakeOllama(answer):
     """An Ollama whose answers are `answer(shown, line)`, as JSON, no faster than the kernel takes a device's events."""
 
-    def __init__(self, answer):
-        class Handler(BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                *shown, newest = body["messages"]
-                warm = body["options"].get("num_predict") == 1  # the kernel filling the prompt cache: no turn
-                content = json.dumps({"reply": ""} if warm else answer(json.dumps(shown), newest["content"]))
-                time.sleep(0 if warm else 0.2)
-                self.send_response(200)
-                self.send_header("Content-Type", "application/x-ndjson")
-                self.end_headers()
-                for piece in (content, ""):
-                    self.wfile.write(json.dumps({"message": {"role": "assistant", "content": piece},
-                                                 "done": not piece}).encode() + b"\n")
-
-            def log_message(self, *args):
-                pass
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
+    def reply(path, body):
+        *shown, newest = body["messages"]
+        warm = body["options"].get("num_predict") == 1  # the kernel filling the prompt cache: no turn
+        content = json.dumps({"reply": ""} if warm else answer(json.dumps(shown), newest["content"]))
+        time.sleep(0 if warm else 0.2)
+        return [content, ""]
+    return FakeModel(reply)
 
 
 def rates(scores) -> dict:

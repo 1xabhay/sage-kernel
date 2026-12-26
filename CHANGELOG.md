@@ -9,6 +9,105 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Changed
+
+- A web card no longer outlives its conversation or rides on one shared word: notes go when a conversation ends
+  after a quiet, and a line names the topic only when it holds half the topic's words. "Why not", "go for it" and
+  "sure, why not" count as a yes to a search offer; "weather in <place>" and "did you search ..." ask the web.
+- A web search runs at once only for a line said to Sage in the owner's voice or typed. A clear line in an unknown
+  voice (a TV, a guest) no longer searches on its confidence alone: Sage offers, and a yes runs it. With no voiceprint
+  (the Mac), a spoken ask is offered as before.
+
+### Added
+
+- `make install` (no robot) builds Sage.app on the Mac with `app/mac/build.sh` and puts it in `~/Applications`: open
+  Sage from Applications, or type `sage talk`. It replaces only a Sage.app of its own (bundle id `ai.sage.app`), and
+  a build that fails stops nothing. `make uninstall` removes only that app.
+- `make prompt-lock` (`python3 -m evals.prompt_lock check`): the sha256 of every request the model bench sends,
+  against a fake model, in `evals/prompts.lock`. A model guard is run only when the lock changes.
+
+## [0.5.4] - 2026-12-24
+
+The first install, made easier. One command, `sage`, for everything after it (`sage talk`, `sage upgrade`,
+`sage memory`). The installer says how long it will take, checks the disk first, finds a Homebrew that was just
+installed, and warms the model so the first reply is quick. The talk window says when it is ready, shows the
+microphone fix when macOS refused it, and has a Stop button. Memory and honesty did not change.
+
+**Coming from 0.5.3:** paste the install line again; the memory is kept. After that, `sage upgrade` does it.
+
+### Added
+
+- `sage`, one command: `sage talk`, `sage memory`, `sage status`, `sage start` / `stop`, `sage upgrade` (the latest
+  release's installer; the memory is kept), `sage version`, `sage uninstall`. Each forwards to the make target that
+  does it (bin/sage). `make install` links it into Homebrew's bin; if another program's `sage` is there or on PATH
+  (SageMath), it is kept and this one is `sagek`. `make uninstall` removes only its own link.
+- The Claude Code hook (`devices/claude-code/say.py`) plays on Windows with the stdlib `winsound`; the Mac keeps `afplay`.
+- Sage.app (`app/mac`): a small native window and menu-bar icon for the voice, no browser. One Swift file, built
+  and ad-hoc signed with the Xcode command line tools (`sh app/mac/build.sh`); not notarised.
+- Talking on the Mac: Terminal and the window say "Ready. Say hello." once the microphone is read, and the window says
+  "Thinking" while a reply is on its way, so the first, slow reply is not silence.
+- Talking on the Mac: when the microphone gives only silence (macOS refused it), the window shows the same fix as
+  Terminal: System Settings, Privacy & Security, Microphone, turn on Terminal. It goes away when sound comes.
+- Talking on the Mac: a Stop button in the window ends talking as Control-C does. Only the window's own page can press
+  it (a secret address on 127.0.0.1, and its Origin is checked). Closing the tab does not stop Sage; the window and
+  Terminal say so.
+
+### Changed
+
+- `make install` says up front that it downloads about 6 GB (15 to 40 minutes on home Wi-Fi), then names each of
+  its 4 steps with its size ("Step 1 of 4: the language models (2.4 GB, the longest wait)").
+- `make install` ends by loading the language model into Ollama (kept 30 minutes), so the first reply after an install
+  does not wait 5 to 20 s for a cold load. If Ollama is busy, the install still ends normally.
+- install.sh checks free disk before any download: with less than 8 GB free it stops and says how much there is
+  (Sage downloads about 6 GB). A Mac with less than 16 GB of memory gets one line of warning, and the install goes on.
+
+### Fixed
+
+- install.sh finds a Homebrew that was just installed and is not on PATH yet (`/opt/homebrew/bin/brew`), uses it,
+  and adds its `shellenv` line to `~/.zprofile` once, so a second paste no longer says "Homebrew is missing".
+- Web notes no longer stick to every turn after a search. A link's "com" or one shared word ("want") counted as a
+  match and kept the card on; now links are not words, and a line is about the notes only if it names the topic or
+  the matched passages hold at least half its words.
+- A web search runs only when Sage is sure it was asked: the line was said to Sage, and in the owner's voice or typed
+  or heard with confidence 0.9 or more. Otherwise Sage offers to look it up, and a yes runs it. An overheard line in
+  an unknown voice no longer sends its words to the web.
+
+## [0.5.3] - 2026-12-24
+
+Sage finds what you told it by meaning, not only by the same words. Asked about older and changed facts, two models were
+right 75-77% of the time, against 33% without it (self-measured on blind test sets, preregistered pass lines, 2026-12-23).
+It does not help Sage notice that two facts clash, and the other known faults are the same as 0.5.2.
+
+**Coming from 0.5.2:** paste the install line again; it downloads one more small model (46 MB). The memory is kept as it is.
+
+### Added
+
+- Recall by meaning: a local embedding model (`all-minilm`, 46 MB) finds what you told Sage by meaning, not only by
+  shared words. The lines stay word for word; only vectors are made, no notes. On by default: `make install` pulls
+  the model, and `SAGE_EMBED_MODEL=` (empty) in `.env` turns it off. If the model is missing or Ollama does not
+  answer, the turn goes on with the word match. Old and changed facts: right 75-77% against 33% on two models
+  (qwen3:4b-instruct, gemma4:e4b-it-qat), self-measured on blind test sets, 2026-12-23. It does not help with facts
+  that clash or with summaries across topics.
+
+## [0.5.2] - 2026-12-23
+
+Sage can tell you when Claude Code is done, and shows what it hears. Memory and honesty did not change: no measured gain
+since 0.5.1, and the same known faults.
+
+**Coming from 0.5.1:** paste the install line again. The memory is kept as it is.
+
+### Added
+
+- Claude Code: one short line in Sage's voice when a session finishes or needs you ("quila: done. The tests pass."),
+  through the local text to speech only. Off until you add the two hooks in
+  [devices/claude-code](devices/claude-code/README.md). It never holds up or fails Claude Code.
+- Talking on the Mac opens a page that shows what Sage heard and said, with a level meter.
+- The first start says "Starting the microphone and speaker. The first time takes about a minute." before the long
+  silent wait.
+- OBS control, the owner's voice only: change scene, start or stop recording, mute an input. Off until `SAGE_OBS_URL`
+  is set; it can never start a stream.
+- The README says up front that Sage is a research preview, with what it assumes and its fixed numbers.
+
 ## [0.5.1] - 2026-12-21
 
 When a plan changes, Sage gives the new one, and it no longer makes up what you like. Tested on 2026-12-21 with
@@ -431,7 +530,10 @@ The first public release, with device protocol v1 in Draft.
 - Apache-2.0 license, README, CONTRIBUTING, SECURITY, Code of Conduct
   (Contributor Covenant 3.0), issue and pull request templates.
 
-[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/1xabhay/sage-kernel/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/1xabhay/sage-kernel/compare/v0.5.3...v0.5.4
+[0.5.3]: https://github.com/1xabhay/sage-kernel/compare/v0.5.2...v0.5.3
+[0.5.2]: https://github.com/1xabhay/sage-kernel/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/1xabhay/sage-kernel/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/1xabhay/sage-kernel/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/1xabhay/sage-kernel/compare/v0.3.0...v0.4.0

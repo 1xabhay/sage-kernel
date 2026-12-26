@@ -20,10 +20,13 @@ same network, and allow "Local Network" for Python when macOS asks.
 from __future__ import annotations
 
 import json
+import os
+import plistlib
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -44,6 +47,8 @@ SKIP = "SAGE_INSTALL=1"
 VM = ("colima", "start", "--cpu", "4", "--memory", "8")
 DOCKER_CONFIG = Path.home() / ".docker" / "config.json"
 VOICE_SETTINGS = Path.home() / "Library" / "Application Support" / "reachy_mini" / "sage_voice" / ".env"
+APPS = Path.home() / "Applications"  # Sage.app goes here: no admin needed, and Spotlight and Launchpad find it
+APP_ID = "ai.sage.app"  # app/mac/Info.plist: a Sage.app with another id is someone else's and is never replaced
 PLUGINS = Path("/opt/homebrew/lib/docker/cli-plugins")  # where Homebrew puts compose; Docker does not look there
 
 # The journal is copied before its kernel is replaced, and a copy that fails stops the install. With no kernel
@@ -148,8 +153,60 @@ def docker_ready(run, which) -> None:
             sys.exit(f"make install: Docker does not answer at `{' '.join(DOCKER)}`. Start it, or: brew install colima")
         run(list(VM))
 
+def link(script: Path, bin_dir: Path, which=shutil.which) -> str:
+    """Link bin/sage into bin_dir as `sage`, or as `sagek` when another program's sage is there or on PATH
+    (SageMath): never over it. Returns the command to type; with both names taken, the script's full path."""
+    for name in ("sage", "sagek"):
+        at, found = bin_dir / name, which(name)
+        if at.is_symlink() and at.resolve() == script.resolve():
+            return name  # ours already
+        if not os.path.lexists(at) and not (found and Path(found).resolve() != script.resolve()):
+            at.symlink_to(script)
+            if name != "sage":
+                print(f"install: another `sage` is on this Mac and is kept; this one is `{name}`")
+            return name
+    print(f"install: `sage` and `sagek` are both taken, so nothing was linked; the command is {script}")
+    return str(script)
+
+
+def bundle_id(app: Path) -> str:
+    """The app's CFBundleIdentifier, or "" when it has none that can be read."""
+    try:
+        with (app / "Contents" / "Info.plist").open("rb") as file:
+            return str(plistlib.load(file).get("CFBundleIdentifier", ""))
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return ""
+
+
+def mac_app(root: Path, sage: str = "sage", apps: Path | None = None) -> bool:
+    """Build Sage.app here (app/mac/build.sh: swiftc and an ad-hoc signature, no download, so no quarantine) and put
+    it in ~/Applications, over an older one of ours only. True when it is there; a build that fails stops nothing."""
+    target = (apps or APPS) / "Sage.app"
+    if os.path.lexists(target) and (target.is_symlink() or bundle_id(target) != APP_ID):
+        print(f"install: {target} is another app, so it is kept and Sage's app was not put there")
+        return False
+    with tempfile.TemporaryDirectory() as build:
+        if subprocess.run(["sh", str(root / "app" / "mac" / "build.sh"), build], capture_output=True,
+                          check=False).returncode:
+            print(f"install: the Sage app could not be built; talk with `{sage} talk` instead")
+            return False
+        shutil.rmtree(target, ignore_errors=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(Path(build) / "Sage.app", target, symlinks=True)
+    return True
+
+
+def bin_dir() -> Path | None:
+    """Homebrew's bin, on every Homebrew user's PATH; SAGE_BIN_DIR overrides it. None with neither."""
+    if os.environ.get("SAGE_BIN_DIR"):
+        return Path(os.environ["SAGE_BIN_DIR"])
+    brew = shutil.which("brew")
+    prefix = subprocess.run([brew, "--prefix"], capture_output=True, text=True, check=False).stdout.strip() if brew else ""
+    return Path(prefix) / "bin" if prefix else None
+
+
 def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.which, zone: str = "",
-            wait=time.sleep) -> None:
+            wait=time.sleep, sage: str = "sage") -> None:
     """Check, write the settings, then deploy each part in order; stop at the first step that fails."""
     missing = [tool for tool in TOOLS if not which(tool)]
     if missing:
@@ -178,6 +235,8 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
          else {"SAGE_VOICE_LOCAL_TOKEN": token, **{key: example[key] for key in URLS}})
     (root / ".deploy" / "hf").mkdir(parents=True, exist_ok=True)  # pocket-on refuses without the shared cache
     model = settings(env).get("SAGE_MODEL") or settings(root / ".env.example")["SAGE_MODEL"]
+    # Recall by meaning: the owner's SAGE_EMBED_MODEL, empty for off; an .env from before it has the default.
+    embed = settings(env).get("SAGE_EMBED_MODEL", settings(root / ".env.example")["SAGE_EMBED_MODEL"]).strip()
     answers = ["sh", "-c", "ollama list > /dev/null 2>&1"]
     if run(answers, check=False).returncode:  # Homebrew's Ollama does not run until it is started
         if which("brew"):
@@ -190,16 +249,32 @@ def install(run, root: Path, voice_settings: Path, robot: str, which=shutil.whic
             sys.exit("make install: Ollama does not answer. Start it in another terminal with: ollama serve "
                      "(or open the Ollama app), then run make install again: what is done is kept.")
     body = [["make", "-C", VOICE, "deploy", SKIP], ["make", "sage-up"]] if robot else [["uv", "sync", "--directory", VOICE]]
-    for step in (["ollama", "pull", model],
-                 *([["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"]]
-                   if robot else []),  # the voice wakes it
-                 *(DOCKER_STEPS if docker else NATIVE_STEPS),
-                 ["make", "-C", f"{VOICE}/services", "pocket-on", SKIP],
-                 *body):
-        print(f"install: {' '.join(step)}", flush=True)
-        run(step)
+    kernel = DOCKER_STEPS if docker else NATIVE_STEPS  # its last step is the speech to text
+    # Sizes: what CI's clean Mac downloaded (install.yml, 2026-12-24).
+    parts = (("the language models (2.4 GB, the longest wait)",
+              [["ollama", "pull", model], *([["ollama", "pull", embed]] if embed else [])]),
+             ("Sage's memory (a few MB)",
+              [*([["curl", "-sf", "-m", "30", "-o", "/dev/null", "-X", "POST", f"{status}/start?wake_up=false"]]
+                 if robot else []),  # the voice wakes it
+               *kernel[:-1]]),
+             (("hearing and speaking (1.8 GB). A line that says tests are not run is expected: they ran before "
+               "this version was published"), [kernel[-1], ["make", "-C", f"{VOICE}/services", "pocket-on", SKIP]]),
+             ("the voice (1.5 GB)" if not robot else "the robot's voice", body))
+    print(f"Sage downloads about 6 GB in {len(parts)} steps: 15 to 40 minutes on home Wi-Fi. "
+          "If it stops, run it again: what is done is kept.", flush=True)
+    for number, (name, steps) in enumerate(parts, 1):
+        print(f"\nStep {number} of {len(parts)}: {name}", flush=True)
+        for step in steps:
+            print(f"install: {' '.join(step)}", flush=True)
+            run(step)
+    # The first reply would load the model cold: 5 to 20 s of silence. Load it now and keep it 30 minutes; best effort.
+    print("install: loading the language model, so the first reply comes quickly", flush=True)
+    run(["curl", "-s", "-m", "120", "-o", "/dev/null", "http://127.0.0.1:11434/api/generate",
+         "-d", json.dumps({"model": model, "keep_alive": "30m"})], check=False)
+    app = not robot and sys.platform == "darwin" and mac_app(root, sage)  # the voice on this Mac: not for a robot
     print("sage: installed and up. Say hello to your robot." if robot else
-          f"sage: installed. To talk to it, type this, with headphones for the first try:\n  make -C {VOICE} talk")
+          f"sage: installed. {'Open Sage from Applications, or type' if app else 'To talk to it, type'} this, "
+          f"with headphones for the first try:\n  {sage} talk")
 
 
 def _run(command: list[str], check: bool = True) -> subprocess.CompletedProcess:
@@ -220,7 +295,10 @@ def _zone() -> str:
 if __name__ == "__main__":
     if len(sys.argv) > 2:
         sys.exit("usage: make install, or with a robot: make install ROBOT=<its host name or address>")
+    where = bin_dir()
+    script = Path.cwd() / "bin" / "sage"
     try:
-        install(_run, Path.cwd(), VOICE_SETTINGS, "".join(sys.argv[1:]), zone=_zone())
+        install(_run, Path.cwd(), VOICE_SETTINGS, "".join(sys.argv[1:]), zone=_zone(),
+                sage=link(script, where) if where else str(script))
     except SystemExit as stop:
         sys.exit(f"{stop.code}\n{REPORT}" if isinstance(stop.code, str) else stop.code)

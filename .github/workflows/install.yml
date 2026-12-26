@@ -4,7 +4,7 @@ name: install
 on:
   workflow_dispatch:
   pull_request:
-    paths: [install.sh, make/install.py, make/native.py, make/updown.py, make/uninstall.py, .github/workflows/install.yml,
+    paths: [install.sh, make/install.py, make/native.py, make/updown.py, make/uninstall.py, .github/workflows/install.yml, app/mac/**,
             devices/reachy-mini/apps/reachy_sage_voice/services/pocket.sh]
 
 permissions:
@@ -26,6 +26,7 @@ jobs:
           set -o pipefail
           sh install.sh 2>&1 | tee "$RUNNER_TEMP/install.log"
           grep -F 'sage: installed.' "$RUNNER_TEMP/install.log"
+          codesign -v ~/Applications/Sage.app  # built here by make install, never started
           if command -v colima; then exit 1; fi  # a line that starts with ! never fails a step
       - name: The kernel and the speech to text answer, and the kernel comes back after a crash
         run: |
@@ -78,6 +79,7 @@ jobs:
           make -C ~/sage-kernel uninstall
           if launchctl list | grep ai.sage; then exit 1; fi
           test -f ~/Library/Application\ Support/sage-kernel/kernel.sqlite3
+          test ! -e ~/Applications/Sage.app
 
   vm:
     runs-on: ubuntu-24.04-arm

@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from difflib import SequenceMatcher
 from functools import lru_cache
-from itertools import dropwhile, groupby, takewhile
+from itertools import dropwhile, groupby, takewhile, zip_longest
 
 from sage import character, manifest, speech
 
@@ -69,6 +69,10 @@ FRONT_LINES = 413  # in the block at the end of the system prompt, the room for 
 # What stays true (LASTING) and names no day fills the room that is left, however old.
 FRONT_DAYS = 2
 RECALL_EXTRA = 3  # records that may ride on the newest line, the best matches, each with what followed it (`_recalled`)
+# How near by meaning (cosine) an owner line must be to ride with no word in common. Tuned on set A (§32) for
+# all-minilm: 0.2-0.3 all score the same there; 0.5 lets almost nothing by. nomic-embed-text with no prefixes rates
+# every pair higher: on set A it scores best from 0.45 to 0.5. ponytail: one value; per model if nomic is chosen.
+MEANING_MIN = 0.25
 NEAR_S = 60.0  # a line said this soon after another goes on from it: the rest of a list, "No, Saturday."
 READ_BACK = 5  # records read aloud when asked what it remembers
 # Memory is written when a conversation ends, so until then a line that left the window would be nowhere
@@ -94,6 +98,11 @@ NAME_LINE = _PROMPT["memory_name"]  # also how an earlier kernel wrote it: "Thei
 OPENERS, NOTHING_TOLD, TELLS = (re.compile(_RULES[key]) for key in ("openers", "nothing_told", "tells"))
 RECALLED, AS_KIND, QUOTED = _PROMPT["recalled"], _PROMPT["recall_kinds"], _PROMPT["recall_quote"]
 TOMORROW, TOMORROW_IS = re.compile(_RULES["tomorrow"], re.IGNORECASE), _PROMPT["recall_tomorrow"]
+# Who "she" is (`_about`): each pronoun and word for a person by the kind it is spoken of with; any_kin by none.
+PRONOUNS = {word: kind for kind in ("she", "he", "they") for word in _WORDS[kind]}
+KIN = {**dict.fromkeys(_WORDS["any_kin"]), **dict.fromkeys(_WORDS["her_kin"], "she"), **dict.fromkeys(_WORDS["his_kin"], "he")}
+KIN_NAMED = re.compile(r"\b(?i:(" + "|".join(KIN) + r"))\b(?:,? ([A-Z][a-z][\w-]*))?")
+ABOUT, PLACE = _PROMPT["recall_about"], frozenset(_WORDS["place_words"])  # no person after these: "to Paris"
 TIMELY = re.compile(_RULES["timely"], re.IGNORECASE)  # what is worth asking after: a day, a duty
 # What stays true: a taste, a diet, a home. ponytail: a list of English forms; "she is a nurse" is missed, and still found when asked for.
 LASTING = re.compile(_RULES["lasting"], re.IGNORECASE)
@@ -490,8 +499,11 @@ def submit(state: Companion, source: str, turn_id: str, text: str, timing: dict,
 
 def _close(state: Companion, reason: str):
     """The conversation ends: memory is owed its lines, and the window is emptied (at the cap, cut to KEPT).
-    At the cap the talk goes on and memory waits for a quiet, so the lines out of the window stay in reach."""
+    At the cap the talk goes on and memory waits for a quiet, so the lines out of the window stay in reach.
+    After a quiet its notes go too: a card outlived restarts and a day (2026-12-24)."""
     kept = state.exchanges[-KEPT:] if reason == "cap" else ()
+    if reason != "cap":
+        state = replace(state, topic="", notes=(), notes_idle=0)
     return (replace(state, exchanges=kept, spoke_at=None, said=0, due=state.due + 1,
                     earlier=_aside(state.earlier, _gone(state.exchanges, kept)) if reason == "cap" else ()),
             (Row("session", "kernel", None, {"turns": state.said, "reason": reason}),))
@@ -568,12 +580,17 @@ def _failures(exchange: Exchange) -> list[dict]:
 COMMON = set(_WORDS["common"])
 
 
+def sure(input: dict | None) -> bool:
+    """Whether a line was typed or heard with confidence SURE or more. The voice sends no confidence: never sure."""
+    return (input or {}).get("medium") == "text" or (input or {}).get("confidence", 0) >= SURE
+
+
 def misheard(line: str, input: dict | None = None) -> bool:
     """Whether a line was only partly heard. Never when typed, a note of the kernel's own, or heard with
     confidence SURE or more. Otherwise: unsure (confidence below SURE), unfinished (no end mark), or repeating
     itself as song lyrics do. Who a line was said to is the body's to judge, before it sends one."""
     input = input or {}
-    if line.startswith("[") or input.get("medium") == "text" or input.get("confidence", 0) >= SURE:
+    if line.startswith("[") or sure(input):
         return False
     said, end = re.findall(r"[\w']+", line.lower()), line.rstrip()[-1:]
     if not said or " ".join(said) in COMMON:
@@ -715,6 +732,31 @@ def needs_search(line: str, input: dict | None, facts: tuple[str, ...], told: fr
     return query if _terms(re.sub(_RULES["search_drop"], "", query, flags=re.IGNORECASE)) else ""
 
 
+OFFER_SEARCH, AGREES = _PROMPT["offer_search"], set(_WORDS["agrees"])
+AGREE_PHRASES = re.compile(r"\b(?:" + "|".join(a for a in AGREES if " " in a) + r")\b")  # "why not": yes, "not": no
+
+
+def asked_web(turn: Turn, query: str, held: str = "") -> tuple[str, str]:
+    """(the query to search now, the query to hold and offer) for the newest line `turn`, whose own query is `query`
+    (`needs_search`); `held`: offered on this body's line before. A search runs only when Sage is sure it was asked:
+    the line was said to Sage, in the owner's voice or typed. Heard clearly is not said by the owner: a 0.99 line from
+    a TV or a guest is offered (§38). A yes to the offer, said to Sage, runs the held query. Otherwise nothing leaves: an overheard line (a TV's, 2026-12-24) once sent the person's words to the web.
+    ponytail: anything but a yes drops the held query, an overheard line between offer and yes too."""
+    if held and turn.addressed and _normal(turn.text) and set(AGREE_PHRASES.sub("yes", _normal(turn.text)).split()) <= AGREES:
+        return held, ""
+    if not query or turn.addressed and (turn.speaker == "owner" or (turn.input or {}).get("medium") == "text"):
+        return query, ""
+    return "", query
+
+
+def offering(prompt: CompiledPrompt) -> CompiledPrompt:
+    """`prompt` with its newest line telling the model to offer the search it did not run (`asked_web`), and not
+    to end on no question: the offer is one, even after the last reply asked (an offer too, as often as not)."""
+    *before, newest = prompt.context
+    content = newest["content"].replace("\n\n" + REPAIRS["asked_last"], "") + "\n\n" + OFFER_SEARCH
+    return replace(prompt, context=(*before, {**newest, "content": content}))
+
+
 def _heard(line: str, input: dict | None = None) -> str:
     """The newest line as the model sees it: information, framed with what else it may have been when it
     was only partly heard. Only the newest: a history of "(unclear)" lines taught the model that all are."""
@@ -808,13 +850,24 @@ def relevant(passages: tuple[str, ...], query: str, k: int = NOTES_SHOWN) -> lis
     return [passages[i] for i in sorted(i for i in ranked if scores[i] > 0)]  # never pad with what matched nothing
 
 
+LINK = re.compile(r"\S+://\S+|\b(?:[\w-]+\.)+[a-z]{2,}\b\S*", re.IGNORECASE)  # a URL or bare domain, no words
+
+
 def _notes_match(state: Companion) -> tuple[list[str], bool]:
-    """The passages after the card that match the newest line, and whether the line names the topic."""
+    """The passages after the card that match the newest line, and whether the line is about them: it names
+    the topic, or the matched passages hold at least half its words. Live (2026-12-24): one shared word ("want",
+    or "coming" ~ the "com" of a link) matched, so the card never stopped lingering after a web search; and the
+    topic is named only when the line holds half its words (a whole search line as topic shared "yeah" with
+    "Yeah, why not?")."""
     query = state.turn.text  # a line with no words of its own, "Where?", is read with the one before it
     if not _terms(query):
         query = state.exchanges[-1].user if state.exchanges else ""
-    matched = relevant(state.notes[1:], query)
-    return matched, bool(matched) or bool(set(_terms(state.topic)) & set(_terms(query)))
+    passages = state.notes[1:]
+    plain = tuple(LINK.sub(" ", p) for p in passages)
+    found = relevant(plain, query)
+    matched = [passages[plain.index(p)] for p in found]
+    words, held, topic = set(_terms(query)), {t for p in found for t in _terms(p)}, set(_terms(state.topic))
+    return matched, 2 * len(words & held) >= len(words) > 0 or 2 * len(words & topic) >= len(topic) > 0
 
 
 def _notes(state: Companion) -> str:
@@ -892,10 +945,10 @@ def _earlier(state: Companion) -> str:
     return "\n\n" + EARLIER + "".join(f'\n- "{line}"' for line in found) if found else ""
 
 
-def compile_prompt(state: Companion, device: str, declared: dict, today=None) -> CompiledPrompt:
+def compile_prompt(state: Companion, device: str, declared: dict, today=None, embed=None) -> CompiledPrompt:
     """The prompt for the current turn of `device`, whose manifest is `declared`. With the time `today`, in the
     person's zone, each record says how long ago it was said (`ago`), and what is older than FRONT_DAYS shows only
-    when the newest line asks for it.
+    when the newest line asks for it. With `embed`, owner lines near the newest line by meaning ride on it too.
 
     The body's senses and tools follow the persona, the same on every turn of that device. Another
     body's exchanges are one narrated line each. This body's past answers appear as the JSON the model gave, cut to what was heard, each followed by what its
@@ -942,7 +995,7 @@ def compile_prompt(state: Companion, device: str, declared: dict, today=None) ->
                     {"role": "assistant", "content": _answer(exchange)}, *_cut(exchange), *_failures(exchange)]
     context += _acts(state.acts, device, mine)
     context.append({"role": "user", "content": framed(state.turn.text, state.turn.input, True) + _watching(state.turn.input)
-                    + _notes(state) + _recalled(state, today) + _earlier(state)
+                    + _notes(state) + _recalled(state, today, embed) + _earlier(state)
                     + reminder(declared) + "".join("\n\n" + REPAIRS[name] for name in repairs(state, device))})
     # Memory last: it changes only between conversations, and then the rest of the prefix stays cached.
     # ponytail: and at midnight, when every "today" becomes "yesterday": one re-read of the history a day.
@@ -1153,6 +1206,8 @@ def _quoted(record: dict, today) -> str:
     if today and record["at"] > 0 and TOMORROW.search(record["text"]):
         days = (today.date() - datetime.fromtimestamp(record["at"], today.tzinfo).date()).days
         when = TOMORROW_IS.replace("{when}", _days_ago(days - 1)) if days > 0 else ""
+    if record.get("about") and (word := _pronoun(record["text"])):
+        when += ABOUT.replace("{word}", word).replace("{name}", record["about"])
     return f'"{record["text"]}"{when}'
 
 
@@ -1246,13 +1301,37 @@ def recall(facts, today=None, named: bool = False) -> str:
     return MEMORY + none + (_apart(shown, today, MEMORY).removeprefix(MEMORY) or "\n" + NOTHING_YET)
 
 
-def _recalled(state: Companion, today=None) -> str:
+def _cosine(a, b) -> float:
+    norm = math.sqrt(sum(x * x for x in a) * sum(y * y for y in b))
+    return sum(x * y for x, y in zip(a, b)) / norm if norm else 0.0
+
+
+def _by_meaning(embed, line: str, left, words: list[str]) -> list[str]:
+    """`words` (the best by word) and, by turns, the owner lines of `left` nearest `line` by meaning (at least
+    MEANING_MIN): at most RECALL_EXTRA different lines. `words` alone when `embed` gives no vectors (it failed).
+    ponytail: every line against the asking one in pure Python, about 1 s at MAX_RECORDS with 384-wide vectors;
+    a vector index if memory ever holds that much."""
+    texts = list(dict.fromkeys(r["text"] for r in left if r["who"] == "owner"))
+    vectors = embed([line, *texts]) if texts else None
+    if not vectors or vectors[0] is None:
+        return words
+    near = sorted(((_cosine(vectors[0], v), t) for t, v in zip(texts, vectors[1:]) if v is not None),
+                  key=lambda pair: -pair[0])
+    near = [t for score, t in near if score >= MEANING_MIN]
+    merged = []
+    for pair in zip_longest(dict.fromkeys(words), near):
+        merged += [t for t in pair if t is not None and t not in merged]
+    return merged[:RECALL_EXTRA]
+
+
+def _recalled(state: Companion, today=None, embed=None) -> str:
     """Records that match the newest line and are not whole in the block, on that line only (like notes), each whole:
     a list is no use cut. With each of the RECALL_EXTRA best go the line that followed it at once (the rest of a list,
     "No, Saturday."), and the newer line most like it, which may correct it: in the block or not, for beside the question
     the old one alone reads as the answer. With no room for the newer one the old one stays away too. Newest first, at
     most RECALL_CHARS.
-    They are matched by their own words and those that ask for each other (AKIN), never by the kernel's around them."""
+    They are matched by their own words and those that ask for each other (AKIN), never by the kernel's around them;
+    with `embed` (texts -> vectors, None when it fails) also by meaning, and a line said again counts once."""
     if state.turn.text.startswith("["):
         return ""
     # An older line that only fills the block still rides when it is asked for: beside the question it is used.
@@ -1264,8 +1343,13 @@ def _recalled(state: Companion, today=None) -> str:
     asked = set(_terms(line))
     query = " ".join([line, *(words for words in AKIN if asked & set(_terms(words)))])
     best = relevant(tuple(r["text"] for r in left), query, RECALL_EXTRA)
-    found, changed = [], {}
+    if embed:
+        best = _by_meaning(embed, line, left, best)
+    found, changed, once = [], {}, set()
     for record in (r for r in left if r["text"] in best):
+        if embed and record["text"] in once:
+            continue
+        once.add(record["text"])
         newer = [r for r in _newest(state.facts) if r["at"] > record["at"] and r["who"] == record["who"]]
         like = relevant(tuple(r["text"] for r in newer), record["text"], 1)
         changed[record["id"]] = next((r for r in newer if r["text"] in like), None)
@@ -1397,6 +1481,45 @@ def _name_of(state: Companion, asking: str) -> str:
     return name or (found if asking != "guest" else "")
 
 
+def _pronoun(text: str) -> str:
+    """The first pronoun `text` speaks of a person with, if all it has are of one kind (she, he, they), else ""."""
+    said = [word for word in re.findall(r"[a-z]+", text.lower()) if word in PRONOUNS]
+    return said[0] if len({PRONOUNS[word] for word in said}) == 1 else ""
+
+
+def _unnamed(word: str, own) -> bool:
+    """Whether a word with a capital is no one's name: a day or a month ("Thursdays" too), Sage, or one in `own`."""
+    return word in own or word.removesuffix("s") in (*DAYS, *MONTHS, NAME)
+
+
+def _people(text: str, own) -> dict[str, tuple]:
+    """Who `text` speaks of: a name, or a word like "mom" with none, each with its kind (None: any) and the word.
+    A name is one after such a word, or with a capital inside a sentence and not after "to", "in" (PLACE): "to Paris".
+    ponytail: "Lena called." is missed, as its capital may only start the sentence; "with Paris" is taken for a person."""
+    found = {}
+    for kin, name in KIN_NAMED.findall(text):
+        if not name or not _unnamed(name, own):
+            found[name or kin.lower()] = (KIN[kin.lower()], kin.lower())
+    for after, name in re.findall(r"(?<!^)(?<![.!?] )(?:\b(\w+) )?\b([A-Z][a-z][\w-]*)", text):
+        if name.lower() not in KIN and after.lower() not in PLACE and not _unnamed(name, own):
+            found.setdefault(name, (None, ""))
+    return found
+
+
+def _about(text: str, before, own) -> str:
+    """Who the pronoun of `text` means, by the lines `before` it: the one person there of its kind, if they have a
+    name, else "". Two who may be meant, none, a line with no pronoun, or one that names someone itself: ""."""
+    if not (word := _pronoun(text)) or _people(text, own):
+        return ""
+    seen = {}
+    for line in before:
+        for who, (kind, kin) in _people(line, own).items():
+            seen[who] = (seen.get(who, (None,))[0] or kind, seen.get(who, (None, ""))[1] or kin)
+    named = {kin for who, (_, kin) in seen.items() if who != kin}
+    fit = [who for who, (kind, kin) in seen.items() if kind in (PRONOUNS[word], None) and not (who == kin and kin in named)]
+    return fit[0] if len(fit) == 1 and fit[0] not in KIN else ""
+
+
 def written(state: Companion, end: int | None, lines):
     """Remember the conversation that closed at journal sequence `end`: `lines`, those said to Sage by no guest, as
     (sequence, who, text, Sage's reply, when it was heard), `who` by `memorable`. One with no `who` was half heard:
@@ -1406,19 +1529,21 @@ def written(state: Companion, end: int | None, lines):
     never read again, so what is forgotten cannot come back."""
     if end is None:  # nothing closed after the cursor: the count was stale (a spoken forget jumps the cursor)
         return replace(state, due=0), ()
-    facts, rows, before, reply = state.facts, [], "", ""
+    facts, rows, before, reply, theirs = state.facts, [], "", "", []
     for sequence, who, text, answer, at in lines:
         if not who:
             before, reply = text, answer
             continue
         known = any(_name_in(r) for r in facts if r["who"] == who)
         name, (before, reply) = _told_name(text, before, reply, known), (text, answer)
-        told = _told(text)
+        told, earlier = _told(text), [line for whose, line in theirs if whose == who]
+        theirs.append((who, text))
         same = next((r for r in facts if r["text"].lower() == told.lower()), None)
         if not told or same and same["who"] == "owner" != who:
             continue
+        about = _about(told, earlier, {name, *map(_name_in, facts)} - {""})
         record = {**_record(facts, who, "said", told, at, sequence), **({"name": name} if name else {}),
-                  **({"id": same["id"]} if same else {})}
+                  **({"about": about} if about else {}), **({"id": same["id"]} if same else {})}
         facts, kept = _kept(facts, record)
         rows += kept
     return replace(state, facts=facts, cursor=max(state.cursor, end), due=max(0, state.due - 1)), (
@@ -1507,7 +1632,7 @@ def amend(state: Companion, op: str, now: float, id: int | None = None, text: st
         raise ValueError("it needs some text")
     if op == "forget":
         return replace(state, facts=tuple(r for r in state.facts if r is not old)), (Row("forget", "owner", None, {"id": id}),)
-    record = ({**old, "who": "owner", "kind": "person", "text": text, "at": now, "name": ""} if op == "edit"
+    record = ({**old, "who": "owner", "kind": "person", "text": text, "at": now, "name": "", "about": ""} if op == "edit"
               else _record(state.facts, "owner", "person", text, now, None))
     facts, rows = _kept(state.facts, record, "owner")
     return replace(state, facts=facts), rows

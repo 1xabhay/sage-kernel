@@ -7,6 +7,8 @@ or a robot: every command goes to a fake runner that records it and answers from
 import contextlib
 import io
 import json
+import plistlib
+import re
 import stat
 import subprocess
 import sys
@@ -23,12 +25,12 @@ if SOURCE:
     import install
 
 TOOLS = {"docker", "uv", "ollama", "colima", "brew"}
-ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "daemon/start?wake_up=false",
+ORDER = ("curl", "colima info", "ollama pull qwen3:4b-instruct", "ollama pull all-minilm", "daemon/start?wake_up=false",
          "start sage-kernel-kernel-1", "make image", "make backup", "make up-tag", "services deploy SHA=HEAD",
          "services pocket-on", "reachy_sage_voice deploy", "make sage-up")
-NO_ROBOT = ("compose version", "colima info", "ollama pull qwen3:4b-instruct", "start sage-kernel-kernel-1", "make image",
+NO_ROBOT = ("compose version", "colima info", "ollama pull qwen3:4b-instruct", "ollama pull all-minilm", "start sage-kernel-kernel-1", "make image",
             "make backup", "make up-tag", "services deploy SHA=HEAD", "services pocket-on", "uv sync --directory")
-TALK = "make -C devices/reachy-mini/apps/reachy_sage_voice talk"
+TALK = "sage talk"  # bin/sage, linked by make/install.py link()
 URLS = {"SAGE_VOICE_KERNEL_URL": "http://127.0.0.1:8776", "SAGE_VOICE_STT_URL": "http://127.0.0.1:8781",
         "SAGE_VOICE_TTS_URL": "http://127.0.0.1:8782"}
 
@@ -62,14 +64,15 @@ class Install(unittest.TestCase):
         self.root, self.settings = Path(folder.name) / "sage-kernel", Path(folder.name) / "home" / "sage_voice" / ".env"
         self.docker, self.plugins = Path(folder.name) / "home" / ".docker" / "config.json", Path(folder.name) / "plugins"
         for name, value in (("DOCKER_CONFIG", self.docker), ("PLUGINS", self.plugins),
-                            ("STATE", Path(folder.name) / "state")):  # never the real home's
+                            ("STATE", Path(folder.name) / "state"),
+                            ("APPS", Path(folder.name) / "home" / "Applications")):  # never the real home's
             patch = mock.patch.object(install, name, value, create=True)
             patch.start()
             self.addCleanup(patch.stop)
         voice = self.root / install.VOICE
         voice.mkdir(parents=True)
         (self.root / ".env.example").write_text(
-            "SAGE_DEVICES=reachy=replace-with-a-32-plus-character-token\nSAGE_MODEL=qwen3:4b-instruct\nSAGE_TZ=\n")
+            "SAGE_DEVICES=reachy=replace-with-a-32-plus-character-token\nSAGE_MODEL=qwen3:4b-instruct\nSAGE_EMBED_MODEL=all-minilm\nSAGE_TZ=\n")
         (voice / ".env.example").write_text(
             "".join(f"{key}={url}\n" for key, url in URLS.items()) + "SAGE_VOICE_KERNEL_TOKEN=\n")
 
@@ -116,6 +119,17 @@ class Install(unittest.TestCase):
         self.assertEqual(voice["SAGE_VOICE_KERNEL_TOKEN"], "r" * 40)  # an empty one is filled in
         self.assertEqual(voice["REACHY_MINI_HOST"], "my-robot.local")  # the owner's is kept
         self.assertEqual(voice["SAGE_VOICE_STYLE"], "calm")
+
+    def test_the_embedding_model_is_pulled_unless_the_owner_turned_it_off(self):
+        for kept, pulled in (("", True), ("SAGE_EMBED_MODEL=\n", False), ("SAGE_EMBED_MODEL=nomic-embed-text\n", None)):
+            with self.subTest(kept=kept):
+                (self.root / ".env").write_text(f"SAGE_DEVICES=reachy={'r' * 40}\n{kept}")
+                mac = Mac()
+                self.install(mac)
+                ran = " ".join(mac.ran)
+                self.assertEqual("ollama pull all-minilm" in ran, bool(pulled), mac.ran)
+                if pulled is None:
+                    self.assertIn("ollama pull nomic-embed-text", ran)
 
     def test_a_kernel_with_no_token_for_the_robot_is_not_edited_and_says_what_to_add(self):
         (self.root / ".env").write_text(f"SAGE_DEVICES=lamp={'l' * 40}\n")
@@ -223,6 +237,20 @@ class Install(unittest.TestCase):
         self.install(Watching())
         self.assertEqual(seen, [True])
 
+    def test_the_language_model_is_loaded_last_so_the_first_reply_is_not_the_slow_one(self):
+        for robot in ("", "reachy-mini.local"):
+            with self.subTest(robot=robot):
+                (self.root / ".env").unlink(missing_ok=True)  # each case is another Mac
+                self.settings.unlink(missing_ok=True)
+                mac = Mac()
+                self.install(mac, robot=robot)
+                last = mac.ran[-1]  # never a real model: the fake runner answers
+                self.assertIn("127.0.0.1:11434/api/generate", last)
+                self.assertIn('"model": "qwen3:4b-instruct"', last)
+                self.assertIn('"keep_alive"', last)
+        busy = Mac(fails=("api/generate",))
+        self.assertIn("sage: installed", self.install(busy, robot=""))  # a warm-up that fails stops nothing
+
     def test_a_step_that_fails_stops_the_rest_and_says_which(self):
         mac = Mac(fails=("pocket-on",))
         with self.assertRaises(SystemExit) as stop:
@@ -240,7 +268,7 @@ class Install(unittest.TestCase):
         mac = Mac()
         self.install(mac, robot="")
         ran = "\n".join(mac.ran)
-        for piece in ("curl", "daemon", "reachy_sage_voice deploy", "sage-up", "launchctl"):
+        for piece in ("8000/api/daemon", "reachy_sage_voice deploy", "sage-up", "launchctl"):  # the robot's daemon
             self.assertNotIn(piece, ran)
 
     def test_with_no_robot_the_kernel_and_the_mac_s_body_get_one_new_token_and_the_body_its_addresses(self):
@@ -334,6 +362,22 @@ class Install(unittest.TestCase):
         self.assertIn("https://github.com/1xabhay/sage-kernel/issues/new?template=install.yml", where)
         self.assertTrue((ROOT / ".github" / "ISSUE_TEMPLATE" / "install.yml").exists())
 
+    def test_each_part_starts_with_a_plain_step_header_that_counts_and_says_how_big_it_is(self):
+        for robot, last in (("", "uv sync"), ("reachy-mini.local", "make sage-up")):
+            for tools in (TOOLS, TOOLS - {"docker"}):  # in Docker, and native
+                with self.subTest(robot=robot, docker="docker" in tools):
+                    (self.root / ".env").unlink(missing_ok=True)  # each case is another Mac
+                    self.settings.unlink(missing_ok=True)
+                    said = self.install(Mac(tools=tools), robot=robot)
+                    steps = re.findall(r"(?m)^Step (\d) of (\d): (.+)$", said)
+                    self.assertEqual([(n, of) for n, of, _ in steps], [(str(i), "4") for i in range(1, 5)], said)
+                    self.assertIn("2.4 GB", steps[0][2])
+                    self.assertIn("1.8 GB", steps[2][2])
+                    self.assertLess(said.index("about 6 GB"), said.index("Step 1 of"))  # the whole wait, said before any of it
+                    self.assertLess(said.index("Step 1 of"), said.index("ollama pull"))
+                    self.assertLess(said.index("Step 3 of"), said.index("pocket-on"))
+                    self.assertLess(said.index("Step 4 of"), said.index(last))
+
     def test_an_install_runs_no_test_suite_on_this_mac_ci_ran_them_at_the_commit(self):
         for robot, deploys in (("reachy-mini.local", 3), ("", 2)):
             with self.subTest(robot=robot):
@@ -382,6 +426,83 @@ class Install(unittest.TestCase):
                                 check=False)
         self.assertIn('make/install.py ""', recipe.stdout, recipe.stderr)
         self.assertNotIn("usage", recipe.stdout)
+
+
+def app_plist(bundle: Path, ident: str) -> None:
+    """A Sage.app as far as the installer looks: its Info.plist with this bundle id."""
+    (bundle / "Contents").mkdir(parents=True)
+    (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": ident}))
+
+
+@unittest.skipUnless(SOURCE, "checks the source tree; the image ships without make/")
+class MacApp(unittest.TestCase):
+    """Sage.app: built here by a fake app/mac/build.sh (never swiftc), put in a temporary home's Applications."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root, self.apps = Path(folder.name) / "sage-kernel", Path(folder.name) / "home" / "Applications"
+        (self.root / "app" / "mac").mkdir(parents=True)
+        self.build("ai.sage.app")
+
+    def build(self, ident, code=0):
+        """The fake build script: writes <folder>/Sage.app with this bundle id, and exits with code."""
+        (self.root / "app" / "mac" / "build.sh").write_text(
+            f'mkdir -p "$1/Sage.app/Contents" && echo built > "$1/Sage.app/Contents/new"\n'
+            f'python3 -c "import plistlib,sys; sys.stdout.buffer.write(plistlib.dumps({{\'CFBundleIdentifier\': \'{ident}\'}}))" '
+            f'> "$1/Sage.app/Contents/Info.plist"\nexit {code}\n')
+
+    def app(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            done = install.mac_app(self.root, "sage", self.apps)
+        return done, said.getvalue()
+
+    def test_the_app_is_built_and_put_in_applications(self):
+        done, _ = self.app()
+        self.assertTrue(done)
+        self.assertEqual((self.apps / "Sage.app" / "Contents" / "new").read_text(), "built\n")
+
+    def test_an_older_sage_app_of_ours_is_replaced(self):
+        app_plist(self.apps / "Sage.app", "ai.sage.app")
+        (self.apps / "Sage.app" / "Contents" / "old").write_text("")
+        self.assertTrue(self.app()[0])
+        self.assertTrue((self.apps / "Sage.app" / "Contents" / "new").exists())
+        self.assertFalse((self.apps / "Sage.app" / "Contents" / "old").exists())
+
+    def test_a_build_that_fails_installs_nothing_and_says_to_talk_with_sage_talk_in_one_line(self):
+        self.build("ai.sage.app", code=1)
+        done, said = self.app()
+        self.assertFalse(done)
+        self.assertFalse((self.apps / "Sage.app").exists())
+        self.assertEqual(len(said.splitlines()), 1, said)
+        self.assertIn("sage talk", said)
+
+    def test_another_sage_app_is_kept_and_said_so(self):
+        app_plist(self.apps / "Sage.app", "local.sage.talk")
+        done, said = self.app()
+        self.assertFalse(done)
+        self.assertEqual(install.bundle_id(self.apps / "Sage.app"), "local.sage.talk")
+        self.assertFalse((self.apps / "Sage.app" / "Contents" / "new").exists())
+        self.assertIn("kept", said)
+
+    def test_the_install_ends_with_the_app_when_it_is_there_and_with_sage_talk_either_way(self):
+        for there in (True, False):
+            with self.subTest(app=there), mock.patch.object(install, "mac_app", return_value=there), \
+                    mock.patch.object(install.sys, "platform", "darwin"):
+                case = Install("test_a_step_that_fails_stops_the_rest_and_says_which")
+                case.setUp()
+                self.addCleanup(case.doCleanups)
+                end = case.install(Mac(), robot="").splitlines()[-2:]
+                self.assertIn(TALK, "\n".join(end))
+                self.assertEqual("Open Sage from Applications" in end[0], there, end)
+
+    def test_with_a_robot_no_app_is_built(self):
+        with mock.patch.object(install, "mac_app") as app, mock.patch.object(install.sys, "platform", "darwin"):
+            case = Install("test_a_step_that_fails_stops_the_rest_and_says_which")
+            case.setUp()
+            self.addCleanup(case.doCleanups)
+            case.install(Mac())
+        app.assert_not_called()
 
 
 if __name__ == "__main__":

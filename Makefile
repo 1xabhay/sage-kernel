@@ -35,9 +35,9 @@ KERNEL_LABEL := ai.sage.kernel
 DOCKER_ONLY = @[ -z "$(NATIVE)" ] || { echo "make $@: this Sage runs without Docker, and $@ is for the one in Docker. \
   Its deploy and rollback: make native-on SHA=<commit>; off: make sage-down" >&2; exit 1; }
 # Every project in the monorepo.
-PROJECTS := . devices/common/sage_device devices/reachy-mini experiments/sage-os experiments/music-telling
-.PHONY: conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
-  conformance eval source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
+PROJECTS := . devices/common/sage_device devices/reachy-mini devices/web-intake experiments/sage-os experiments/music-telling
+.PHONY: claude-code conformance-device help hooks install deploy up up-tag down image dev-image test-image backup run smoke release test check unit \
+  conformance eval prompt-lock source imports docs lint vuln secrets hygiene test-all hygiene-all conventions latency \
   prune maintain-plist maintain-on maintain-off nightly nightly-plist nightly-on nightly-off sage-up sage-down restore restore-drill uninstall native-on memory
 
 help:
@@ -261,6 +261,10 @@ release:
 # Unit tests, then the conformance suite, both in Docker on Python 3.12. `check` is the old name.
 test: unit conformance
 
+# The Claude Code hook (devices/claude-code): stdlib, so it runs on the host in a second.
+claude-code:
+	cd devices/claude-code && $(PYTHON) -m unittest test_say
+
 check: test
 
 unit: test-image
@@ -282,10 +286,15 @@ eval: test-image
 	$(TEST_RUN) -e SAGE_EVAL_MODEL_URL=http://host.docker.internal:11434 -e SAGE_MODEL conformance \
 	  python -m unittest discover -s evals -v
 
+# The exact requests the model bench sends, hashed: run a model guard only when this fails (evals/README.md).
+# No model runs. After a change that should alter what the model sees: CHECK=write make prompt-lock.
+prompt-lock:
+	$(PYTHON) -m evals.prompt_lock $(or $(CHECK),check)
+
 # Source-tree checks on the host (sealed containers, ignore files, hooks, no machine names, the core's
 # imports); they need the checkout, so they skip inside the image.
 source:
-	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_uninstall tests.test_bootstrap tests.test_native tests.test_incidents $(if $(wildcard tests/test_docs.py),tests.test_docs)
+	$(PYTHON) -m unittest tests.test_deploy tests.test_boundary tests.test_maintain tests.test_nightly tests.test_moves tests.test_updown tests.test_restore tests.test_install tests.test_uninstall tests.test_bootstrap tests.test_native tests.test_incidents tests.test_cli tests.test_mac_app $(if $(wildcard tests/test_docs.py),tests.test_docs)
 	$(MAKE) conformance-device
 
 # A body against this kernel: the text body, or SAGE_DEVICE_CMD="<command>" for another (conformance/test_device.py).
@@ -329,7 +338,7 @@ secrets:
 	  && gitleaks git --redact --no-banner .'
 
 # What CI runs.
-hygiene: source docs lint vuln secrets test
+hygiene: source docs lint vuln secrets test claude-code
 
 # The same target in every project; a project with no Makefile yet is skipped, loudly.
 FAN_OUT = failed=; for p in $(PROJECTS); do [ -f $$p/Makefile ] \

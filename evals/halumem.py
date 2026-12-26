@@ -8,7 +8,8 @@ The data is CC BY-NC-ND 4.0: it stays outside this repository, and so do the res
 
 The dataset says both sides of every conversation, so no model may answer them anew. The kernel's model server is
 a stand-in on this machine: while a conversation is replayed it gives the dataset's own reply at once; the
-memory writer's calls and the questions go on to the real Ollama, unchanged. Once a conversation is closed and
+questions, and any lookup by meaning (SAGE_EMBED_MODEL), go on to the real Ollama, unchanged. The kernel itself
+keeps what was said, with no model. Once a conversation is closed and
 written, each question is asked of a copy of the kernel's state, so no question or answer is ever remembered.
 
 Told as a new person would tell it: typed, with no voiceprint. It loads a model: never while Sage is live.
@@ -44,7 +45,7 @@ PACE_S = 0.2  # a replayed reply takes this long: the kernel takes 10 events a s
 
 class StandIn:
     """The model server the kernel is given. `scripted`: what it answers a turn with; None sends the turn on to
-    Ollama at `url`. The memory writer is always sent on. `shown`: all the last turn's prompt held."""
+    Ollama at `url`. All but a turn (/api/chat) is always sent on. `shown`: all the last turn's prompt held."""
 
     def __init__(self, url: str):
         self.scripted, self.shown, self.failed, stand_in = None, "", "", self
@@ -53,11 +54,11 @@ class StandIn:
             def do_POST(self):
                 sent = self.rfile.read(int(self.headers["Content-Length"]))
                 body = json.loads(sent)
-                writer = "operations" in (body.get("format") or {}).get("required", ())
-                warm = body["options"].get("num_predict") == 1  # the kernel filling the prompt cache: no turn
-                if not (writer or warm):
+                turn = self.path == "/api/chat"
+                warm = turn and body["options"].get("num_predict") == 1  # the kernel filling the prompt cache
+                if turn and not warm:
                     stand_in.shown = "\n".join(message["content"] for message in body["messages"])
-                if stand_in.scripted is not None and not writer:
+                if stand_in.scripted is not None and turn:
                     time.sleep(0 if warm else PACE_S)
                     return self.answer([json.dumps({"message": {"role": "assistant", "content": piece}, "done": not piece})
                                         .encode() + b"\n" for piece in (json.dumps({"reply": stand_in.scripted}), "")])
@@ -66,7 +67,7 @@ class StandIn:
                             url.rstrip("/") + self.path, sent, {"Content-Type": "application/json"}), timeout=300) as real:
                         self.answer(real)
                 except (BrokenPipeError, ConnectionResetError):
-                    pass  # the kernel hung up, as it does on its writer when a turn starts
+                    pass  # the kernel hung up
                 except OSError as caught:
                     stand_in.failed = f"{type(caught).__name__}: {caught}"
                     self.send_error(502)

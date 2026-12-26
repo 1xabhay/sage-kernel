@@ -213,7 +213,7 @@ python3 -m evals.halumem ~/bench-data/HaluMem-Medium.jsonl               # all o
   results hold the dataset's text, so they stay in `evals/local/` too. Its authors allow
   [publishing code and total scores](https://github.com/MemTensor/HaluMem/issues/13).
 - **Both sides of each conversation are the dataset's.** A stand-in model server gives the kernel the dataset's
-  reply to each line. Only the memory writer and the questions reach Ollama.
+  reply to each line. Only the questions reach Ollama; the kernel keeps what was said with no model.
 - **Each question is asked of a copy of the kernel's state**, once the conversation is closed and written. So no
   question is remembered, and no answer helps the next.
 - **What Sage is told beside the question:** "I'm <name>." The other systems get the name too. The body types, and has no

@@ -69,3 +69,12 @@ def test_every_listed_variant_in_any_case_and_any_sentence_comes_out_as_the_name
                 for said in (variant, variant.lower(), variant.upper()):
                     expected = frame.format(name.written)
                     assert names.correct(frame.format(said), known) == expected, said
+
+
+def test_a_crisis_number_is_said_digit_by_digit_and_captioned_as_digits():
+    """Pocket TTS said "988" so that Parakeet heard 9088 in about half of 24 takes; spelled out, in none."""
+    assert names.spoken("Call or text 988 now. In danger, call 911.", names.NUMBERS) == (
+        "Call or text nine-eight-eight now. In danger, call nine-one-one.")
+    assert names.written("nine-eight-eight", names.NUMBERS) == "988"
+    assert names.written("nine-one-one.", names.NUMBERS) == "911."
+    assert names.spoken("Room 9880", names.NUMBERS) == "Room 9880"

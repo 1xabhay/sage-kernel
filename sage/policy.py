@@ -96,6 +96,11 @@ NAME_LINE = _PROMPT["memory_name"]  # also how an earlier kernel wrote it: "Thei
 OPENERS, NOTHING_TOLD, TELLS = (re.compile(_RULES[key]) for key in ("openers", "nothing_told", "tells"))
 RECALLED, AS_KIND, QUOTED = _PROMPT["recalled"], _PROMPT["recall_kinds"], _PROMPT["recall_quote"]
 TOMORROW, TOMORROW_IS = re.compile(_RULES["tomorrow"], re.IGNORECASE), _PROMPT["recall_tomorrow"]
+# Who "she" is (`_about`): each pronoun and word for a person by the kind it is spoken of with; any_kin by none.
+PRONOUNS = {word: kind for kind in ("she", "he", "they") for word in _WORDS[kind]}
+KIN = {**dict.fromkeys(_WORDS["any_kin"]), **dict.fromkeys(_WORDS["her_kin"], "she"), **dict.fromkeys(_WORDS["his_kin"], "he")}
+KIN_NAMED = re.compile(r"\b(?i:(" + "|".join(KIN) + r"))\b(?:,? ([A-Z][a-z][\w-]*))?")
+ABOUT, PLACE = _PROMPT["recall_about"], frozenset(_WORDS["place_words"])  # no person after these: "to Paris"
 TIMELY = re.compile(_RULES["timely"], re.IGNORECASE)  # what is worth asking after: a day, a duty
 # What stays true: a taste, a diet, a home. ponytail: a list of English forms; "she is a nurse" is missed, and still found when asked for.
 LASTING = re.compile(_RULES["lasting"], re.IGNORECASE)
@@ -1199,6 +1204,8 @@ def _quoted(record: dict, today) -> str:
     if today and record["at"] > 0 and TOMORROW.search(record["text"]):
         days = (today.date() - datetime.fromtimestamp(record["at"], today.tzinfo).date()).days
         when = TOMORROW_IS.replace("{when}", _days_ago(days - 1)) if days > 0 else ""
+    if record.get("about") and (word := _pronoun(record["text"])):
+        when += ABOUT.replace("{word}", word).replace("{name}", record["about"])
     return f'"{record["text"]}"{when}'
 
 
@@ -1472,6 +1479,45 @@ def _name_of(state: Companion, asking: str) -> str:
     return name or (found if asking != "guest" else "")
 
 
+def _pronoun(text: str) -> str:
+    """The first pronoun `text` speaks of a person with, if all it has are of one kind (she, he, they), else ""."""
+    said = [word for word in re.findall(r"[a-z]+", text.lower()) if word in PRONOUNS]
+    return said[0] if len({PRONOUNS[word] for word in said}) == 1 else ""
+
+
+def _unnamed(word: str, own) -> bool:
+    """Whether a word with a capital is no one's name: a day or a month ("Thursdays" too), Sage, or one in `own`."""
+    return word in own or word.removesuffix("s") in (*DAYS, *MONTHS, NAME)
+
+
+def _people(text: str, own) -> dict[str, tuple]:
+    """Who `text` speaks of: a name, or a word like "mom" with none, each with its kind (None: any) and the word.
+    A name is one after such a word, or with a capital inside a sentence and not after "to", "in" (PLACE): "to Paris".
+    ponytail: "Lena called." is missed, as its capital may only start the sentence; "with Paris" is taken for a person."""
+    found = {}
+    for kin, name in KIN_NAMED.findall(text):
+        if not name or not _unnamed(name, own):
+            found[name or kin.lower()] = (KIN[kin.lower()], kin.lower())
+    for after, name in re.findall(r"(?<!^)(?<![.!?] )(?:\b(\w+) )?\b([A-Z][a-z][\w-]*)", text):
+        if name.lower() not in KIN and after.lower() not in PLACE and not _unnamed(name, own):
+            found.setdefault(name, (None, ""))
+    return found
+
+
+def _about(text: str, before, own) -> str:
+    """Who the pronoun of `text` means, by the lines `before` it: the one person there of its kind, if they have a
+    name, else "". Two who may be meant, none, a line with no pronoun, or one that names someone itself: ""."""
+    if not (word := _pronoun(text)) or _people(text, own):
+        return ""
+    seen = {}
+    for line in before:
+        for who, (kind, kin) in _people(line, own).items():
+            seen[who] = (seen.get(who, (None,))[0] or kind, seen.get(who, (None, ""))[1] or kin)
+    named = {kin for who, (_, kin) in seen.items() if who != kin}
+    fit = [who for who, (kind, kin) in seen.items() if kind in (PRONOUNS[word], None) and not (who == kin and kin in named)]
+    return fit[0] if len(fit) == 1 and fit[0] not in KIN else ""
+
+
 def written(state: Companion, end: int | None, lines):
     """Remember the conversation that closed at journal sequence `end`: `lines`, those said to Sage by no guest, as
     (sequence, who, text, Sage's reply, when it was heard), `who` by `memorable`. One with no `who` was half heard:
@@ -1481,19 +1527,21 @@ def written(state: Companion, end: int | None, lines):
     never read again, so what is forgotten cannot come back."""
     if end is None:  # nothing closed after the cursor: the count was stale (a spoken forget jumps the cursor)
         return replace(state, due=0), ()
-    facts, rows, before, reply = state.facts, [], "", ""
+    facts, rows, before, reply, theirs = state.facts, [], "", "", []
     for sequence, who, text, answer, at in lines:
         if not who:
             before, reply = text, answer
             continue
         known = any(_name_in(r) for r in facts if r["who"] == who)
         name, (before, reply) = _told_name(text, before, reply, known), (text, answer)
-        told = _told(text)
+        told, earlier = _told(text), [line for whose, line in theirs if whose == who]
+        theirs.append((who, text))
         same = next((r for r in facts if r["text"].lower() == told.lower()), None)
         if not told or same and same["who"] == "owner" != who:
             continue
+        about = _about(told, earlier, {name, *map(_name_in, facts)} - {""})
         record = {**_record(facts, who, "said", told, at, sequence), **({"name": name} if name else {}),
-                  **({"id": same["id"]} if same else {})}
+                  **({"about": about} if about else {}), **({"id": same["id"]} if same else {})}
         facts, kept = _kept(facts, record)
         rows += kept
     return replace(state, facts=facts, cursor=max(state.cursor, end), due=max(0, state.due - 1)), (
@@ -1582,7 +1630,7 @@ def amend(state: Companion, op: str, now: float, id: int | None = None, text: st
         raise ValueError("it needs some text")
     if op == "forget":
         return replace(state, facts=tuple(r for r in state.facts if r is not old)), (Row("forget", "owner", None, {"id": id}),)
-    record = ({**old, "who": "owner", "kind": "person", "text": text, "at": now, "name": ""} if op == "edit"
+    record = ({**old, "who": "owner", "kind": "person", "text": text, "at": now, "name": "", "about": ""} if op == "edit"
               else _record(state.facts, "owner", "person", text, now, None))
     facts, rows = _kept(state.facts, record, "owner")
     return replace(state, facts=facts), rows

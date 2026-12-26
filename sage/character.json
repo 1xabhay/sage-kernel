@@ -35,6 +35,7 @@
     },
     "recall_quote": "They said{when}: {text}",
     "recall_tomorrow": " (that \"tomorrow\" means {when})",
+    "recall_about": " (that \"{word}\" means {name})",
     "last_night": "last night",
     "needs_words": "[They need words here. Answer aloud in a few words: \"reply\" must not be empty.]",
     "unclear_again": "[You already asked them to say it again. Do not ask again: answer your best guess at what they meant, or go back to what you were talking about.]",
@@ -496,6 +497,13 @@
       "what",
       "you"
     ],
+    "she": ["she", "her", "hers", "herself"],
+    "he": ["he", "him", "his", "himself"],
+    "they": ["they", "them", "their", "theirs", "themself", "themselves"],
+    "her_kin": ["sister", "mother", "mom", "mum", "daughter", "wife", "girlfriend", "aunt", "niece", "grandma", "granny", "grandmother", "gran"],
+    "his_kin": ["brother", "father", "dad", "son", "husband", "boyfriend", "uncle", "nephew", "grandpa", "grandad", "grandfather"],
+    "any_kin": ["friend", "cousin", "boss", "partner", "neighbour", "neighbor", "flatmate", "roommate", "colleague", "coworker", "teacher", "child", "kid", "baby", "guest"],
+    "place_words": ["at", "from", "in", "into", "near", "of", "on", "to", "visit", "visited", "visiting"],
     "akin": [
       "list buy need get groceries shopping ingredients shop store",
       "doing plan plans today tomorrow tonight going meet meeting",

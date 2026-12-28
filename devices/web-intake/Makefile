@@ -1,6 +1,6 @@
 # Sage's web intake body (devices/web-intake): a Cloudflare Worker. TypeScript; the tests run in workerd
 # through @cloudflare/vitest-plugin, with a stub model and no network. Needs Node and npm; no account.
-.PHONY: test lint imports vuln secrets up down hygiene bundle vapid
+.PHONY: test lint imports vuln secrets up down hygiene bundle vapid eval-phishing
 
 node_modules: package.json package-lock.json
 	npm ci --no-fund --no-audit
@@ -42,3 +42,13 @@ bundle: node_modules
 	npx wrangler deploy --dry-run --outdir .wrangler/dry-run
 
 hygiene: lint imports vuln secrets test
+
+# The phishing eval (evals/phishing) on the real model: the owner's token (CF_AI_TOKEN, CF_ACCOUNT_ID) and the
+# live intake's quota, so one part a UTC day under the eval cap (README). Runs the next part not done (F, the
+# fix on the blind set; U, the fix on the round-1 urgency set; M, main today), then writes RESULT.md.
+eval-phishing: node_modules
+	@mkdir -p evals/phishing/runs; \
+	part=$$(for p in F U M; do grep -qs "PHISHING $$p DONE" evals/phishing/runs/$$p.log || { echo $$p; break; }; done); \
+	if [ -n "$$part" ]; then PHISHING_PART=$$part npx vitest run -c vitest.real.config.ts phishing 2>&1 | tee evals/phishing/runs/$$part.log; \
+	else echo "all three parts are done"; fi; \
+	node test-real/phishing-report.mjs

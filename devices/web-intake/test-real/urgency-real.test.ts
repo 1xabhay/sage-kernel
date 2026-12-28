@@ -3,14 +3,18 @@
 // One model: URGENCY_MODEL=@cf/meta/llama-3.3-70b-instruct-fp8-fast (default: both sizes).
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import jsonl from "../evals/urgency/cases.jsonl?raw";
 import ABOUT from "../evals/urgency/about.md?raw";
 import type { Intake } from "../src/index";
-import { type Complete, responseText } from "../src/model";
+import { type Complete } from "../src/model";
+import { evalBudget } from "./budget";
 import { TRIAGE_LINE, parseTriage, rulesUrgency } from "../src/triage";
 import { chatTurn, extractAsk, openSession } from "../src/visitor";
 import { type Urgency, meetsPassLine, parseCases, score } from "../test/urgency-score";
+
+// A run stopped by the eval cap fails: "eval budget reached".
+afterEach(() => evalBudget.check());
 
 const e = env as unknown as { CF_AI_TOKEN: string; CF_ACCOUNT_ID: string; URGENCY_MODEL: string };
 const MODELS = e.URGENCY_MODEL ? [e.URGENCY_MODEL] : ["@cf/meta/llama-3.1-8b-instruct-fp8-fast", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
@@ -18,17 +22,8 @@ const cases = parseCases(jsonl);
 const textOf = (c: (typeof cases)[number]) => (c.door === "agent" ? c.want : c.messages.join("\n"));
 const p50 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 
-// Same request as workersAi() in src/model.ts, over REST.
-const rest = (model: string): Complete => async (messages) => {
-  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${e.CF_ACCOUNT_ID}/ai/run/${model}`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${e.CF_AI_TOKEN}`, "content-type": "application/json" },
-    body: JSON.stringify({ messages, max_tokens: 300 }),
-  });
-  const out = (await res.json()) as { result?: { response?: unknown } };
-  if (out.result?.response == null) throw new Error(`no response: ${res.status} ${JSON.stringify(out).slice(0, 200)}`);
-  return responseText(out.result.response);
-};
+// Through the eval cap (test-real/budget.ts): same request as workersAi() in src/model.ts, over REST.
+const rest = (model: string): Complete => evalBudget.rest(e, model);
 
 it("R, the no-model rules", () => {
   const said = Object.fromEntries(cases.map((c) => [c.id, rulesUrgency(textOf(c))]));

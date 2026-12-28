@@ -19,6 +19,8 @@ and every protocol change is listed under **Protocol**.
 - Told plainly that someone wants to die or hurt themselves, Sage gives the 988 line itself, before any model
   and with no web search. Until now the model answered in its own words, and a fixed line that named no number was
   kept for its silence. The voice says 988 and 911 digit by digit. Indirect or misheard words are still missed.
+- Asked "Want me to look that up?", an answer that asks back ("Okay?", "Yes?") no longer sends the words to the
+  web. "Why not?" is still a yes.
 
 ## [0.5.5] - 2026-12-26
 

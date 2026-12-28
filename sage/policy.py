@@ -758,7 +758,9 @@ def asked_web(turn: Turn, query: str, held: str = "") -> tuple[str, str]:
     the line was said to Sage, in the owner's voice or typed. Heard clearly is not said by the owner: a 0.99 line from
     a TV or a guest is offered (§38). A yes to the offer, said to Sage, runs the held query. Otherwise nothing leaves: an overheard line (a TV's, 2026-12-24) once sent the person's words to the web.
     ponytail: anything but a yes drops the held query, an overheard line between offer and yes too."""
-    if held and turn.addressed and _normal(turn.text) and set(AGREE_PHRASES.sub("yes", _normal(turn.text)).split()) <= AGREES:
+    said = _normal(turn.text)
+    asks_back = turn.text.rstrip().endswith("?") and not said.endswith("why not")  # "okay?" asks, "why not?" agrees (§40)
+    if held and turn.addressed and said and not asks_back and set(AGREE_PHRASES.sub("yes", said).split()) <= AGREES:
         return held, ""
     if not query or turn.addressed and (turn.speaker == "owner" or (turn.input or {}).get("medium") == "text"):
         return query, ""

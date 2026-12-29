@@ -271,11 +271,25 @@
       "does your body have(?: (?:a|an|any|the))? PART",
       "(?:is|are) there(?: (?:a|an|any|the))? PART (?:in|on) you"
     ],
+    "asks_off": [
+      "(?:please )?(?:(?:can|could|would|will) you (?:please )?|i want you to |to )?(?:turn|switch|shut|power) (?:off|down) (?:(?:your|the) )?PART(?: and (?:(?:your|the) )?PART)*(?: (?:please|now|right now|for me|for a (?:bit|minute|while|moment)|i'm \\w+(?: \\w+){0,2}))*",
+      "(?:please )?(?:(?:can|could|would|will) you (?:please )?|i want you to |to )?(?:turn|switch|shut|power) (?:(?:your|the) )?PART(?: and (?:(?:your|the) )?PART)* (?:off|down)(?: (?:please|now|right now|for me|for a (?:bit|minute|while|moment)|i'm \\w+(?: \\w+){0,2}))*",
+      "(?:please )?(?:(?:can|could|would|will) you (?:please )?|i want you to |to )?(?:mute|cover(?: up)?|close|disable|kill|stop|cut|unplug) (?:(?:your|the) )?PART(?: and (?:(?:your|the) )?PART)*(?: (?:please|now|right now|for me|for a (?:bit|minute|while|moment)|i'm \\w+(?: \\w+){0,2}))*"
+    ],
     "denies_part": [
       "(?P<named>\\bPART\\?\\s+)?\\b(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}(?<!not that )i(?: (?:really|actually|just|even|also))? (?:don't|do not)(?: (?:really|actually|just|even|also))? have(?(named) (?:any|one|those|that)\\b|(?: (?:a|an|any|the))?(?: (?:physical|real))? PART(?=\\W*$|\\s*[^\\w\\s']|\\s+(?:to|in|on|at|or|and|but|here|yet|so|though|right|that|with|like|either|anymore|now)\\b))",
       "\\b(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}(?<!not that )i(?: (?:really|actually|just|even|also))? (?:haven't|have not) got(?: (?:a|an|any|the))?(?: (?:physical|real))? PART(?=\\W*$|\\s*[^\\w\\s']|\\s+(?:to|in|on|at|or|and|but|here|yet|so|though|right|that|with|like|either|anymore|now)\\b)",
       "\\b(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}(?<!not that )i(?: (?:really|actually|just|even|also))? have no PART(?=\\W*$|\\s*[^\\w\\s']|\\s+(?:to|in|on|at|or|and|but|here|yet|so|though|right|that|with|like|either|anymore|now)\\b)",
       "\\b(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}there(?:'s| is| are) no PART (?:in|on) me\\b"
+    ],
+    "claims_off": [
+      "(?:^|[.!?,;\u2014-]\\s*)(?:my )?PART(?: and (?:my |the )?[a-z]+)?(?:'s|'re| is| are)?(?: (?:all|now|already))? off\\b",
+      "\\bmy PART(?:'s|'re| is| are)(?: (?:all|now|already))? off\\b",
+      "\\bi(?:'ll|'ve|'m| will| have| am)?(?: (?:just|already|now))? (?:(?:turn|switch|shut|power)(?:ed|ing|ting)? (?:off|down) my PART|(?:turn|switch|shut|power)(?:ed|ing|ting)? my PART (?:off|down)|(?:cover|mut|clos|disabl)(?:e|ed|ing)? my PART)\\b"
+    ],
+    "forming_off": [
+      "(?:(?:^|[.!?,;\\u2014-]\\s*)(?:my )?|\\bmy )PART(?:'|'s|'r|'re)?(?: [\\w']+){0,3}$",
+      "\\bi(?:'[a-z]*| w[a-z]*| have| am)?(?: (?:just|already|now))?(?: [a-z]*| (?:turn|switch|shut|power|cover|mut|clos|disabl)[a-z]*(?: [\\w']+){0,3})?$"
     ],
     "forming_denial": [
       "(?:^|[.!?]\\s+)[\\w']+$",

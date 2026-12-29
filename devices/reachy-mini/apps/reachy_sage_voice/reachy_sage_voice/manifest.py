@@ -61,24 +61,28 @@ SEEING = (_PARTS + "that finds and follows faces. You see through it only in wor
           "A person is only a person, never who.")
 
 
-def _part(name: str, words: str, say: str) -> dict:
-    return {"name": name, "words": words.split(), "say": say}
+def _part(name: str, words: str, say: str, off: str = "") -> dict:
+    return {"name": name, "words": words.split(), "say": say} | ({"off": off} if off else {})
 
 
 #: Every part of every Reachy Mini, each with one true sentence the kernel says itself: asked
 #: whether it has the part, and in place of a reply that denies it ("Cameras? I don't have
-#: any", 2026-12-26).
+#: any", 2026-12-26). ``off``: told to switch it off, what is true, for this body cannot.
 #: ponytail: no Wi-Fi and no motion sensor, which only the Wireless has; add them once this app
 #: reads which robot it is on.
 PARTS = (
     _part("camera", "camera cameras",
-          "I have a camera. It finds and follows faces, but I can't see pictures through it."),
+          "I have a camera. It finds and follows faces, but I can't see pictures through it.",
+          off="My camera stays on: I can't turn it off. To be sure, cover it."),
     _part("microphones", "microphone microphones mic mics",
-          "I have microphones. They are how I hear you."),
-    _part("speaker", "speaker speakers", "I have a speaker. It is how you hear me."),
+          "I have microphones. They are how I hear you.",
+          off="My microphones stay on: I can't turn them off. To be sure, turn me off."),
+    _part("speaker", "speaker speakers", "I have a speaker. It is how you hear me.",
+          off="I can't turn my speaker down or off."),
     _part("antennas", "antenna antennas", "I have two antennas. They move when I show a feeling."),
     _part("head", "head", "I have a head. I can turn it and tilt it."),
-    _part("motors", "motor motors", "I have motors. They move my head, my body and my antennas."),
+    _part("motors", "motor motors", "I have motors. They move my head, my body and my antennas.",
+          off="I can't turn my motors off."),
 )
 #: The camera's sentence with sight.
 SEEING_CAMERA = "I have a camera. What it shows reaches me only in words, never who a person is."

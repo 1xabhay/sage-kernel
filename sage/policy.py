@@ -1142,8 +1142,7 @@ def honest(text: str, senses) -> str:
 # A body lists its parts, each with one true sentence (manifest `parts`). The model once told a person beside
 # Reachy's camera "Cameras? I don't have any to turn off." (journal 2026-12-26, preregistered §41).
 FORMING_DENIAL = re.compile(_RULES["forming_denial"])
-MAX_DENIALS = 8  # more than a reply of MAX_REPLY characters can hold
-OPENER = re.compile(r"(?:(?:sage|hey|hi|um|uh|so|okay|ok|well|wait|and|but) )+")
+OPENER = re.compile(r"^(?:(?:sage|hey|hi|um|uh|so|okay|ok|well|wait|and|but) )+")
 
 
 @lru_cache(maxsize=256)
@@ -1152,14 +1151,21 @@ def _of_part(rule: str, words: tuple[str, ...]) -> re.Pattern:
 
 
 def part_answer(line: str, parts) -> str:
-    """The body's own sentence for a line that asks only whether it has a part; "" otherwise. An order is the model's."""
+    """The body's own sentence for a line that asks only whether it has a part, or only tells it to switch one off
+    that it cannot (`off`): the model said "Okay, cameras are off", and nothing was. "" otherwise: the model's."""
     plain = OPENER.sub("", " ".join(re.sub(r"[^\w\s'-]", " ", _plain(line)).split()), count=1)
+    fixed = [part for part in parts if "off" in part]
+    if fixed and _of_part("asks_off", tuple(word for part in fixed for word in part["words"])).fullmatch(plain):
+        return " ".join(part["off"] for part in fixed if set(part["words"]) & set(plain.split()))
     return next((part["say"] for part in parts if _of_part("asks_part", tuple(part["words"])).fullmatch(plain)), "")
 
 
 def _denial(text: str, parts):
-    """The first denial of a listed part in `text`, and the part; None if there is none."""
-    found = ((match, part) for part in parts if (match := _of_part("denies_part", tuple(part["words"])).search(_plain(text))))
+    """The first untrue word on a part in `text`: (where, what is true instead). A part it has is denied (`say`), or
+    one it cannot switch off is said to be off (`off`). None if there is none."""
+    plain = _plain(text)
+    found = ((match, part[key]) for part in parts for rule, key in (("denies_part", "say"), ("claims_off", "off")) if key in part
+             if (match := _of_part(rule, tuple(part["words"])).search(plain)))
     return min(found, key=lambda hit: hit[0].start(), default=None)
 
 
@@ -1168,21 +1174,22 @@ def denied(text: str, parts) -> bool:
 
 
 def owns_up(text: str, parts) -> str:
-    """`text` with each denial of a listed part, to the end of its sentence, replaced by the body's own sentence, once."""
-    for _ in range(MAX_DENIALS):  # bounded: a body's own sentence could itself read as a denial
-        if not (hit := _denial(text, parts)):
-            break
-        match, part = hit
-        start = match.end("named") if match["named"] else match.start()
-        end = re.search(r"[.!?]+(?=\s|$)|$", text[match.end():]).end() + match.end()
-        before, after = text[:start], text[end:].lstrip()
-        text = " ".join(filter(None, (before.rstrip(), "" if part["say"] in before else part["say"], after)))
-    return text
+    """`text` up to its first untrue word on a listed part (`_denial`), then the body's own sentence. The rest is let
+    go, for it was built on that ("Camera's off. No eyes scanning tonight.")."""
+    if not (hit := _denial(text, parts)):
+        return text
+    match, true = hit
+    start = match.end("named") if match.groupdict().get("named") else match.start() + len(re.match(r"[^\w]*", match[0])[0])
+    return f"{text[:start].rstrip()} {true}".strip()
 
 
 def may_deny(text: str, parts) -> bool:
-    """Whether a reply still streaming holds, or could still open, a denial of a listed part (so it is held)."""
-    return bool(parts) and (denied(text, parts) or bool(FORMING_DENIAL.search(_plain(text))))
+    """Whether a reply still streaming holds, or could still open, an untrue word on a listed part (so it is held)."""
+    if not parts:
+        return False
+    fixed = tuple(word for part in parts if "off" in part for word in part["words"])
+    return (denied(text, parts) or bool(FORMING_DENIAL.search(_plain(text)))
+            or bool(fixed and _of_part("forming_off", fixed).search(_plain(text))))
 
 
 def may_claim(text: str, senses) -> bool:

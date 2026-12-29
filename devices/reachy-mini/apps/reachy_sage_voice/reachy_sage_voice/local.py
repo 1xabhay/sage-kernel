@@ -43,6 +43,16 @@ MANIFEST = {
     "senses": ["speech"], "tools": [],
     "body": ("A Mac computer: its microphone and speaker, or the person's earbuds. "
              "No camera, no screen of your own, nothing that moves."),
+    # Said by the kernel itself, word for word (protocol §2): each is true of this body.
+    "parts": [
+        {"name": "microphone", "words": ["microphone", "microphones", "mic", "mics"],
+         "say": "I have a microphone: this Mac's, or your earbuds'. It is how I hear you.",
+         "off": ("My microphone stays on: I can't turn it off. "
+                 "To stop me, press Stop in the window.")},
+        {"name": "speaker", "words": ["speaker", "speakers"],
+         "say": "I have a speaker: this Mac's, or your earbuds'. It is how you hear me.",
+         "off": "I can't turn my speaker down or off. The volume keys on this Mac can."},
+    ],
     "output": {"medium": "speech"},
 }
 
@@ -188,8 +198,10 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     client = KernelClient(env.get("SAGE_VOICE_KERNEL_URL", ""), token)
     # SAGE_OBS_URL: Sage runs this Mac's OBS (obs.py); its scenes are read once, now.
     obs, tools = await obs_.from_env(env)
-    manifest = {**MANIFEST, "tools": tools,
-                "body": env.get("SAGE_VOICE_LOCAL_BODY") or MANIFEST["body"]}
+    manifest = {**MANIFEST, "tools": tools}
+    if other := env.get("SAGE_VOICE_LOCAL_BODY"):  # what this Mac says of its parts is not its
+        manifest = {**manifest, "body": other}
+        del manifest["parts"]
     if isinstance(media, DeviceMedia):  # someone is there to look; files have no one
         # Stop in the window is Control-C, from the window's thread: the same clean end.
         window = Window(lambda: media.level, note=lambda: media.note,

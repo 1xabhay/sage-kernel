@@ -95,7 +95,8 @@ def test_a_body_with_sight_declares_vision_and_says_what_it_sees_and_what_it_doe
     body = on["body"]
     assert len(body) <= 300 and "cannot see" not in body  # protocol §2
     assert "when asked" in body and "never who" in body  # words on ask; people only "a person"
-    assert {**on, "senses": off["senses"], "body": off["body"]} == off  # nothing else differs
+    # Nothing else differs but the camera's sentence.
+    assert {**on, "senses": off["senses"], "body": off["body"], "parts": off["parts"]} == off
     assert manifest(MOVES, sight=True)["senses"] == ["speech", "vision"]
 
 
@@ -122,3 +123,23 @@ def test_a_presence_send_never_takes_the_voice_down():
             raise KernelUnavailableError("refused")
     asyncio.run(report_presence(Down(), {"kind": "presence", "state": "seen",
                                          "confidence": 1.0}))
+
+
+def test_a_body_that_moves_lists_the_parts_every_reachy_mini_has():
+    """The kernel says these sentences itself, so each is true of a Lite and a Wireless (§41).
+
+    No Wi-Fi and no motion sensor: the Lite has neither, and nothing here knows which it is on.
+    """
+    assert "parts" not in manifest(MOVES)
+    parts = {p["name"]: p for p in manifest(MOVES, body=True)["parts"]}
+    assert set(parts) == {"camera", "microphones", "speaker", "antennas", "head", "motors"}
+    for part in parts.values():
+        assert set(part) == {"name", "words", "say"}
+        assert 0 < len(part["say"]) <= 160
+    assert "can't see pictures" in parts["camera"]["say"]
+
+
+def test_with_sight_the_camera_s_sentence_no_longer_says_it_cannot_see():
+    parts = {p["name"]: p for p in manifest(MOVES, body=True, sight=True)["parts"]}
+    assert "can't" not in parts["camera"]["say"]
+    assert "who" in parts["camera"]["say"]  # never who a person is

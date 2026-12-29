@@ -134,7 +134,7 @@ def test_a_body_that_moves_lists_the_parts_every_reachy_mini_has():
     parts = {p["name"]: p for p in manifest(MOVES, body=True)["parts"]}
     assert set(parts) == {"camera", "microphones", "speaker", "antennas", "head", "motors"}
     for part in parts.values():
-        assert set(part) == {"name", "words", "say"}
+        assert set(part) - {"off"} == {"name", "words", "say"}
         assert 0 < len(part["say"]) <= 160
     assert "can't see pictures" in parts["camera"]["say"]
 
@@ -143,3 +143,15 @@ def test_with_sight_the_camera_s_sentence_no_longer_says_it_cannot_see():
     parts = {p["name"]: p for p in manifest(MOVES, body=True, sight=True)["parts"]}
     assert "can't" not in parts["camera"]["say"]
     assert "who" in parts["camera"]["say"]  # never who a person is
+
+
+def test_no_part_it_cannot_switch_off_is_ever_said_to_be_off():
+    """Asked to, the model said "Okay, cameras are off", and nothing was (§42)."""
+    from reachy_sage_voice.local import MANIFEST
+
+    robot = {p["name"]: p.get("off", "") for p in manifest(MOVES, body=True)["parts"]}
+    mac = {p["name"]: p.get("off", "") for p in MANIFEST["parts"]}
+    assert all("can't" in robot[n] for n in ("camera", "microphones", "speaker", "motors"))
+    assert set(mac) == {"microphone", "speaker"}
+    assert all("can't" in said and len(said) <= 160 for said in mac.values())
+    assert "Stop" in mac["microphone"]  # what does stop it, in this body's own words

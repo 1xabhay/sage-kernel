@@ -15,11 +15,31 @@ MAX_REPLY = 160
 MEDIA = ("speech", "text")  # how a body puts out a reply (manifest output); speech when it does not say
 MAX_CHARS = 4000  # the most a body may ask for in one reply, as much as a submitted line holds
 MAX_BODY = 300  # characters of a body's own description: its parts, including ones it cannot use yet
+WORD = re.compile(r"[a-z]+(?:[ '-][a-z]+)*")  # a spoken form of a part: words, never a pattern
 TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
 
 
 def _number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_parts(parts) -> tuple[dict, ...]:
+    """The parts a body says it has: each a name, the words people use for it, and one true sentence about it."""
+    if not isinstance(parts, list) or len(parts) > MAX_TOOLS:
+        raise ValueError(f"manifest.parts must be a list of at most {MAX_TOOLS} parts")
+    names = set()
+    for part in parts:
+        if not isinstance(part, dict) or set(part) != {"name", "words", "say"}:
+            raise ValueError("Each part needs exactly a name, words and say")
+        name, words, say = part["name"], part["words"], part["say"]
+        if not isinstance(name, str) or not NAME.fullmatch(name) or name in names:
+            raise ValueError("Each part needs a unique name matching [a-z][a-z0-9_]{0,63}")
+        names.add(name)
+        if not (isinstance(words, list) and words and all(isinstance(w, str) and WORD.fullmatch(w) for w in words)):
+            raise ValueError(f"Part {name}: words must be a list of plain lower-case words")
+        if not (isinstance(say, str) and say.strip() and len(say) <= MAX_REPLY):
+            raise ValueError(f"Part {name}: say must be a sentence of at most {MAX_REPLY} characters")
+    return tuple(parts)
 
 
 def check_manifest(manifest) -> dict:
@@ -59,6 +79,7 @@ def check_manifest(manifest) -> dict:
             "tools": tuple({key: tool[key] for key in ("name", "description", "inputSchema", "max_s", "interruptible")
                             if key in tool} for tool in tools),
             **({"body": manifest["body"]} if "body" in manifest else {}),
+            **({"parts": _check_parts(manifest["parts"])} if "parts" in manifest else {}),
             **({"search": manifest["search"]} if "search" in manifest else {}),
             **({"output": dict(output)} if "output" in manifest else {})}
 

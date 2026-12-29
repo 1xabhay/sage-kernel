@@ -1137,6 +1137,54 @@ def honest(text: str, senses) -> str:
     return " ".join(filter(None, out))
 
 
+# Parts -------------------------------------------------------------------------------------
+
+# A body lists its parts, each with one true sentence (manifest `parts`). The model once told a person beside
+# Reachy's camera "Cameras? I don't have any to turn off." (journal 2026-12-26, preregistered §41).
+FORMING_DENIAL = re.compile(_RULES["forming_denial"])
+MAX_DENIALS = 8  # more than a reply of MAX_REPLY characters can hold
+OPENER = re.compile(r"(?:(?:sage|hey|hi|um|uh|so|okay|ok|well|wait|and|but) )+")
+
+
+@lru_cache(maxsize=256)
+def _of_part(rule: str, words: tuple[str, ...]) -> re.Pattern:
+    return re.compile(_RULES[rule].replace("PART", "(?:" + "|".join(sorted(words, key=len, reverse=True)) + ")"))
+
+
+def part_answer(line: str, parts) -> str:
+    """The body's own sentence for a line that asks only whether it has a part; "" otherwise. An order is the model's."""
+    plain = OPENER.sub("", " ".join(re.sub(r"[^\w\s'-]", " ", _plain(line)).split()), count=1)
+    return next((part["say"] for part in parts if _of_part("asks_part", tuple(part["words"])).fullmatch(plain)), "")
+
+
+def _denial(text: str, parts):
+    """The first denial of a listed part in `text`, and the part; None if there is none."""
+    found = ((match, part) for part in parts if (match := _of_part("denies_part", tuple(part["words"])).search(_plain(text))))
+    return min(found, key=lambda hit: hit[0].start(), default=None)
+
+
+def denied(text: str, parts) -> bool:
+    return _denial(text, parts) is not None
+
+
+def owns_up(text: str, parts) -> str:
+    """`text` with each denial of a listed part, to the end of its sentence, replaced by the body's own sentence, once."""
+    for _ in range(MAX_DENIALS):  # bounded: a body's own sentence could itself read as a denial
+        if not (hit := _denial(text, parts)):
+            break
+        match, part = hit
+        start = match.end("named") if match["named"] else match.start()
+        end = re.search(r"[.!?]+(?=\s|$)|$", text[match.end():]).end() + match.end()
+        before, after = text[:start], text[end:].lstrip()
+        text = " ".join(filter(None, (before.rstrip(), "" if part["say"] in before else part["say"], after)))
+    return text
+
+
+def may_deny(text: str, parts) -> bool:
+    """Whether a reply still streaming holds, or could still open, a denial of a listed part (so it is held)."""
+    return bool(parts) and (denied(text, parts) or bool(FORMING_DENIAL.search(_plain(text))))
+
+
 def may_claim(text: str, senses) -> bool:
     """Whether a reply still streaming opens with what could be a claim of a missing sense, or holds or could
     still become a claim to be alive (so it is held)."""
@@ -1158,7 +1206,7 @@ def rejected(state: Companion, turn_id: str, prompt: CompiledPrompt, output: str
 
 
 def decided(state: Companion, turn_id: str, prompt: CompiledPrompt, output: str, tools, sequence: int, now: float,
-            senses=None, streamed: str = "", model_timing: dict | None = None):
+            senses=None, streamed: str = "", parts=(), model_timing: dict | None = None):
     """Record what the model answered and, if its turn is still running, deliver what it decided.
 
     `sequence` is the journal sequence the first row will get. Tool effects are listed just
@@ -1169,6 +1217,8 @@ def decided(state: Companion, turn_id: str, prompt: CompiledPrompt, output: str,
     text = speech.speakable(speech.whole_sentences(reply, prompt.max_reply), manifest.labels(tools), True, tuple(tool["name"] for tool in tools))
     if senses is not None:  # the last resort, after the guard's retry
         text = speech.whole_sentences(honest(text, senses), prompt.max_reply)  # the kernel's line may be the longer
+    if parts:
+        text = speech.whole_sentences(owns_up(text, parts), prompt.max_reply)
     again = repairs(state, turn.source or "")
     text = moved_on(text, again)
     if not text.startswith(streamed):  # a last-resort fix would unsay what the device already played

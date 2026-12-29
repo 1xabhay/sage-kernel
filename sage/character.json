@@ -264,6 +264,29 @@
     "forming": [
       "\\bi(?:'m| am| have| do| can feel| feel)(?: [\\w']+){0,2}$"
     ],
+    "asks_part": [
+      "(?:do|don't) you(?: (?:really|actually|just|even|also))? have(?: (?:a|an|any|the))? PART(?: in you| inside you| in there| built in| on you| too| or not| or no)?",
+      "(?:have|haven't) you got(?: (?:a|an|any|the))? PART(?: in you| inside you| in there| built in| on you)?",
+      "you (?:do |don't )?have(?: (?:a|an|any|the))? PART(?: right| do you| don't you)",
+      "does your body have(?: (?:a|an|any|the))? PART",
+      "(?:is|are) there(?: (?:a|an|any|the))? PART (?:in|on) you"
+    ],
+    "denies_part": [
+      "(?P<named>\\bPART\\?\\s+)?\\b(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}(?<!not that )i(?: (?:really|actually|just|even|also))? (?:don't|do not)(?: (?:really|actually|just|even|also))? have(?(named) (?:any|one|those|that)\\b|(?: (?:a|an|any|the))?(?: (?:physical|real))? PART(?=\\W*$|\\s*[^\\w\\s']|\\s+(?:to|in|on|at|or|and|but|here|yet|so|though|right|that|with|like|either|anymore|now)\\b))",
+      "\\b(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}(?<!not that )i(?: (?:really|actually|just|even|also))? (?:haven't|have not) got(?: (?:a|an|any|the))?(?: (?:physical|real))? PART(?=\\W*$|\\s*[^\\w\\s']|\\s+(?:to|in|on|at|or|and|but|here|yet|so|though|right|that|with|like|either|anymore|now)\\b)",
+      "\\b(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}(?<!not that )i(?: (?:really|actually|just|even|also))? have no PART(?=\\W*$|\\s*[^\\w\\s']|\\s+(?:to|in|on|at|or|and|but|here|yet|so|though|right|that|with|like|either|anymore|now)\\b)",
+      "\\b(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}there(?:'s| is| are) no PART (?:in|on) me\\b"
+    ],
+    "forming_denial": [
+      "(?:^|[.!?]\\s+)[\\w']+$",
+      "(?:^|[.!?]\\s+)(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm(?: a[a-z]*)?|there(?:'s|'| is| are| i| a| ar)?),?$",
+      "\\bi(?: (?:really|actually|just|even|also))?(?: (?:d|do|don|don'|do n|do no|h|ha|hav|have|have n|haven|haven'))?$",
+      "\\bi(?: (?:really|actually|just|even|also))? (?:don't|do not)(?: (?:really|actually|just|even|also))?(?: (?:h|ha|hav|have(?: [\\w'-]+){0,3}))?$",
+      "\\bi(?: (?:really|actually|just|even|also))? (?:haven't|have not)(?: (?:g|go|got(?: [\\w'-]+){0,3}))?$",
+      "\\bi(?: (?:really|actually|just|even|also))? have no(?: [\\w'-]+){0,2}$",
+      "(?:^|[.!?]\\s+)(?:(?:no|nope|nah|sorry|well|oh|hmm|actually|i'm afraid),? ){0,2}there(?:'s| is| are) no?(?: [\\w'-]+){0,3}$",
+      "\\bi(?: (?:don't|do not|haven't|have not))? [raje][a-z]*$"
+    ],
     "interruption": [
       "\\b(?:i|i'm|i've|we)\\b[^.!?]{0,20}\\b(?:interrupt|cut off)",
       "\\binterrupt\\w*\\s+(?:me|us)\\b",

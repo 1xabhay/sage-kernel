@@ -526,6 +526,33 @@ class Conformance(unittest.TestCase):
         self.assertIn(body, first)
         self.assertEqual(first, second)  # the same on every turn of the device
 
+    def test_a_part_a_body_lists_is_answered_in_the_body_s_own_words_and_the_model_is_not_asked(self):
+        kernel = self.kernel()
+        camera = {"name": "camera", "words": ["camera", "cameras"], "say": "I have a camera. It only finds faces."}
+        manifest = {"senses": ["speech"], "tools": []}
+        for case, parts in {"not a list": camera, "no say": [{"name": "camera", "words": ["camera"]}],
+                            "a pattern for a word": [{**camera, "words": ["cam.*"]}],
+                            "over 160 characters": [{**camera, "say": "s" * 161}]}.items():
+            with self.subTest(case):
+                self.assertRefused(kernel.device("POST", "/v1/hello", {"protocols": [1], "manifest": {
+                    **manifest, "parts": parts}}), 400, "invalid")
+        status, hello = kernel.device("POST", "/v1/hello", {"protocols": [1], "manifest": {**manifest, "parts": [camera]}})
+        self.assertEqual(status, 200)
+        self.assertIn("parts", hello["features"])
+        asked = len(self.provider.requests)
+        self.submit(kernel, "p1", "Do you have a camera?")
+        self.assertEqual(self.reply_for(kernel, "p1")["text"], camera["say"])
+        self.assertEqual(len(self.provider.requests), asked)
+        # Told to switch off what the body cannot, it is never "done".
+        off = {**camera, "off": "My camera stays on."}
+        self.assertEqual(kernel.device("POST", "/v1/hello", {"protocols": [1], "manifest": {**manifest, "parts": [off]}})[0], 200)
+        self.submit(kernel, "p3", "Turn off your camera.")
+        self.assertEqual(self.reply_for(kernel, "p3")["text"], off["off"])
+        self.assertEqual(len(self.provider.requests), asked)
+        self.submit(kernel, "p2", "Turn your camera to the door.")  # an order is the model's
+        self.reply_for(kernel, "p2")
+        self.assertGreater(len(self.provider.requests), asked)
+
     def test_each_device_gets_a_format_schema_of_its_own_tools_identical_every_turn(self):
         kernel = self.kernel()
         self.hello(kernel, [EMOTE])

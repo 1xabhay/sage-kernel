@@ -24,21 +24,24 @@ def _number(value) -> bool:
 
 
 def _check_parts(parts) -> tuple[dict, ...]:
-    """The parts a body says it has: each a name, the words people use for it, and one true sentence about it."""
+    """The parts a body says it has: each a name, the words people use for it, and one true sentence about it;
+    `off`, optional, is what is true when someone wants it off and the body cannot do that."""
     if not isinstance(parts, list) or len(parts) > MAX_TOOLS:
         raise ValueError(f"manifest.parts must be a list of at most {MAX_TOOLS} parts")
     names = set()
     for part in parts:
-        if not isinstance(part, dict) or set(part) != {"name", "words", "say"}:
-            raise ValueError("Each part needs exactly a name, words and say")
-        name, words, say = part["name"], part["words"], part["say"]
+        if not isinstance(part, dict) or set(part) - {"off"} != {"name", "words", "say"}:
+            raise ValueError("Each part needs a name, words and say, and may have off")
+        name, words = part["name"], part["words"]
         if not isinstance(name, str) or not NAME.fullmatch(name) or name in names:
             raise ValueError("Each part needs a unique name matching [a-z][a-z0-9_]{0,63}")
         names.add(name)
         if not (isinstance(words, list) and words and all(isinstance(w, str) and WORD.fullmatch(w) for w in words)):
             raise ValueError(f"Part {name}: words must be a list of plain lower-case words")
-        if not (isinstance(say, str) and say.strip() and len(say) <= MAX_REPLY):
-            raise ValueError(f"Part {name}: say must be a sentence of at most {MAX_REPLY} characters")
+        for key in ("say", "off"):
+            said = part.get(key, "-")
+            if not (isinstance(said, str) and said.strip() and len(said) <= MAX_REPLY):
+                raise ValueError(f"Part {name}: {key} must be a sentence of at most {MAX_REPLY} characters")
     return tuple(parts)
 
 

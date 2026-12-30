@@ -21,7 +21,9 @@ and every protocol change is listed under **Protocol**.
   kept for its silence. The voice says 988 and 911 digit by digit. Indirect or misheard words are still missed.
 - On Reachy, Sage no longer says it has no camera. A body may list its parts, each with one true sentence, and the
   kernel answers "Do you have a camera?" with it and corrects a reply that denies a listed part. What a part can do
-  (restart, update, a false "done") is not covered yet.
+  (restart, update) is not covered yet.
+- Told to turn off its camera, microphone, motors or speaker, Sage no longer says it did. It cannot, on the Mac or on
+  Reachy, and now says so. Not covered yet: "Stop recording me", "Lower your volume" and "Mute yourself".
 - Asked "Want me to look that up?", an answer that asks back ("Okay?", "Yes?") no longer sends the words to the
   web. "Why not?" is still a yes.
 

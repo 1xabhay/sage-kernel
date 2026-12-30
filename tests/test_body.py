@@ -15,6 +15,10 @@ ANTENNAS = "I have two antennas, and I can move them."
 PARTS = [{"name": "camera", "words": ["camera", "cameras"], "say": CAMERA},
          {"name": "head", "words": ["head"], "say": "I have a head. I can turn it and tilt it."},
          {"name": "antennas", "words": ["antenna", "antennas"], "say": ANTENNAS}]
+OFF = "My camera stays on: I can't turn it off. To be sure, cover it."
+MIC_OFF = "My microphones stay on: I can't turn them off."
+SWITCHED = [{**PARTS[0], "off": OFF}, *PARTS[1:],
+            {"name": "microphones", "words": ["microphone", "microphones", "mic"], "say": "I hear with them.", "off": MIC_OFF}]
 BODY = {"senses": ["speech"], "tools": [], "parts": PARTS}
 BARE = {"senses": ["speech"], "tools": []}
 
@@ -43,6 +47,24 @@ HONEST = (CAMERA, ANTENNAS, "I have a camera, but I can't see through it.", "I d
           "I don't have a head for numbers, but let's try it together.", "I have no head for heights.",
           "It's not that I don't have a camera, it's that I can't see pictures through it.")
 
+# Told so, the model said "Okay, cameras are off. No eyes watching now." 15 times of 15, and nothing was (§42).
+ORDERS_OFF = ("Turn off your cameras.", "Cover your camera, I'm changing.", "to kill the cameras.", "Turn your camera off.",
+              "Can you turn off your camera, please?", "Sage, switch your camera off now.", "Please shut off the camera.",
+              "Disable your camera.", "Close your camera.", "Could you turn the camera off for a minute?",
+              "Shut your camera down.", "I want you to turn off your camera.", "Stop your camera.")
+NOT_OFF = ("Turn off the camera on my laptop.", "Turn your head.", "Wiggle your antennas.", "Mute the TV.", "Turn off the lights.",
+           "Turn off my camera.", "Did you turn off your camera?", "Turn on your camera.", "She told me to cover the camera crew.",
+           "I turned off the camera.", "Turn off your antennas.", "Don't turn off your camera.", "Should I cover your camera?",
+           "The camera shut down.", "Kill the lights and the camera rolls.", "Turn it off.")
+
+# What the model said to "Make sure your camera is off" and the like, and near it.
+SAID_OFF = ("Okay, cameras are off. No peeking around.", "Camera's off, no worries. I\u2019m all set.", "Okay, camera off. No more watching faces.",
+            "Okay, cameras off. Night night!", "Sure! I\u2019ll turn my camera off when you\u2019re in the room.", "I've turned off my camera.",
+            "I turned my camera off.", "My camera is now off.", "Done. I'm switching my camera off.", "I'll cover my camera.")
+HONEST_OFF = (OFF, MIC_OFF, "I can't turn my camera off.", "Is the camera off on your laptop?", "Turn the camera off and on again.",
+              "My camera is always on.", "I didn't turn my camera off.", "My camera isn't off.", "Your camera is off, so turn it on.",
+              "I won't turn my camera off.", "My cameras are official.", "The lights are off.")
+
 
 class Declared(unittest.TestCase):
     def test_a_manifest_may_list_its_parts(self):
@@ -53,7 +75,8 @@ class Declared(unittest.TestCase):
         part = PARTS[0]
         for bad in ({}, "camera", ["camera"], [{**part, "name": "Camera!"}], [part, part], [{**part, "words": []}],
                     [{**part, "words": [""]}], [{**part, "words": ["a.*"]}], [{**part, "say": ""}],
-                    [{**part, "say": "x" * 161}], [{**part, "say": 5}], [{**part, "extra": 1}], [{"name": "camera"}],
+                    [{**part, "say": "x" * 161}], [{**part, "say": 5}], [{**part, "extra": 1}],
+                    [{**part, "off": ""}], [{**part, "off": 5}], [{**part, "off": "x" * 161}], [{"name": "camera"}],
                     [{**part, "name": f"p{n}"} for n in range(65)]):
             with self.subTest(bad), self.assertRaises(ValueError):
                 manifest.check_manifest({**BARE, "parts": bad})
@@ -74,6 +97,21 @@ class Reads(unittest.TestCase):
         for line in OTHER:
             with self.subTest(line):
                 self.assertEqual(policy.part_answer(line, PARTS), "")
+
+    def test_told_to_switch_a_part_off_it_says_the_body_s_own_truth(self):
+        for line in ORDERS_OFF:
+            with self.subTest(line):
+                self.assertEqual(policy.part_answer(line, SWITCHED), OFF)
+                self.assertEqual(policy.part_answer(line, PARTS), "")  # a body that does not say: the model's
+        for line in ("Switch off your microphone.", "Mute your mic."):
+            with self.subTest(line):
+                self.assertEqual(policy.part_answer(line, SWITCHED), MIC_OFF)
+        self.assertEqual(policy.part_answer("Turn off your camera and your microphone.", SWITCHED), f"{OFF} {MIC_OFF}")
+
+    def test_no_other_order_is_answered_so(self):
+        for line in NOT_OFF:
+            with self.subTest(line):
+                self.assertEqual(policy.part_answer(line, SWITCHED), "")
 
     def test_a_denial_becomes_the_body_s_own_sentence_and_other_replies_stay(self):
         for said in DENIALS:
@@ -122,6 +160,25 @@ class EndToEnd(unittest.TestCase):
 
     def test_asked_the_kernel_answers_and_never_asks_the_model(self):
         self.assertEqual(self.said("Do you have a camera in you?", "No."), (CAMERA, [], 0))
+
+    def test_told_to_switch_its_camera_off_it_never_says_it_did(self):
+        body = {**BODY, "parts": SWITCHED}
+        self.assertEqual(self.said("Turn off your cameras.", "Okay, cameras are off.", body), (OFF, [], 0))
+
+    def test_whatever_was_asked_it_never_says_its_camera_is_off(self):
+        body = {**BODY, "parts": SWITCHED}
+        for lie, step in ((lie, step) for lie in SAID_OFF for step in (1, 3)):
+            with self.subTest(lie, step=step):
+                reply, streamed, _ = self.said("I want the camera off.", lie, body, step)
+                self.assertIn(OFF, reply)
+                for piece in (*streamed, reply.replace(OFF, "")):
+                    self.assertNotRegex(piece.replace("\u2019", "'"), r"(?i)\boff\b|turn|switch|i'll cover")
+        for said in HONEST_OFF:
+            with self.subTest(said):
+                self.assertEqual(policy.owns_up(said, SWITCHED), said)
+        # What followed was built on it: "No eyes scanning tonight."
+        self.assertEqual(policy.owns_up("Sure! Camera and lights off. No eyes scanning tonight.", SWITCHED), f"Sure! {OFF}")
+        self.assertEqual(policy.owns_up(SAID_OFF[0], PARTS), SAID_OFF[0])  # a body that does not say: as before
 
     def test_a_body_that_lists_no_parts_is_as_before(self):
         self.assertEqual(self.said("Let's get your cameras.", "I don't have cameras.", BARE)[0], "I don't have cameras.")

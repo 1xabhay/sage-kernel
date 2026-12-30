@@ -161,14 +161,17 @@ declares no sense: a sense the manifest does not list is still one the body
 lacks, and the model may say it has the part but cannot use it yet.
 
 **Parts.** A manifest may also carry `parts`, at most 64 parts the body has,
-each exactly a `name`, the `words` people use for it (plain, lower case) and
+each a `name`, the `words` people use for it (plain, lower case) and
 `say`, one true sentence about it in at most 160 characters:
 `{"name": "camera", "words": ["camera", "cameras"], "say": "I have a camera.
 It finds faces, but I can't see pictures through it."}`. Asked only whether it
 has a part, the kernel answers with `say` and does not ask the model; a reply
-that denies a listed part is corrected with it, also while it streams. The
+that denies a listed part ends there with it, also while it streams. The
 model is not shown the list, and an order about a part still goes to it. Write
-in `say` what is true now: the kernel repeats it word for word. Anything else
+in `say` what is true now: the kernel repeats it word for word. A part the body
+cannot switch off may add `off`, what is true then: told only to turn it off,
+down, or cover it, the kernel answers with that, and a reply that says the
+part is or will be off ends there with it. Anything else
 is `invalid`; without `parts` a manifest works as before, and a kernel without
 the `parts` feature ignores it.
 

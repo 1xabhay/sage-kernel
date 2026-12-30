@@ -543,6 +543,12 @@ class Conformance(unittest.TestCase):
         self.submit(kernel, "p1", "Do you have a camera?")
         self.assertEqual(self.reply_for(kernel, "p1")["text"], camera["say"])
         self.assertEqual(len(self.provider.requests), asked)
+        # Told to switch off what the body cannot, it is never "done".
+        off = {**camera, "off": "My camera stays on."}
+        self.assertEqual(kernel.device("POST", "/v1/hello", {"protocols": [1], "manifest": {**manifest, "parts": [off]}})[0], 200)
+        self.submit(kernel, "p3", "Turn off your camera.")
+        self.assertEqual(self.reply_for(kernel, "p3")["text"], off["off"])
+        self.assertEqual(len(self.provider.requests), asked)
         self.submit(kernel, "p2", "Turn your camera to the door.")  # an order is the model's
         self.reply_for(kernel, "p2")
         self.assertGreater(len(self.provider.requests), asked)

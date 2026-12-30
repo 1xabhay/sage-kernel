@@ -19,8 +19,15 @@ and every protocol change is listed under **Protocol**.
 - Told plainly that someone wants to die or hurt themselves, Sage gives the 988 line itself, before any model
   and with no web search. Until now the model answered in its own words, and a fixed line that named no number was
   kept for its silence. The voice says 988 and 911 digit by digit. Indirect or misheard words are still missed.
+- On Reachy, Sage no longer says it has no camera. A body may list its parts, each with one true sentence, and the
+  kernel answers "Do you have a camera?" with it and corrects a reply that denies a listed part. What a part can do
+  (restart, update, a false "done") is not covered yet.
 - Asked "Want me to look that up?", an answer that asks back ("Okay?", "Yes?") no longer sends the words to the
   web. "Why not?" is still a yes.
+
+### Protocol
+
+- `parts`, an optional list in a manifest, and the feature of the same name (additive; [PROTOCOL.md](docs/PROTOCOL.md)).
 
 ## [0.5.5] - 2026-12-26
 

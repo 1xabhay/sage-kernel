@@ -24,7 +24,7 @@ MAX_WAIT_S = 25.0
 MIN_CONFIDENCE = 0.5  # a seen edge below this is journaled but is no arrival (lead, 2026-10-20)
 NOTHING = {"senses": (), "tools": ()}
 # What this kernel serves beyond v1's core, so a device can degrade gracefully instead of probing (v1.1).
-FEATURES = ("acted", "body", "done_text", "health", "input", "notes", "presence", "saw", "search")
+FEATURES = ("acted", "body", "done_text", "health", "input", "notes", "parts", "presence", "saw", "search")
 
 Decide = Callable[[CompiledPrompt, Callable[[str], None]], str]
 
@@ -296,7 +296,7 @@ class Kernel:
             # Never a trailing space: the final reply is trimmed, and what streams must be its prefix.
             said = policy.moved_on(speech.speakable(reply, labels, closed, names).rstrip(), again, closed)
             if (policy.may_repeat(recent, said) or (closed and policy.repeats(recent, said))
-                    or policy.may_claim(said, senses)):
+                    or policy.may_claim(said, senses) or policy.may_deny(said, declared.get("parts", ()))):
                 # Certain only on whole words: a last word still streaming may grow ("see" into "seem").
                 sure = said if closed else said.rpartition(" ")[0]
                 if cut and not self._streamed(source) and (policy.claims_life(sure) or policy.false_senses(sure, senses)):
@@ -376,6 +376,8 @@ class Kernel:
                 raise _Exact(json.dumps({"reply": memory}))
             if exact := policy.clock_answer(line, self.local()):  # never guessed by the model
                 raise _Exact(json.dumps({"reply": exact}))
+            if part := policy.part_answer(line, declared.get("parts", ())):  # its body's own sentence, never a guess
+                raise _Exact(json.dumps({"reply": part}))
             if quiet:  # nothing to answer: a move, and the model is not asked
                 raise _Exact(quiet)
             # A guard retries only while the device has heard nothing of the answer: a retry is new words, and
@@ -414,7 +416,7 @@ class Kernel:
             else:
                 state, rows = policy.decided(state, turn_id, prompt, output, declared["tools"],
                                              self.journal.head + 1, self.clock(), senses=senses,
-                                             streamed=self.written.get(source, ""),
+                                             streamed=self.written.get(source, ""), parts=declared.get("parts", ()),
                                              model_timing=getattr(output, "timing", None))
             try:
                 self._commit(state, rows)

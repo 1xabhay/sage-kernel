@@ -61,6 +61,29 @@ SEEING = (_PARTS + "that finds and follows faces. You see through it only in wor
           "A person is only a person, never who.")
 
 
+def _part(name: str, words: str, say: str) -> dict:
+    return {"name": name, "words": words.split(), "say": say}
+
+
+#: Every part of every Reachy Mini, each with one true sentence the kernel says itself: asked
+#: whether it has the part, and in place of a reply that denies it ("Cameras? I don't have
+#: any", 2026-12-26).
+#: ponytail: no Wi-Fi and no motion sensor, which only the Wireless has; add them once this app
+#: reads which robot it is on.
+PARTS = (
+    _part("camera", "camera cameras",
+          "I have a camera. It finds and follows faces, but I can't see pictures through it."),
+    _part("microphones", "microphone microphones mic mics",
+          "I have microphones. They are how I hear you."),
+    _part("speaker", "speaker speakers", "I have a speaker. It is how you hear me."),
+    _part("antennas", "antenna antennas", "I have two antennas. They move when I show a feeling."),
+    _part("head", "head", "I have a head. I can turn it and tilt it."),
+    _part("motors", "motor motors", "I have motors. They move my head, my body and my antennas."),
+)
+#: The camera's sentence with sight.
+SEEING_CAMERA = "I have a camera. What it shows reaches me only in words, never who a person is."
+
+
 def manifest(moves: Mapping, song: bool = False, body: bool = False,
              sight: bool = False) -> dict:
     """Describe what this body can do, as MCP-shaped tools. Replies are not a tool in v1.
@@ -68,8 +91,8 @@ def manifest(moves: Mapping, song: bool = False, body: bool = False,
     The tools are emote, then voice_style and vocal (``voice.py``), then
     listen_to_song when ``song`` (a research service is configured, ``song.py``),
     then body_plan (``skills.py``) when ``body`` (the executor moves the body), with
-    the body's description. ``sight``: the camera's frames reach the model as words
-    (``sage_device.vision``), so the body declares the sense and describes it.
+    the body's description and its ``parts``. ``sight``: the camera's frames reach the model as
+    words (``sage_device.vision``), so the body declares the sense and describes it.
 
     ``moves`` maps each clip to its recorded move (``.duration``). ``max_s`` is the
     longest of them, rounded up, plus 1 s, so the kernel never times out a move still
@@ -96,5 +119,7 @@ def manifest(moves: Mapping, song: bool = False, body: bool = False,
     }, *voice.tools(moves), *([songs.TOOL] if song else []), *([BODY_PLAN] if body else [])]}
     if body:
         declared["body"] = SEEING if sight else BODY
+        declared["parts"] = [{**part, "say": SEEING_CAMERA} if sight and part["name"] == "camera"
+                             else part for part in PARTS]
     return declared
 

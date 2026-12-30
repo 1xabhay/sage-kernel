@@ -117,7 +117,7 @@ own latest turn (v1.2: each device has its own), and appears once it has one.
 
 **Features** (v1.1) name what the kernel serves beyond v1's core, so a device
 degrades gracefully instead of probing with `invalid`: `acted`, `body`,
-`done_text`, `health`, `input`, `notes`, `presence`, `saw`, `search`. A device ignores names it
+`done_text`, `health`, `input`, `notes`, `parts`, `presence`, `saw`, `search`. A device ignores names it
 does not know; a kernel without `features` is v1.
 
 **Health** (v1.1) changes nothing and is never rate-limited. `ok` is true when
@@ -159,6 +159,18 @@ manifest works as before. The kernel shows it to the model beside the senses,
 the same on every turn of that device, as information about the body. It
 declares no sense: a sense the manifest does not list is still one the body
 lacks, and the model may say it has the part but cannot use it yet.
+
+**Parts.** A manifest may also carry `parts`, at most 64 parts the body has,
+each exactly a `name`, the `words` people use for it (plain, lower case) and
+`say`, one true sentence about it in at most 160 characters:
+`{"name": "camera", "words": ["camera", "cameras"], "say": "I have a camera.
+It finds faces, but I can't see pictures through it."}`. Asked only whether it
+has a part, the kernel answers with `say` and does not ask the model; a reply
+that denies a listed part is corrected with it, also while it streams. The
+model is not shown the list, and an order about a part still goes to it. Write
+in `say` what is true now: the kernel repeats it word for word. Anything else
+is `invalid`; without `parts` a manifest works as before, and a kernel without
+the `parts` feature ignores it.
 
 **Output.** A manifest may also carry `output`, how the body puts out a
 reply: `"output": {"medium": "text", "max_chars": 500}`. `medium` is

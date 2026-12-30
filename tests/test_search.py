@@ -247,7 +247,8 @@ class Sure(unittest.TestCase):
                 self.assertIn("found on the web", prompts[-1].context[-1]["content"])
 
     def test_a_no_or_anything_else_after_the_offer_searches_nothing_and_drops_it(self):
-        for other in ("No.", "Never mind, how are you?", "Not now.", "Why?"):
+        for other in ("No.", "Never mind, how are you?", "Not now.", "Why?",
+                      "Okay?", "Yes?", "Sure?", "Yeah, okay?"):  # asked back is not agreed (§40)
             with self.subTest(other):
                 kernel, _, asked = self.kernel(lambda q: ["x"])
                 self.ask(kernel, INCIDENT, input=VOICE, speaker="unknown")

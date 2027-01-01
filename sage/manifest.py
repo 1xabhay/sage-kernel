@@ -15,6 +15,7 @@ MAX_REPLY = 160
 MEDIA = ("speech", "text")  # how a body puts out a reply (manifest output); speech when it does not say
 MAX_CHARS = 4000  # the most a body may ask for in one reply, as much as a submitted line holds
 MAX_BODY = 300  # characters of a body's own description: its parts, including ones it cannot use yet
+MAX_CALLED = 8  # names a body may say people call it
 WORD = re.compile(r"[a-z]+(?:[ '-][a-z]+)*")  # a spoken form of a part: words, never a pattern
 TYPES = {"object": dict, "array": list, "string": str, "boolean": bool, "null": type(None)}
 
@@ -78,12 +79,17 @@ def check_manifest(manifest) -> dict:
             raise ValueError(f"Tool {name}: interruptible must be true or false")
     if not isinstance(manifest.get("search", True), bool):
         raise ValueError("manifest.search must be true or false")
+    called = manifest.get("called")  # the words people use for this body: "move to the robot" (sage/move.py)
+    if "called" in manifest and not (isinstance(called, list) and 1 <= len(called) <= MAX_CALLED
+                                     and all(isinstance(word, str) and WORD.fullmatch(word) for word in called)):
+        raise ValueError(f"manifest.called must be a list of 1 to {MAX_CALLED} plain lower-case words")
     return {"senses": tuple(senses),
             "tools": tuple({key: tool[key] for key in ("name", "description", "inputSchema", "max_s", "interruptible")
                             if key in tool} for tool in tools),
             **({"body": manifest["body"]} if "body" in manifest else {}),
             **({"parts": _check_parts(manifest["parts"])} if "parts" in manifest else {}),
             **({"search": manifest["search"]} if "search" in manifest else {}),
+            **({"called": tuple(called)} if "called" in manifest else {}),
             **({"output": dict(output)} if "output" in manifest else {})}
 
 

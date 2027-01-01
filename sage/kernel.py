@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, tzinfo
 
-from sage import disposition, manifest, policy, speech
+from sage import disposition, manifest, move, policy, speech
 from sage.journal import Journal
 from sage.policy import CompiledPrompt, Refused
 
@@ -24,7 +24,7 @@ MAX_WAIT_S = 25.0
 MIN_CONFIDENCE = 0.5  # a seen edge below this is journaled but is no arrival (lead, 2026-10-20)
 NOTHING = {"senses": (), "tools": ()}
 # What this kernel serves beyond v1's core, so a device can degrade gracefully instead of probing (v1.1).
-FEATURES = ("acted", "body", "done_text", "health", "input", "notes", "parts", "presence", "saw", "search")
+FEATURES = ("acted", "body", "done_text", "health", "input", "move", "notes", "parts", "presence", "saw", "search")
 
 Decide = Callable[[CompiledPrompt, Callable[[str], None]], str]
 
@@ -68,6 +68,10 @@ class Kernel:
         self.buckets: dict[str, tuple[float, float]] = {}
         self.written: dict[str, str] = {}  # per device, what may be said of its running turn's reply; never journaled
         self.held: dict[str, str] = {}  # per device, the search offered on its last line (`policy.asked_web`); never kept
+        # The body the conversation is on, once someone said "move to the robot" (sage/move.py); None: never moved,
+        # and every body is answered as before. Never kept across restarts.
+        self.active: str | None = None
+        self.polled: dict[str, float] = {}  # per device, when its last poll for effects ended; inf while one waits
         with self.lock:
             self._commit(*policy.restarted(journal.state))
 
@@ -180,6 +184,7 @@ class Kernel:
                     raise Refused("rate_limited", f"Too many events from this device. Wait {retry_after} s.",
                                   retry_after=retry_after)
             kind = policy.check_event(data)
+            exact = self._move(source, data) if kind == "submitted" else ""
             if kind == "submitted":  # a long quiet ended the last conversation: remembered before this line is answered
                 self._commit(*policy.rest(self.state, self.clock(), self.idle_s))
                 self._remember()
@@ -219,14 +224,38 @@ class Kernel:
                 declared = self.manifests.get(source, NOTHING)
                 prompt = policy.compile_prompt(state, source, declared, self.local(), self.embed)
                 # A body may say its lines never go to the web (manifest.search false): a notebook's file stays.
-                web = self.search and declared.get("search", True)
+                web = self.search and declared.get("search", True) and not exact  # nor a move line: the kernel's own
                 known = tuple(record["text"] for record in state.facts)
                 query = policy.needs_search(text, data.get("input"), known, frozenset(state.hushed)) if web else ""
                 query, self.held[source] = policy.asked_web(policy.lane(state, source), query, self.held.get(source, ""))
                 prompt = policy.offering(prompt) if self.held[source] else prompt
-                threading.Thread(target=self._think, args=(source, turn_id, prompt, declared, query),
+                threading.Thread(target=self._think, args=(source, turn_id, prompt, declared, query, exact),
                                  daemon=True).start()
             return {"sequence": self.journal.head, **self.view(source)}
+
+    def _move(self, source: str, data: dict) -> str:
+        """A line that asks to move to a body ("move to the robot", sage/move.py), from any body: the conversation
+        is on that body from now, which says so in a turn of the kernel's own, and the line itself is refused
+        `moved`, so the body that heard it stays silent. A second copy of the line, from the other body that heard
+        it, is refused the same way and nothing is said twice. A target that stopped polling is not moved to: ""
+        is returned for any other line, and for this one what the asking body says instead, in its own turn.
+        Once moved, a spoken line from any other body is refused `moved` too; a typed line is answered as before."""
+        target = move.move_to(data["text"], move.names(self.manifests))
+        if not target:
+            if self.active in (None, source) or (data.get("input") or {}).get("medium") == "text":
+                return ""
+            raise Refused("moved", f"The conversation is on {self.active} now. Drop this turn; do not retry.")
+        if target != self.active:
+            # ponytail: a body that died inside a long poll looks reachable until that poll ends (at most 25 s).
+            if self.clock() - self.polled.get(target, float("-inf")) > move.REACH_S:
+                return move.unreachable(self.manifests[target])
+            turn_id = "kernel-" + uuid.uuid4().hex
+            self._commit(*move.start(self.state, target, turn_id, source, data["text"], when=self._when()))
+            self.active, declared = target, self.manifests[target]
+            prompt = policy.compile_prompt(self.state, target, declared, self.local(), self.embed)
+            threading.Thread(target=self._think, args=(target, turn_id, prompt, declared, "", move.arrived(declared)),
+                             daemon=True).start()
+        raise Refused("moved", f"The conversation is on {target} now. Drop this turn; do not retry.")
 
     def _presence(self, source: str, edge: str, confidence: float) -> None:
         if edge == "seen" and confidence < MIN_CONFIDENCE:
@@ -248,6 +277,9 @@ class Kernel:
                     threading.Thread(target=self._warm, args=(source,), daemon=True).start()
             state = self.state
             due = self.greet_for or self.seen_by  # the body a greeting or nudge would go to waits on its own lane
+            if self.active and due and due != self.active:  # the conversation moved to another body: this one is silent
+                self.greet_for = None
+                return
             if due and (policy.lane(state, due).status in ("active", "unknown") or self.written.get(due)
                         or any(effect.target == due for effect in state.open)):
                 return
@@ -348,7 +380,9 @@ class Kernel:
             self._commit(state, rows)
             return policy.compile_prompt(self.state, source, declared, self.local(), self.embed)
 
-    def _think(self, source: str, turn_id: str, prompt: CompiledPrompt, declared: dict, query: str = "") -> None:
+    def _think(self, source: str, turn_id: str, prompt: CompiledPrompt, declared: dict, query: str = "",
+               exact: str = "") -> None:
+        """`exact`: the kernel's own sentence for this turn (a move, sage/move.py): said word for word, no model."""
         senses = declared["senses"]
         with self.lock:
             turn = policy.lane(self.state, source)
@@ -372,6 +406,8 @@ class Kernel:
         try:
             if crisis:  # before everything: never the model's own words
                 raise _Exact(json.dumps({"reply": crisis}))
+            if exact:
+                raise _Exact(json.dumps({"reply": exact}))
             if memory:
                 raise _Exact(json.dumps({"reply": memory}))
             if exact := policy.clock_answer(line, self.local()):  # never guessed by the model
@@ -434,7 +470,11 @@ class Kernel:
             if since > self.journal.head:
                 raise Refused("reset", "Your cursor is beyond the journal. Fetch again from sequence.",
                               sequence=self.journal.head)
-            self.changed.wait_for(lambda: self.journal.head > since or grew(), min(max(wait, 0.0), MAX_WAIT_S))
+            self.polled[source] = float("inf")  # a body that waits here is reachable (`_move`)
+            try:
+                self.changed.wait_for(lambda: self.journal.head > since or grew(), min(max(wait, 0.0), MAX_WAIT_S))
+            finally:
+                self.polled[source] = self.clock()
             head, view = self.journal.head, self.view(source)
             delta = ({"kind": "reply_delta", "turn_id": policy.lane(self.state, source).turn_id, "offset": offset,
                       "text": self.written[source][offset:]} if grew() else None)

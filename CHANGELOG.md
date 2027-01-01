@@ -9,6 +9,13 @@ and every protocol change is listed under **Protocol**.
 
 ## [Unreleased]
 
+### Added
+
+- Say "Move to the robot" or "Come back to the laptop" and the same conversation goes on from that body, which says
+  "I'm on the robot now." The other body stays silent until you move back. If the body you name is not running, the
+  one you spoke to says "I can't reach the robot." Tested with two bodies on one machine, not yet in a room
+  (preregistered §51).
+
 ### Changed
 
 - Sage.app never sends you to Terminal: Stop is followed by a **Start Sage** button, and when a part of Sage, Ollama or
@@ -30,6 +37,8 @@ and every protocol change is listed under **Protocol**.
 ### Protocol
 
 - `parts`, an optional list in a manifest, and the feature of the same name (additive; [PROTOCOL.md](docs/PROTOCOL.md)).
+- `called`, an optional list in a manifest, the feature `move` and the refusal `409 moved` (additive;
+  [PROTOCOL.md](docs/PROTOCOL.md), §3 "Move"). A kernel where nobody asks for a move refuses nothing new.
 
 ## [0.5.5] - 2026-12-26
 

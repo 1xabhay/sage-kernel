@@ -6,6 +6,7 @@ setting changes what is heard) is not claimed here.
 """
 
 import pytest
+from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame
 from pipecat.tests.utils import SleepFrame
 from test_commands import FakeExecutor, make
 from test_manifest import MOVES
@@ -15,7 +16,7 @@ from reachy_sage_voice.executor import VOLUME_FLOOR, VOLUME_STEP, daemon_volume
 from reachy_sage_voice.grammar import Command, Context, KernelTurn, plan_for, route
 from reachy_sage_voice.manifest import manifest
 from reachy_sage_voice.plan import Step
-from reachy_sage_voice.sage import NO_VOLUME_LINE, volume_line
+from reachy_sage_voice.sage import NO_VOLUME_LINE, Playback, SageProcessor, volume_line
 from reachy_sage_voice.skills import BODY_PLAN
 
 DOWN, UP = (Step("volume", "down"),), (Step("volume", "up"),)
@@ -75,7 +76,7 @@ class Speaker:
         return bool(requests) and set(requests) == {("GET", CURRENT)}
 
 
-# --- 1: what reaches the volume code ----------------------------------------------------------------
+# --- 1: what reaches the volume code --------------------------------------------------------------
 
 
 def test_twelve_of_each():
@@ -99,7 +100,7 @@ def test_without_a_body_a_volume_line_is_the_kernels():
     assert route("Volume down.", Context(body=False)) == KernelTurn("Volume down.")
 
 
-# --- 2: the sentence states the level read, never the level asked for -------------------------------
+# --- 2: the sentence states the level read, never the level asked for -----------------------------
 
 
 def test_down_from_60_reads_40_and_says_40(http_server):
@@ -141,7 +142,8 @@ def test_a_read_that_fails_says_so_with_no_number(http_server, reads, sent):
     speaker = Speaker(http_server, 60, reads=reads)
     line = volume_line(speaker.change("down"))
     assert line == NO_VOLUME_LINE == "I couldn't check my volume."
-    assert not any(c.isdigit() for c in line) and speaker.sent == sent and speaker.no_test_sound()
+    assert not any(c.isdigit() for c in line) and speaker.sent == sent
+    assert speaker.no_test_sound()
 
 
 def test_a_reading_that_is_no_level_is_a_failed_read(http_server):
@@ -149,7 +151,7 @@ def test_a_reading_that_is_no_level_is_a_failed_read(http_server):
     assert daemon_volume(http_server.url + CURRENT, lambda asked: None)("down") is None
 
 
-# --- 3: the lowest step, and the top ----------------------------------------------------------------
+# --- 3: the lowest step, and the top --------------------------------------------------------------
 
 
 def test_at_the_lowest_step_down_changes_nothing_and_says_still_at(http_server):
@@ -162,7 +164,8 @@ def test_down_stops_at_the_lowest_step_and_never_raises_a_level_set_below_it(htt
     speaker = Speaker(http_server, VOLUME_FLOOR + 5)
     assert volume_line(speaker.change("down")) == f"My volume is at {VOLUME_FLOOR} percent."
     speaker = Speaker(http_server, VOLUME_FLOOR - 10)  # set lower on the dashboard
-    assert volume_line(speaker.change("down")) == f"My volume is still at {VOLUME_FLOOR - 10} percent."
+    line = volume_line(speaker.change("down"))
+    assert line == f"My volume is still at {VOLUME_FLOOR - 10} percent."
     assert speaker.sent == []
 
 
@@ -173,7 +176,7 @@ def test_up_stops_at_100(http_server):
     assert speaker.sent == [100]
 
 
-# --- the spoken command, end to end -----------------------------------------------------------------
+# --- the spoken command, end to end ---------------------------------------------------------------
 
 
 def body(speaker):
@@ -216,7 +219,26 @@ def test_a_body_with_no_volume_wired_says_it_could_not_check():
     assert spoken(down) == [NO_VOLUME_LINE]
 
 
-# --- 4: the model's tool runs the same code and ends with the same sentence ------------------------
+# --- 4: the model's tool runs the same code and ends with the same sentence -----------------------
+
+
+class Played(SageProcessor):
+    """With BotSpeech's part (after the speaker, not in this rig): audio ending frees the voice."""
+
+    async def process_frame(self, frame, direction):
+        if isinstance(frame, BotStoppedSpeakingFrame):
+            self._playback.speaking = self._playback.queued = False
+            self._playback.mark_boundary()
+        await super().process_frame(frame, direction)
+
+
+def played(session, speaker):
+    return Played(session, lambda name, sound: None, Playback(), executor=body(speaker))
+
+
+#: The reply's audio plays and ends: the read-back waits for it.
+PLAYED = [SleepFrame(0.3), BotStartedSpeakingFrame(), SleepFrame(0.05), BotStoppedSpeakingFrame(),
+          SleepFrame(0.3)]
 
 
 def volume_tool(sequence, direction, stale=False):
@@ -228,8 +250,7 @@ def test_a_volume_tool_call_runs_the_same_code_and_ends_with_the_read_back(http_
     speaker = Speaker(http_server, 60)
     session = FakeSession([{"effects": [reply(40, "Sure, going easier on your ears."),
                                         volume_tool(41, "down")]}])
-    down, _ = run(make(session, body(speaker)), [
-        heard("That's a lot for my ears this early."), SleepFrame(0.6)])
+    down, _ = run(played(session, speaker), [heard("That's a lot for my ears."), *PLAYED])
     line = "My volume is at 40 percent."
     assert len(session.started) == 1 and speaker.sent == [40]
     assert spoken(down) == ["Sure, going easier on your ears.", line]  # the read-back comes last
@@ -241,7 +262,7 @@ def test_a_volume_tool_call_runs_the_same_code_and_ends_with_the_read_back(http_
 def test_the_tool_says_what_was_read_when_nothing_changed(http_server):
     speaker = Speaker(http_server, 60, obeys=lambda asked: 60)
     session = FakeSession([{"effects": [reply(40, "Louder it is!"), volume_tool(41, "up")]}])
-    down, _ = run(make(session, body(speaker)), [heard("I can barely hear you."), SleepFrame(0.6)])
+    down, _ = run(played(session, speaker), [heard("I can barely hear you."), *PLAYED])
     assert spoken(down)[-1] == "My volume is still at 60 percent."
     assert speaker.sent == [80]
 
@@ -257,7 +278,7 @@ def test_a_stale_or_malformed_tool_call_changes_nothing_and_says_nothing(http_se
         http_server.requests.clear()
 
 
-# --- 6: the manifest gains one tool, and nothing else ----------------------------------------------
+# --- 6: the manifest gains one tool, and nothing else ---------------------------------------------
 
 
 def test_a_body_that_moves_declares_one_more_tool_and_nothing_else_changes():
@@ -273,8 +294,34 @@ def test_a_body_that_moves_declares_one_more_tool_and_nothing_else_changes():
     # Without it the manifest is what it was: the other tools, the body, the parts.
     rest = {**declared, "tools": [t for t in declared["tools"] if t["name"] != "volume"]}
     assert [t["name"] for t in rest["tools"]] == ["emote", "voice_style", "vocal", "body_plan"]
-    assert "volume" not in [t["name"] for t in manifest(MOVES)["tools"]]  # no body, no speaker of its own
+    assert "volume" not in [t["name"] for t in manifest(MOVES)["tools"]]  # no body: not declared
     speaker = next(part for part in declared["parts"] if part["name"] == "speaker")
     assert speaker == {"name": "speaker", "words": ["speaker", "speakers"],
                        "say": "I have a speaker. It is how you hear me.",
                        "off": "I can't turn my speaker down or off."}  # kept until the robot check
+
+
+# --- the wiring on the robot ----------------------------------------------------------------------
+
+
+def test_the_robot_app_wires_the_read_route_and_the_silent_set_command(monkeypatch):
+    import test_run
+
+    from reachy_sage_voice import executor as executors
+
+    wired, sent = {}, []
+
+    class Robot(test_run.Robot):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.client.send_command = sent.append
+
+    monkeypatch.setattr(test_run, "Robot", Robot)
+    monkeypatch.setattr(executors, "daemon_volume",
+                        lambda url, send: wired.update(url=url, send=send) or "the change")
+    _, ran = test_run.start(test_run.ENV)
+    assert wired["url"] == "http://reachy-mini.lan:8000" + CURRENT and SET not in wired["url"]
+    assert ran["executor"].volume == "the change"
+    wired["send"](40)  # the SDK's own command, as the daemon's websocket takes it
+    assert [(type(cmd).__name__, cmd.model_dump()) for cmd in sent] == [
+        ("SetVolumeCmd", {"type": "set_volume", "volume": 40})]

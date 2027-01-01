@@ -8,7 +8,7 @@ from collections.abc import Mapping
 
 from reachy_sage_voice import song as songs
 from reachy_sage_voice import voice
-from reachy_sage_voice.skills import BODY_PLAN
+from reachy_sage_voice.skills import BODY_PLAN, VOLUME
 
 #: The clips this body plays, all from the robot's recorded-moves
 #: library: the pet's 30 (reachy_mini_pet/live.py), the expressive moves the
@@ -94,7 +94,7 @@ def manifest(moves: Mapping, song: bool = False, body: bool = False,
 
     The tools are emote, then voice_style and vocal (``voice.py``), then
     listen_to_song when ``song`` (a research service is configured, ``song.py``),
-    then body_plan (``skills.py``) when ``body`` (the executor moves the body), with
+    then volume and body_plan (``skills.py``) when ``body`` (the executor moves the body), with
     the body's description and its ``parts``. ``sight``: the camera's frames reach the model as
     words (``sage_device.vision``), so the body declares the sense and describes it.
 
@@ -120,7 +120,8 @@ def manifest(moves: Mapping, song: bool = False, body: bool = False,
                         "required": ["name"]},
         "max_s": math.ceil(max(m.duration for m in moves.values())) + 1,
         "interruptible": True,
-    }, *voice.tools(moves), *([songs.TOOL] if song else []), *([BODY_PLAN] if body else [])]}
+    }, *voice.tools(moves), *([songs.TOOL] if song else []),
+        *([VOLUME, BODY_PLAN] if body else [])]}
     if body:
         declared["body"] = SEEING if sight else BODY
         declared["parts"] = [{**part, "say": SEEING_CAMERA} if sight and part["name"] == "camera"

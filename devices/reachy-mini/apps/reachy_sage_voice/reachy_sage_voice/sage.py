@@ -91,6 +91,18 @@ MODEL_DOWN_EVERY_S = 300.0
 #: Said when a fast-lane command starts, by its first step; nothing for stop or a look.
 ACKS = {"search_face": "Looking for you.", "track_face": "Following you.", "dance": "Dancing!",
         "stop_tracking": "Okay."}
+#: Said after a volume change, by voice or by the model's tool: the level read back from the robot.
+NO_VOLUME_LINE = "I couldn't check my volume."
+
+
+def volume_line(read: tuple[int, bool] | None) -> str:
+    """Return the sentence for ``executor.volume``'s (level read, whether it changed), or None."""
+    if read is None:
+        return NO_VOLUME_LINE
+    level, changed = read
+    return f"My volume is {'' if changed else 'still '}at {level} percent."
+
+
 #: Said and shown when a search finds no one on its whole path (owner, 2026-10-23).
 NOT_FOUND_LINE = "Aw, I looked everywhere and couldn't find you!"
 NOT_FOUND_EMOTE = "lonely1"
@@ -863,7 +875,8 @@ class SageProcessor(FrameProcessor):
         if stop or streamed:
             await self.push_frame(InterruptionFrame())  # its words leave the voice too
         asked = any(step.skill == "moves" for step in plan)  # "what moves can you do?": a line
-        plan = tuple(step for step in plan if step.skill != "moves")
+        volume = [step.arg for step in plan if step.skill == "volume"]  # a level, not a move
+        plan = tuple(step for step in plan if step.skill not in ("moves", "volume"))
         if plan:
             line = ACKS.get(plan[0].skill)
             self._run_plan(plan, said=line)  # before the line: it reads the voice's direction first
@@ -871,6 +884,12 @@ class SageProcessor(FrameProcessor):
                 await self._say_aside(line, act=False)  # the plan's act says it
         if asked:
             await self._say_aside(MOVES_LINE)
+        for direction in volume:
+            await self._say_aside(await self._volume(direction))
+
+    async def _volume(self, direction: str) -> str:
+        """Move the speaker's level a step on the robot; return the sentence for what it reads."""
+        return volume_line(await asyncio.to_thread(self._executor.volume, direction))
 
     def _run_plan(self, plan: Plan, sequence: int | None = None, said: str | None = None) -> None:
         task = self.create_task(self._body_plan(plan, sequence, said))
@@ -953,6 +972,9 @@ class SageProcessor(FrameProcessor):
         if effect["kind"].startswith("obs_") and self._obs is not None:
             self.create_task(self._obs_tool(turn, effect))
             return
+        if effect["kind"] == "volume" and self._executor is not None:
+            self.create_task(self._volume_tool(effect))
+            return
         if effect["kind"] == "listen_to_song" and self._song is not None and not effect.get("stale"):
             self._listening = self.create_task(self._listen(effect["sequence"]))
             return
@@ -991,6 +1013,24 @@ class SageProcessor(FrameProcessor):
             await self._report(sequence, "failed", reason="obs", text=str(error)[:RESULT_TEXT])
             return
         await self._report(sequence, "done")
+
+    async def _volume_tool(self, effect: dict) -> None:
+        """Run the model's ``volume`` tool: the spoken command's code, and the same sentence.
+
+        The level changes at once; the sentence waits for the reply that came with it to play.
+        """
+        sequence, direction = effect["sequence"], (effect.get("input") or {}).get("direction")
+        if effect.get("stale"):
+            await self._report(sequence, "failed", reason="stale")
+            return
+        if direction not in ("down", "up"):
+            await self._report(sequence, "failed", reason="invalid")
+            return
+        line = await self._volume(direction)
+        await self._report(sequence, "done", text=line)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._playback.idle(), VOICE_WAIT_S)
+        await self._say_aside(line)
 
     async def _voice_tool(self, turn: _Turn, effect: dict) -> None:
         sequence, value = effect["sequence"], next(iter((effect.get("input") or {}).values()), "")

@@ -202,6 +202,7 @@ def live(mini, declared: Mapping, env: Mapping[str, str], run: Callable | None,
         daemon_detector,
         daemon_doa,
         daemon_face,
+        daemon_volume,
     )
     from reachy_sage_voice.perception.face import REARM_S, Face, face_percept, rearmer, restamped
     from reachy_sage_voice.robot import Reconnecting
@@ -297,6 +298,12 @@ def live(mini, declared: Mapping, env: Mapping[str, str], run: Callable | None,
     executor.on_link = lambda up, stalls: health.report(  # for `make status`
         "voice.motion", up, ("ok" if up else "the SDK refuses commands") + f", {stalls} stalls")
     executor.on_link(True, 0)  # a new session is a new link: the last one's "down" is over
+
+    def set_volume(level: int) -> None:  # the silent command: the HTTP set route plays a test sound
+        from reachy_mini.io.protocol import SetVolumeCmd
+
+        mini.client.send_command(SetVolumeCmd(volume=level))  # the client now, after a reconnect
+    executor.volume = daemon_volume(f"{api}/volume/current", set_volume)
 
     async def play_sound(name: str) -> None:  # a vocal: the move's own sound alone
         mini.media.play_sound(str(declared[name].sound_path))

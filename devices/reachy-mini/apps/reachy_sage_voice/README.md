@@ -63,6 +63,10 @@ Moves by voice: "Sage, show me happy" (or be surprised, look sad, act curious...
 plays a recorded emotion; "do your groovy dance" or "do a dance move" plays one of
 Pollen's recorded dances; "what moves can you do?" lists them.
 
+Volume by voice: "Sage, volume down" (or lower your volume, be quieter, louder, volume up) moves
+the robot's speaker one step and says the level read back from the robot. The step and the lowest
+level are `VOLUME_STEP` and `VOLUME_FLOOR` in `executor.py`.
+
 ## Where it runs
 
 `make run` runs on your computer and reaches the robot over the network, for

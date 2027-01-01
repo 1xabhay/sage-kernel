@@ -367,6 +367,53 @@ def daemon_detector(url: str, timeout_s: float = FACE_READ_S) -> Callable[[float
     return enable
 
 
+#: Hardware tuning, a first guess: tune both by ear on the robot. One "volume down" or "volume up"
+#: moves the speaker's level (0-100) by the step; "volume down" never goes below the floor, so a
+#: voice command cannot make the robot too quiet to hear its own answer.
+VOLUME_STEP = 20
+VOLUME_FLOOR = 20
+
+
+def daemon_volume(url: str, send: Callable[[int], None], timeout_s: float = 0.5,
+                  settle_s: float = 1.0) -> Callable[[str], tuple[int, bool] | None]:
+    """Move the speaker's level a step and read it back from ``GET /api/volume/current``.
+
+    ``send(level)`` is the SDK's silent ``SetVolumeCmd``: the daemon's ``POST /api/volume/set``
+    plays a test sound. The websocket drops the daemon's reply, so the level is read over HTTP,
+    for up to ``settle_s`` until it differs. Returns (the level read, whether it changed): never the
+    level asked for. None when it cannot be read. Blocks: call it off the event loop.
+    """
+    def read() -> int | None:
+        try:
+            with urllib.request.urlopen(url, timeout=timeout_s) as response:
+                body = json.loads(response.read())
+        except (OSError, ValueError) as error:
+            logger.warning("no volume reading: %s", error)
+            return None
+        level = body.get("volume") if isinstance(body, dict) else None
+        return level if isinstance(level, int) and 0 <= level <= 100 else None
+
+    def change(direction: str) -> tuple[int, bool] | None:
+        before = read()
+        if before is None:
+            return None
+        # min: a level already under the floor (set on the dashboard) is never raised by "down"
+        asked = (min(100, before + VOLUME_STEP) if direction == "up"
+                 else min(before, max(VOLUME_FLOOR, before - VOLUME_STEP)))
+        if asked == before:
+            return before, False
+        try:
+            send(asked)
+        except ConnectionError as error:  # the read-back says what is true: still where it was
+            logger.warning("could not set the volume: %s", error)
+        deadline = time.monotonic() + settle_s
+        while (level := read()) == before and time.monotonic() < deadline:
+            time.sleep(0.1)
+        logger.info("volume %s: asked %d, read %s (was %d)", direction, asked, level, before)
+        return None if level is None else (level, level != before)
+    return change
+
+
 def head_yaw(head) -> float:
     """Return the world yaw of a 4x4 head pose, in degrees, left positive."""
     return math.degrees(math.atan2(head[1][0], head[0][0]))
@@ -489,6 +536,8 @@ class Executor:
         self._failed: Exception | None = None  # why it last failed: a Goto waiting fails with it
         self.link_lost: Callable[[str], None] = lambda reason: logger.error("%s", reason)
         self.on_link: Callable[[bool, int], None] = lambda up, stalls: None
+        #: ``daemon_volume``'s change, on the robot; None read until it is wired.
+        self.volume: Callable[[str], tuple[int, bool] | None] = lambda direction: None
         self._down_since: float | None = None  # the motion link refusing commands, since
         self._stalls, self._dead = 0, False
         self.search, self.hold_max_s = Search(), HOLD_MAX_S

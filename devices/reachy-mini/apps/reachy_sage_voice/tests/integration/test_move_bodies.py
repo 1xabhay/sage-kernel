@@ -27,7 +27,8 @@ from reachy_sage_voice.manifest import CALLED
 
 pytestmark = pytest.mark.integration
 
-WORDS = ("apple", "birch", "cedar", "daisy", "ember", "fennel", "garnet", "hazel", "iris", "juniper")
+WORDS = ("apple", "birch", "cedar", "daisy", "ember",
+         "fennel", "garnet", "hazel", "iris", "juniper")
 TO_ROBOT = ("Move to the robot.", "Sage, go to the robot.", "Can you move to the robot?",
             "Switch to Reachy.", "Okay, move over to the robot please.")
 TO_LAPTOP = ("Come back to the laptop.", "Move to the laptop.", "Go back to the Mac.",
@@ -35,7 +36,8 @@ TO_LAPTOP = ("Come back to the laptop.", "Move to the laptop.", "Go back to the 
 SENTENCE = {"reachy": "I'm on the robot now.", "mock": "I'm on the laptop now."}
 
 
-def test_ten_moves_between_two_voice_bodies_five_each_way(rig, tmp_path, monkeypatch, caplog):  # noqa: F811
+def test_ten_moves_between_two_voice_bodies_five_each_way(
+        rig, tmp_path, monkeypatch, caplog):  # noqa: F811
     words = rig.conformance.words
 
     def model(messages):
@@ -51,16 +53,18 @@ def test_ten_moves_between_two_voice_bodies_five_each_way(rig, tmp_path, monkeyp
     session = local.Session
 
     def named(client, manifest):
-        """The body with the robot's token says it is called what the robot is."""
+        """Return the session; the body with the robot's token is called what the robot is."""
         if client.token == rig.conformance.TOKENS["reachy"]:
             manifest = {**manifest, "called": list(CALLED)}
         return session(client, manifest)
     monkeypatch.setattr(local, "Session", named)
-    media = {device: local.FileMedia([], tmp_path / f"{device}.wav") for device in ("mock", "reachy")}
+    media = {device: local.FileMedia([], tmp_path / f"{device}.wav")
+             for device in ("mock", "reachy")}
 
     def replies(device):
         done = {r["sequence"] for r in rig.journal("result") if r["status"] == "done"}
-        return [r["text"] for r in rig.journal("reply") if r["target"] == device and r["sequence"] in done]
+        return [r["text"] for r in rig.journal("reply")
+                if r["target"] == device and r["sequence"] in done]
 
     def heard():
         return [r["path"] for r in rig.tts.requests].count("/v1/audio/transcriptions")
@@ -72,11 +76,11 @@ def test_ten_moves_between_two_voice_bodies_five_each_way(rig, tmp_path, monkeyp
         media[device].hear(CLIP)
         wait_for(lambda: heard() > before, 15)
 
-    def answered(device, line):
-        """What ``device`` said, and was heard to the end, for a line it hears."""
-        before = len(replies(device))
+    def answered(device, line, by=None):
+        """Let ``device`` hear ``line``; return what ``by`` (itself) then said, to the end."""
+        before = len(replies(by or device))
         hear(device, line)
-        return wait_for(lambda: replies(device)[before:], 20)
+        return wait_for(lambda: replies(by or device)[before:], 20)
 
     def moves():
         wait_for(lambda: all(m._given > 0 for m in media.values()), 60)  # both microphones are read
@@ -84,12 +88,11 @@ def test_ten_moves_between_two_voice_bodies_five_each_way(rig, tmp_path, monkeyp
         for round_, word in enumerate(WORDS):
             old, target = ("mock", "reachy") if round_ % 2 == 0 else ("reachy", "mock")
             line = (TO_ROBOT if target == "reachy" else TO_LAPTOP)[round_ // 2]
-            assert answered(old, f"The word for round {round_} is {word}.") == [f"Round {round_}, noted."]
+            told = answered(old, f"The word for round {round_} is {word}.")
+            assert told == [f"Round {round_}, noted."]
             asked, spoken = len(rig.provider.requests), len(replies(old))
             # The target says the fixed sentence, and the body that heard the line says nothing.
-            before = len(replies(target))
-            hear(old, line)
-            assert wait_for(lambda: replies(target)[before:], 20) == [SENTENCE[target]], (round_, line)
+            assert answered(old, line, by=target) == [SENTENCE[target]], (round_, line)
             # The next spoken line from the old body gets no reply.
             submitted = len(rig.journal("submitted"))
             hear(old, "Are you still there?")
@@ -97,7 +100,8 @@ def test_ten_moves_between_two_voice_bodies_five_each_way(rig, tmp_path, monkeyp
             assert len(rig.journal("submitted")) == submitted and len(replies(old)) == spoken
             assert len(rig.provider.requests) == asked  # the model was never asked
             # The next line from the target is answered, with the fact told before the move.
-            assert answered(target, f"What is the word for round {round_}?") == [f"It is {word}."]
+            assert answered(target, f"What is the word for round {round_}?") == [
+                f"It is {word}."]
             passed.append(line)
         return passed
 
@@ -115,5 +119,6 @@ def test_ten_moves_between_two_voice_bodies_five_each_way(rig, tmp_path, monkeyp
     assert len(passed) == 10
     # Every reply was spoken by the body it was for, and nothing else was said.
     assert " ".join(rig.tts_inputs()) == " ".join(r["text"] for r in rig.journal("reply"))
-    assert caplog.text.count("kernel refused the turn: {'code': 'moved'") == 20  # each move, and the line after it
+    # Refused, so its body said nothing: each move line, and the old body's line after it.
+    assert caplog.text.count("kernel refused the turn: {'code': 'moved'") == 20
     assert [r["reason"] for r in rig.journal("proactive")] == ["move"] * 10

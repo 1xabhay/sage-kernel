@@ -79,9 +79,9 @@ def check_manifest(manifest) -> dict:
             raise ValueError(f"Tool {name}: interruptible must be true or false")
     if not isinstance(manifest.get("search", True), bool):
         raise ValueError("manifest.search must be true or false")
-    called = manifest.get("called", ["-"])  # the words people use for this body: "move to the robot" (sage/move.py)
-    if not (isinstance(called, list) and 1 <= len(called) <= MAX_CALLED
-            and all(isinstance(word, str) and (word == "-" or WORD.fullmatch(word)) for word in called)):
+    called = manifest.get("called")  # the words people use for this body: "move to the robot" (sage/move.py)
+    if "called" in manifest and not (isinstance(called, list) and 1 <= len(called) <= MAX_CALLED
+                                     and all(isinstance(word, str) and WORD.fullmatch(word) for word in called)):
         raise ValueError(f"manifest.called must be a list of 1 to {MAX_CALLED} plain lower-case words")
     return {"senses": tuple(senses),
             "tools": tuple({key: tool[key] for key in ("name", "description", "inputSchema", "max_s", "interruptible")

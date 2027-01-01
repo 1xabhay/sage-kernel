@@ -100,7 +100,8 @@ def declared(monkeypatch, env):
 def test_the_body_declares_speech_and_nothing_that_moves(monkeypatch):
     assert declared(monkeypatch, {}) == local.MANIFEST
     assert {key: value for key, value in local.MANIFEST.items() if key != "parts"} == {
-        "senses": ["speech"], "tools": [], "output": {"medium": "speech"}, "called": ["laptop", "mac", "computer"],
+        "senses": ["speech"], "tools": [], "output": {"medium": "speech"},
+        "called": ["laptop", "mac", "computer"],
         "body": "A Mac computer: its microphone and speaker, or the person's earbuds. "
                 "No camera, no screen of your own, nothing that moves."}
 

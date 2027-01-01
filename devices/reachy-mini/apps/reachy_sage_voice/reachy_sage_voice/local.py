@@ -54,7 +54,8 @@ MANIFEST = {
          "off": "I can't turn my speaker down or off. The volume keys on this Mac can."},
     ],
     "output": {"medium": "speech"},
-    # What people call this body: "come back to the laptop" moves the conversation here (protocol §3, Move).
+    # What people call this body: "come back to the laptop" moves the conversation here
+    # (protocol §3, Move).
     "called": ["laptop", "mac", "computer"],
 }
 

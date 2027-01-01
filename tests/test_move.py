@@ -155,7 +155,7 @@ class NeverMoved(TwoBodies):
     def test_a_malformed_list_of_names_is_refused(self):
         self.assertEqual(manifest.check_manifest(MAC)["called"], ("laptop", "mac", "computer"))
         self.assertNotIn("called", manifest.check_manifest({"senses": [], "tools": []}))
-        for bad in ("laptop", [], ["Laptop"], ["lap.*"], [7], ["a"] * 9):
+        for bad in ("laptop", None, [], ["Laptop"], ["lap.*"], ["-"], [7], ["a"] * 9):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 manifest.check_manifest({**MAC, "called": bad})
 

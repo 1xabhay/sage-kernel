@@ -84,6 +84,8 @@ PARTS = (
     _part("motors", "motor motors", "I have motors. They move my head, my body and my antennas.",
           off="I can't turn my motors off."),
 )
+#: What people call this body: "move to the robot" moves the conversation here (protocol §3, Move).
+CALLED = ("robot", "reachy")
 #: The camera's sentence with sight.
 SEEING_CAMERA = "I have a camera. What it shows reaches me only in words, never who a person is."
 
@@ -121,6 +123,7 @@ def manifest(moves: Mapping, song: bool = False, body: bool = False,
         "max_s": math.ceil(max(m.duration for m in moves.values())) + 1,
         "interruptible": True,
     }, *voice.tools(moves), *([songs.TOOL] if song else []), *([BODY_PLAN] if body else [])]}
+    declared["called"] = list(CALLED)
     if body:
         declared["body"] = SEEING if sight else BODY
         declared["parts"] = [{**part, "say": SEEING_CAMERA} if sight and part["name"] == "camera"

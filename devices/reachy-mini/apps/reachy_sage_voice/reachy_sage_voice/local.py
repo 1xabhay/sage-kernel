@@ -54,6 +54,8 @@ MANIFEST = {
          "off": "I can't turn my speaker down or off. The volume keys on this Mac can."},
     ],
     "output": {"medium": "speech"},
+    # What people call this body: "come back to the laptop" moves the conversation here (protocol §3, Move).
+    "called": ["laptop", "mac", "computer"],
 }
 
 IN_RATE, OUT_RATE = 16000, 24000
@@ -201,7 +203,7 @@ async def talk(media, env: Mapping[str, str] = os.environ) -> None:
     manifest = {**MANIFEST, "tools": tools}
     if other := env.get("SAGE_VOICE_LOCAL_BODY"):  # what this Mac says of its parts is not its
         manifest = {**manifest, "body": other}
-        del manifest["parts"]
+        del manifest["parts"], manifest["called"]
     if isinstance(media, DeviceMedia):  # someone is there to look; files have no one
         # Stop in the window is Control-C, from the window's thread: the same clean end.
         window = Window(lambda: media.level, note=lambda: media.note,

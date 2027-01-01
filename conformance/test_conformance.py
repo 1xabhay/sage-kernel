@@ -31,7 +31,7 @@ TOKENS = {"reachy": "reachy-" + "r" * 32, "mock": "mock-" + "m" * 32,
           "phone": "phone-" + "p" * 32}  # a second body: text only, no senses, no tools
 TYPED = {"medium": "text"}
 CODES = {"invalid", "unauthorized", "not_found", "busy", "unknown_pending", "duplicate", "forbidden", "reset",
-         "hello_first", "stale", "protocol_mismatch", "rate_limited", "storage"}
+         "hello_first", "stale", "moved", "protocol_mismatch", "rate_limited", "storage"}
 EMOTE = {"name": "emote", "description": "Show a feeling with the body, just before speaking.",
          "inputSchema": {"type": "object", "properties": {"name": {"enum": ["cheerful1", "sad1"]}},
                          "required": ["name"]},
@@ -1506,6 +1506,44 @@ class Conformance(unittest.TestCase):
                    for e in self.journaled(kernel, token) if e["kind"] == "reply"]
         self.assertEqual(replies, ["r1"])  # one reply across the two bodies that heard it
         self.assertNotIn("turn", self.effects(kernel, token=TOKENS["mock"]))  # the refused line started no turn
+
+    def test_a_line_that_asks_to_move_to_a_body_moves_the_conversation_there(self):
+        kernel = self.kernel()
+        heard, senses = {"medium": "speech"}, {"senses": ["speech"], "tools": []}
+        for case, called in {"not a list": "robot", "empty": [], "not a plain word": ["Robot"]}.items():
+            with self.subTest(case):
+                self.assertRefused(kernel.device("POST", "/v1/hello", {"protocols": [1], "manifest": {
+                    **senses, "called": called}}), 400, "invalid")
+        for token, called in ((TOKENS["reachy"], ["robot", "reachy"]), (TOKENS["mock"], ["laptop", "mac"])):
+            status, hello = kernel.device("POST", "/v1/hello", {"protocols": [1], "manifest": {**senses, "called": called}},
+                                          token)
+            self.assertEqual(status, 200)
+            self.assertIn("move", hello["features"])
+            self.effects(kernel, token=token)  # a body that polls can be moved to
+        self.submit(kernel, "m1", "I need to move my laptop.", TOKENS["mock"], input=heard)  # an ordinary line
+        self.reply_for(kernel, "m1", token=TOKENS["mock"])
+        self.assertEqual(self.submit(kernel, "r1", "Good morning.", input=heard)[0], 200)  # nothing moved: both answered
+        self.reply_for(kernel, "r1")
+        asked = len(self.provider.requests)
+        self.assertRefused(self.submit(kernel, "m2", "Move to the robot.", TOKENS["mock"], input=heard), 409, "moved")
+        deadline = time.monotonic() + 10
+        while len(said := [e for e in self.journaled(kernel) if e["kind"] == "reply"]) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        arrived = said[-1]  # in a turn of the kernel's own, on the body it moved to
+        self.assertEqual(arrived["text"], "I'm on the robot now.")
+        self.assertTrue(arrived["turn_id"].startswith("kernel-"))
+        self.assertRefused(self.submit(kernel, "r2", "move to the robot", input=heard), 409, "moved")  # it heard it too
+        self.assertRefused(self.submit(kernel, "m3", "Are you still there?", TOKENS["mock"], input=heard), 409, "moved")
+        self.assertEqual(len(self.provider.requests), asked)  # none of it was the model's
+        self.assertEqual(self.submit(kernel, "m4", "Are you still there?", TOKENS["mock"], input=TYPED)[0], 200)
+        self.reply_for(kernel, "m4", token=TOKENS["mock"])  # a typed line is answered where it was typed
+        self.submit(kernel, "r3", "What did I need to move?", input=heard)
+        self.reply_for(kernel, "r3")
+        self.assertTrue(self.told("i need to move my laptop"))  # the same conversation, on the other body
+        self.assertRefused(self.submit(kernel, "r4", "Come back to the laptop.", input=heard), 409, "moved")
+        self.assertEqual(self.submit(kernel, "m5", "Hello again.", TOKENS["mock"], input=heard)[0], 200)
+        self.assertRefused(self.submit(kernel, "r5", "Hello again, robot.", input=heard), 409, "moved")
+
 
 if __name__ == "__main__":
     unittest.main()

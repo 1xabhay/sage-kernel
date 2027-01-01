@@ -117,7 +117,7 @@ own latest turn (v1.2: each device has its own), and appears once it has one.
 
 **Features** (v1.1) name what the kernel serves beyond v1's core, so a device
 degrades gracefully instead of probing with `invalid`: `acted`, `body`,
-`done_text`, `health`, `input`, `notes`, `parts`, `presence`, `saw`, `search`. A device ignores names it
+`done_text`, `health`, `input`, `move`, `notes`, `parts`, `presence`, `saw`, `search`. A device ignores names it
 does not know; a kernel without `features` is v1.
 
 **Health** (v1.1) changes nothing and is never rate-limited. `ok` is true when
@@ -174,6 +174,13 @@ down, or cover it, the kernel answers with that, and a reply that says the
 part is or will be off ends there with it. Anything else
 is `invalid`; without `parts` a manifest works as before, and a kernel without
 the `parts` feature ignores it.
+
+**Called.** A manifest may also carry `called`, 1 to 8 words people use for
+the body (plain, lower case), the one it is named by first: `"called":
+["robot", "reachy"]`. They are how a person moves the conversation to it (§3,
+Move). The model is not shown them. Anything else is `invalid`; without
+`called` a manifest works as before and the body cannot be moved to, and a
+kernel without the `move` feature ignores it.
 
 **Output.** A manifest may also carry `output`, how the body puts out a
 reply: `"output": {"medium": "text", "max_chars": 500}`. `medium` is
@@ -347,6 +354,36 @@ line starts no turn and is not journaled; its device drops it and does not
 retry. A `text` line and a line with no `input` are never refused this way and
 never make another line a duplicate. A device's own earlier line is not
 compared, so a person can say the same thing twice to one body.
+
+**Move** (feature `move`, additive). A person moves the conversation to
+another body by saying so to any body: "Move to the robot", "Come back to the
+laptop". The kernel matches the whole line in fixed code, with no model: an
+opening "Sage," or "okay", an optional "can you" or "please", one of move, go,
+come, switch, hop or jump, with "back" or "over" if said, then "to" or "onto"
+and a word exactly one device lists in `called`. "I need to move my laptop" is
+an ordinary line. On a match:
+
+- The conversation is on the named device from then on. That device says one
+  sentence of the kernel's own, "I'm on the robot now." with its first
+  `called` word, in a kernel turn (§9; the journal's `proactive` row has
+  `reason` `move`, the line, and the device that heard it). The model is not
+  asked.
+- The `submitted` line itself is refused `409 moved`: it starts no turn and
+  its device drops it and does not retry. So is a second copy of it from
+  another body that heard it, and nothing is said twice.
+- After that, a `submitted` line from any other device is refused `409 moved`,
+  unless its `input.medium` is `text` or it is itself a move line. A greeting
+  or a nudge (§9) starts only on the device the conversation is on.
+- If the named device's last `GET /v1/effects` ended more than 10 seconds
+  ago, by the kernel's clock, and none of its polls is waiting, nothing moves:
+  the line is an ordinary turn of the device that heard it, answered "I can't
+  reach the robot." with no model.
+- If the named device has a turn running, the line is refused `409 busy`;
+  retried, it moves.
+
+Until a move line is matched no device is refused `moved`, and a kernel where
+none ever is behaves as before. Which device the conversation is on is not
+journaled state: after a restart every device is answered again.
 
 **Acts** (v1.1). A body reports each plan it ran by itself (a reflex or a
 grammar command) and each line it spoke outside a turn ("I'm listening"):
@@ -685,6 +722,7 @@ Every error is `{"code", "message"}`; the message says what to do next.
 | 404 | `not_found` | No such route |
 | 409 | `busy` | Another turn of this device is running. Retry the same `turn_id` |
 | 409 | `duplicate` | Another device submitted this spoken line first and is answered (§3). Drop the turn; do not retry |
+| 409 | `moved` | The conversation is on another device, or this line moved it (§3, Move). Drop the turn; do not retry |
 | 409 | `unknown_pending` | This device's reply was interrupted by a restart. It must `acknowledged` it first |
 | 409 | `forbidden` | This device may not do that, e.g. acknowledge another device's turn or report its result |
 | 409 | `stale` | A `stop` named a turn of the sender's that is neither running nor being acted on, or another device's turn; nothing was stopped |
@@ -705,7 +743,8 @@ Every error is `{"code", "message"}`; the message says what to do next.
   restart at any point too. Only `reply_delta` is not journaled.
 - An interrupted turn is never replayed.
 - Another device's turn never refuses this device's (v1.2), except a spoken
-  line that device submitted first: `duplicate` (v1.3).
+  line that device submitted first: `duplicate` (v1.3), and a spoken line
+  after the person moved the conversation to another device: `moved`.
 - **Decided (lead):** a `storage` failure is safe to retry with the same
   request.
 

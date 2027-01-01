@@ -100,7 +100,7 @@ def declared(monkeypatch, env):
 def test_the_body_declares_speech_and_nothing_that_moves(monkeypatch):
     assert declared(monkeypatch, {}) == local.MANIFEST
     assert {key: value for key, value in local.MANIFEST.items() if key != "parts"} == {
-        "senses": ["speech"], "tools": [], "output": {"medium": "speech"},
+        "senses": ["speech"], "tools": [], "output": {"medium": "speech"}, "called": ["laptop", "mac", "computer"],
         "body": "A Mac computer: its microphone and speaker, or the person's earbuds. "
                 "No camera, no screen of your own, nothing that moves."}
 
@@ -109,7 +109,9 @@ def test_a_setting_describes_another_body_with_the_same_parts(monkeypatch):
     glasses = "Glasses with a microphone and a speaker."
     seen = declared(monkeypatch, {"SAGE_VOICE_LOCAL_BODY": glasses})
     assert "parts" not in seen  # what this Mac says of its parts is not true of the glasses
-    assert {**seen, "parts": local.MANIFEST["parts"]} == {**local.MANIFEST, "body": glasses}
+    assert "called" not in seen  # nor is "laptop" what they are called
+    assert {**seen, "parts": local.MANIFEST["parts"], "called": local.MANIFEST["called"]} == {
+        **local.MANIFEST, "body": glasses}
 
 
 def test_the_command_hears_its_files_then_waits_for_the_reply_and_stops(tmp_path, monkeypatch):

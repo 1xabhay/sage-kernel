@@ -51,9 +51,10 @@ def model():
 
     def decide(prompt, heard):
         prompts.append(prompt)
-        before, line = json.dumps([prompt.system, *prompt.context[:-1]]), prompt.context[-1]["content"]
-        asked = re.search(r"What is the word for round (\d+)\?", line)
-        told = asked and re.search(rf"word for round {asked[1]} is (\w+)", before)
+        # The newest message: [when it was heard], the line, then what the kernel adds from earlier in the talk.
+        line = re.sub(r"^\[[^\]\n]*\]\n", "", prompt.context[-1]["content"]).split("\n")[0]
+        asked = re.fullmatch(r"What is the word for round (\d+)\?", line)
+        told = asked and re.search(rf"word for round {asked[1]} is (\w+)", json.dumps(prompt.messages()))
         reply = f"It is {told[1]}." if told else "I do not know." if asked else f"Noted, line {len(prompts)}."
         heard(json.dumps({"reply": reply}))
         return json.dumps({"reply": reply})
@@ -61,6 +62,8 @@ def model():
 
 
 class TwoBodies(unittest.TestCase):
+    STEP = 6.0  # seconds between lines: past the 5 s in which two bodies' like lines are one utterance (policy.SAME_S)
+
     def setUp(self):
         self.now, self.turns = [1000.0], 0
         self.decide, self.prompts = model()
@@ -75,20 +78,20 @@ class TwoBodies(unittest.TestCase):
             for reply in replies(self.kernel, device):
                 if any(effect.sequence == reply["sequence"] for effect in self.kernel.state.open):
                     self.kernel.event(device, {"kind": "result", "sequence": reply["sequence"], "status": "done"})
+        self.said = {device: len(replies(self.kernel, device)) for device in ("mac", "reachy")}
 
     def quiet(self):
         until(lambda: not any(turn.status == "active" for turn in policy.turns(self.kernel.state)))
 
     def hear(self, device, text, input=SPOKEN):
         """`device` hears a line. (the refusal's code or "", what was said for it: on each body, in order)."""
-        self.now[0] += 1
+        self.now[0] += self.STEP
         self.turns += 1
         self.kernel.buckets.clear()  # the rate limit runs on the machine's clock, and this test runs in no time
-        before = {d: len(replies(self.kernel, d)) for d in ("mac", "reachy")}
-        code = ""
+        before, code = self.said, ""  # counted at the last poll: reading them here would be a poll, and a sign of life
         try:
             self.kernel.event(device, {"kind": "submitted", "turn_id": f"t{self.turns}", "text": text,
-                                       **({"input": input} if input else {})})
+                                       **({"input": input} if input else {})}, addressed=True)
         except Refused as refused:
             code = refused.code
         self.quiet()
@@ -160,7 +163,7 @@ class NeverMoved(TwoBodies):
 class Unreachable(TwoBodies):
     def test_a_target_that_has_not_polled_for_ten_seconds_is_not_moved_to(self):
         """Pass line 4: the asking body says it cannot reach it, in the kernel's words, and goes on as before."""
-        self.now[0] += move.REACH_S + 1  # the robot's last poll is now 11 s old (`hear` adds a second more)
+        self.now[0] += move.REACH_S + 1 - self.STEP  # with `hear`'s own step, the robot's last poll is 11 s old
         self.kernel.effects("mac", 0, 0, 0)
         asked = len(self.prompts)
         self.assertEqual(self.hear("mac", "Move to the robot."), ("", {"mac": ["I can't reach the robot."], "reachy": []}))
@@ -168,7 +171,7 @@ class Unreachable(TwoBodies):
         self.assertEqual(self.hear("mac", "Are you still there?")[1]["mac"], ["Noted, line 1."])  # still on the Mac
 
     def test_a_target_that_polled_nine_seconds_ago_is_moved_to(self):
-        self.now[0] += move.REACH_S - 2
+        self.now[0] += move.REACH_S - 1 - self.STEP
         self.assertEqual(self.hear("mac", "Move to the robot."), ("moved", {"mac": [], "reachy": ["I'm on the robot now."]}))
 
     def test_a_target_waiting_in_a_long_poll_is_reachable_however_long_it_waits(self):
@@ -183,7 +186,7 @@ class Unreachable(TwoBodies):
 
     def test_a_failed_move_keeps_the_conversation_where_it_was(self):
         self.hear("reachy", "Come back to the laptop.")
-        self.now[0] += move.REACH_S + 1
+        self.now[0] += move.REACH_S + 1 - self.STEP
         self.kernel.effects("mac", 0, 0, 0)
         self.assertEqual(self.hear("mac", "Move to the robot.")[1]["mac"], ["I can't reach the robot."])
         self.assertEqual(self.kernel.active, "mac")
@@ -226,7 +229,8 @@ class Edges(TwoBodies):
 
     def test_a_busy_target_is_moved_to_when_the_line_is_sent_again(self):
         state, rows = policy.start_proactive(self.kernel.state, "reachy", "kernel-x", "greet")
-        self.kernel._commit(state, rows)  # the robot is mid-turn
+        with self.kernel.lock:
+            self.kernel._commit(state, rows)  # the robot is mid-turn
         with self.assertRaises(Refused) as refused:
             self.kernel.event("mac", {"kind": "submitted", "turn_id": "m1", "text": "Move to the robot.", "input": SPOKEN})
         self.assertEqual((refused.exception.code, self.kernel.active), ("busy", None))
@@ -253,17 +257,22 @@ class Greeting(unittest.TestCase):
 
 
 class Matching(unittest.TestCase):
-    NAMES = {"laptop": "mac", "mac": "mac", "robot": "reachy", "reachy": "reachy"}
+    def setUp(self):
+        self.names = move.names({"mac": MAC, "reachy": ROBOT})
+
+    def test_each_body_is_named_by_the_words_it_alone_lists(self):
+        self.assertEqual(self.names, {"laptop": "mac", "mac": "mac", "computer": "mac", "robot": "reachy", "reachy": "reachy"})
+        self.assertEqual(move.names({"mac": MAC, "old": MAC, "bare": {"senses": (), "tools": ()}}), {})
 
     def test_a_whole_line_that_asks_for_a_move_names_its_body(self):
         for line in (*TO_ROBOT, "move to the robot", "MOVE TO THE ROBOT!", "Um, so, hop onto the robot"):
-            self.assertEqual(move.move_to(line, self.NAMES), "reachy", line)
+            self.assertEqual(move.move_to(line, self.names), "reachy", line)
         for line in TO_LAPTOP[:2]:
-            self.assertEqual(move.move_to(line, self.NAMES), "mac", line)
+            self.assertEqual(move.move_to(line, self.names), "mac", line)
 
     def test_any_other_line_names_none(self):
         for line in (*ORDINARY, "", "move", "move to the", "move to the moon", "robot", "the laptop"):
-            self.assertEqual(move.move_to(line, self.NAMES), "", line)
+            self.assertEqual(move.move_to(line, self.names), "", line)
         self.assertEqual(move.move_to("move to the robot", {}), "")
 
 

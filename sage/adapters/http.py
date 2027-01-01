@@ -18,7 +18,7 @@ from sage.kernel import Kernel
 from sage.policy import Refused
 
 STATUS = {"invalid": 400, "unauthorized": 401, "not_found": 404, "busy": 409, "unknown_pending": 409, "duplicate": 409,
-          "forbidden": 409, "stale": 409, "reset": 409, "hello_first": 409, "protocol_mismatch": 426,
+          "forbidden": 409, "stale": 409, "reset": 409, "hello_first": 409, "moved": 409, "protocol_mismatch": 426,
           "rate_limited": 429}
 ROUTES = {("POST", "/v1/hello"), ("POST", "/v1/events"), ("GET", "/v1/effects"), ("GET", "/v1/health")}
 NAME = re.compile(r"[a-z0-9_-]{1,64}")

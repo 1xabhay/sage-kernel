@@ -3,7 +3,8 @@
 Only stop, stop tracking, the owner's commands (find me, track me, dance), turns
 and looks, and recorded moves by voice ("show me happy", "do your groovy dance", "what moves
 can you do?", ``expressions.py``) are here (owner, 2026-10-23): everything else is
-understood by the kernel's model, which has the ``body_plan`` tool. Conservative
+understood by the kernel's model, which has the ``body_plan`` tool. The speaker's level
+("volume down", "louder") joined them on 2027-01-01. Conservative
 on purpose: every clause of the utterance must be a whole command, or the
 utterance is the kernel's ("don't stop believing", "I love to dance"); only
 chit-chat before the robot's name and a comma, filler ("okay, so"), and whole
@@ -73,6 +74,7 @@ _MUSIC = (r"(?: (?:to|with) (?:the|this|that|my|some) (?:music|song|beat|tune)"
 #: "face" as the STT hears it (live 2026-10-23: "Start fist track it"): only before "track".
 _FACE = r"(?:face|fist|phase|faith)"
 _BODY = r"(?: your (?:whole |lower )?body| yourself)?"
+_SPEAK = r"(?:(?:be|speak|talk) )?(?:a (?:bit|little) )?"
 _FEELING = "|".join(sorted(map(re.escape, WORDS), key=len, reverse=True))
 
 
@@ -123,6 +125,11 @@ _COMMANDS = [
      r"(?:little dance|(?:cool |little )?dance(?: (?:move|step)s?)?)", "dance_move", "any"),
     (r"what (?:moves|emotions|dances|tricks) (?:can you do|do you (?:know|have|do))"
      r"|list your moves", "moves"),
+    # Its own speaker, in plain words only: "turn it down" may be the TV or the music.
+    (rf"(?:turn )?(?:your )?volume down|turn down your volume|lower your volume|{_SPEAK}quieter",
+     "volume", "down"),
+    (rf"(?:turn )?(?:your )?volume up|turn up your volume|raise your volume|{_SPEAK}louder",
+     "volume", "up"),
 ]
 _COMMANDS = [(re.compile(p), skill, *arg) for p, skill, *arg in _COMMANDS]
 

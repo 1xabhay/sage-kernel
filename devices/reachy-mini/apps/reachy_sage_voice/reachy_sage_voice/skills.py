@@ -42,6 +42,7 @@ SKILLS = {
     "emote": Skill(arg="name", device=True),
     "dance_move": Skill(arg="name", device=True),
     "moves": Skill(device=True),
+    "volume": Skill(arg="name", device=True),  # down or up (executor.daemon_volume)
 }
 #: Each arg kind as JSON Schema. ``parse`` also takes a turn in a numeric string.
 ARGS = {"direction": {"enum": list(LOOKS)},
@@ -85,4 +86,15 @@ BODY_PLAN = {
     "inputSchema": schema(),
     "max_s": 180,  # a search all the way round (~80 s on the robot) and three steps of 30 s
     "interruptible": True,
+}
+
+#: The speaker's level, one step down or up. The body says the level it then reads, after the reply.
+VOLUME = {
+    "name": "volume",
+    "description": "Turn your own speaker down or up one step, when asked to be quieter or louder.",
+    "inputSchema": {"type": "object",
+                    "properties": {"direction": {"type": "string", "enum": ["down", "up"]}},
+                    "required": ["direction"]},
+    "max_s": 5,  # two reads of 0.5 s at most, and a second for the level to settle
+    "interruptible": False,
 }

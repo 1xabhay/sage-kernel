@@ -11,6 +11,11 @@ and every protocol change is listed under **Protocol**.
 
 ### Changed
 
+- On Reachy, "volume down", "lower your volume", "be quieter", "louder" and "volume up" change the robot's speaker
+  one step, and Sage then says the level it reads back from the robot ("My volume is at 40 percent."), or that it
+  could not check. The model can do the same with a `volume` tool. Not checked on the robot yet: that the level
+  changes what you hear. "Turn it down" and "mute your speaker" are not covered; the second still gets "I can't
+  turn my speaker down or off".
 - Sage.app never sends you to Terminal: Stop is followed by a **Start Sage** button, and when a part of Sage, Ollama or
   the model is missing, or the microphone is off, the window says so with a button that puts it right.
 
